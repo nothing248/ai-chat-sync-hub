@@ -1,0 +1,62 @@
+# AGENTS.md
+
+本文件面向在此仓库中协作的 AI Agent，说明项目结构、关键约定与运维操作。
+
+## 架构概览
+
+```text
+gemini-sync-dashboard/
+├── pyproject.toml           # uv 项目定义与依赖（含 gemini-webapi git 源）
+├── app/
+│   ├── main.py              # FastAPI 入口、路由注册、lifespan 启动定时调度器
+│   ├── config.py            # 路径与默认配置常量（GSD_* 环境变量）
+│   ├── db.py                # SQLite 建表与 settings/logs 工具（WAL 模式）
+│   ├── logging_util.py      # 双写日志：data/dashboard.log + SQLite logs 表
+│   ├── notify.py            # Telegram 推送与 ~/.config/notify/ 读写（600 权限）
+│   ├── sync_engine.py       # 参考 gemini-export/export.py 的同步引擎
+│   ├── scheduler.py         # 轻量 asyncio 每日定时任务循环
+│   └── api/
+│       ├── overview.py      # GET /api/overview
+│       ├── accounts.py      # /api/accounts CRUD、cookie 上传/检测/启停
+│       ├── sync.py          # /api/sync/status, trigger, stop, schedule, history
+│       ├── conversations.py # GET /api/conversations, /{id}
+│       ├── storage.py       # GET/PUT /api/storage, GET /api/storage/export
+│       ├── notify_api.py    # GET/PUT /api/notify, POST /api/notify/test
+│       └── logs.py          # GET /api/logs, /api/logs/file
+└── static/
+    ├── index.html           # 无构建单页应用骨架（7 页面 + 空状态向导）
+    ├── styles.css           # 样式表
+    └── app.js               # 前端 SPA 逻辑（安全转义渲染 Markdown）
+```
+
+## 开发约束
+
+- **包管理**：一律使用 `uv`（`uv sync` / `uv run`），禁止 `pip` 直装。
+- **网络绑定**：默认绑定 `100.116.77.98:8787`（Tailscale），不要改成 `0.0.0.0`。
+- **隐私安全**：
+  - Cookie 文件保存后必须 `chmod 0o600`。
+  - 严禁在 API 响应、日志或前端回显任何 Cookie 值或完整 Telegram Token。
+- **同步引擎并发安全**：
+  - `app/sync_engine.py` 对 `GeminiClient._init_rpc` 做临时 monkey-patch 注入 `SNlM0e` token 和 `.google.com` 域 cookie，必须在 `_init_patch_lock` 锁内完成并在 `finally` 中恢复。
+  - `_sync_run_lock` 确保同一时刻只有一个同步任务执行；单账号失败必须被捕获并记录到 `sync_runs`，不得影响其他账号。
+- **Git 提交**：使用 Conventional Commits 前缀（`feat:`、`fix:`、`docs:`、`chore:` 等）。
+
+## 常用命令
+
+```bash
+# 同步依赖
+uv sync
+
+# 启动服务
+uv run gemini-sync-dashboard
+
+# 健康检查
+curl -sf http://100.116.77.98:8787/api/health
+```
+
+## 验证清单
+
+1. `http://100.116.77.98:8787` 首页与 `/api/overview` 可正常访问。
+2. 上传 JSON 列表格式 Cookie（如 `~/.config/gemini-export/cookies.json`）后，确认文件权限为 `600`、API 不回显 Cookie 值、`POST /api/accounts/{id}/check` 能检测 `SNlM0e` token。
+3. 触发同步后，确认 `sync_runs` 有记录、Markdown 文件落盘至 `<存储根>/<账号>/<日期>_<标题>_<cid后8位>.md`，`/api/conversations` 可查到内容。
+4. `POST /api/notify/test` 能成功发送 Telegram 测试消息。

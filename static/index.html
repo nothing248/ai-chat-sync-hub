@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gemini 多账号会话同步看板</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">G</div>
+        <div>
+          <div class="brand-title">Gemini Sync</div>
+          <div class="brand-sub">多账号会话看板</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-page="overview">总览</button>
+        <button class="nav-item" data-page="accounts">账号管理</button>
+        <button class="nav-item" data-page="sync">同步管理</button>
+        <button class="nav-item" data-page="conversations">会话浏览</button>
+        <button class="nav-item" data-page="storage">存储设置</button>
+        <button class="nav-item" data-page="notify">推送设置</button>
+        <button class="nav-item" data-page="logs">日志查看</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="sidebar-sync-indicator" class="status-pill idle">空闲</div>
+        <div class="sidebar-meta">仅绑定 Tailscale<br />100.116.77.98:8787</div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <header class="topbar">
+        <h1 id="page-title">总览</h1>
+        <div class="topbar-actions">
+          <button id="btn-global-refresh" class="btn btn-secondary">刷新</button>
+          <button id="btn-quick-sync" class="btn btn-primary">立即同步全部</button>
+        </div>
+      </header>
+
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- 1. 总览 -->
+      <section id="page-overview" class="page active">
+        <div id="wizard-card" class="card wizard-card hidden">
+          <div class="card-header">
+            <h2>快速开始向导</h2>
+            <span class="muted">完成以下三步即可开始自动同步</span>
+          </div>
+          <div class="wizard-steps">
+            <div class="wizard-step" id="wiz-step-1">
+              <div class="wiz-num">1</div>
+              <div>
+                <div class="wiz-title">添加账号</div>
+                <div class="wiz-desc">填写账号名称与邮箱标识</div>
+              </div>
+              <button class="btn btn-sm btn-primary" data-goto="accounts">去添加</button>
+            </div>
+            <div class="wizard-step" id="wiz-step-2">
+              <div class="wiz-num">2</div>
+              <div>
+                <div class="wiz-title">上传 Cookie</div>
+                <div class="wiz-desc">上传 JSON 格式 cookie 并检测</div>
+              </div>
+              <button class="btn btn-sm btn-primary" data-goto="accounts">去上传</button>
+            </div>
+            <div class="wizard-step" id="wiz-step-3">
+              <div class="wiz-num">3</div>
+              <div>
+                <div class="wiz-title">首次同步</div>
+                <div class="wiz-desc">拉取会话列表并生成 Markdown</div>
+              </div>
+              <button class="btn btn-sm btn-primary" data-goto="sync">去同步</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">账号数（启用 / 有效）</div>
+            <div class="stat-value" id="stat-accounts">0</div>
+            <div class="stat-sub" id="stat-accounts-sub">启用 0 · 有效 0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">会话总数</div>
+            <div class="stat-value" id="stat-conversations">0</div>
+            <div class="stat-sub">本地台账已收录</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">今日新增 / 变更</div>
+            <div class="stat-value" id="stat-today">0 / 0</div>
+            <div class="stat-sub">按 UTC 日期统计</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">异常数</div>
+            <div class="stat-value stat-danger" id="stat-errors">0</div>
+            <div class="stat-sub">失效账号 + 今日失败任务</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>最近同步结果</h2>
+            <button class="btn btn-sm btn-secondary" data-goto="sync">查看全部</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>账号</th>
+                  <th>触发方式</th>
+                  <th>状态</th>
+                  <th>开始时间</th>
+                  <th>新增/变更/未变/失败</th>
+                  <th>备注/失败原因</th>
+                </tr>
+              </thead>
+              <tbody id="overview-runs-body">
+                <tr><td colspan="7" class="empty-cell">暂无同步记录</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 账号管理 -->
+      <section id="page-accounts" class="page">
+        <div class="card">
+          <div class="card-header">
+            <h2>新增账号</h2>
+          </div>
+          <form id="form-add-account" class="inline-form">
+            <input type="text" id="acc-name" placeholder="账号名称（必填，如 nothing80042）" required />
+            <input type="text" id="acc-email" placeholder="邮箱标识（选填，如 user@gmail.com）" />
+            <button type="submit" class="btn btn-primary">添加账号</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>账号列表</h2>
+            <span class="muted">Cookie 文件以 600 权限存储，页面永不回显 cookie 值</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th>邮箱标识</th>
+                  <th>启用</th>
+                  <th>Cookie</th>
+                  <th>检测状态</th>
+                  <th>会话数</th>
+                  <th>最近同步</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="accounts-body">
+                <tr><td colspan="8" class="empty-cell">暂无账号，请先添加账号</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 同步管理 -->
+      <section id="page-sync" class="page">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h2>运行状态与手动触发</h2>
+            </div>
+            <div class="sync-status-box">
+              <div class="row-between">
+                <span>当前状态：<strong id="sync-state-running">空闲</strong></span>
+                <span id="sync-state-progress" class="muted"></span>
+              </div>
+              <div class="progress-bar"><div id="sync-progress-fill" class="progress-fill" style="width:0%"></div></div>
+              <div id="sync-state-msg" class="muted small">空闲</div>
+            </div>
+            <div class="inline-form" style="margin-top:14px;">
+              <select id="sync-account-select">
+                <option value="">全部启用账号</option>
+              </select>
+              <button id="btn-sync-trigger" class="btn btn-primary">触发同步</button>
+              <button id="btn-sync-stop" class="btn btn-secondary">停止</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>每日定时计划</h2>
+            </div>
+            <form id="form-schedule" class="stack-form">
+              <label class="switch-row">
+                <input type="checkbox" id="schedule-enabled" />
+                <span>启用每日自动同步</span>
+              </label>
+              <label class="field">
+                <span>执行时间（服务器本地时间 24 小时制）</span>
+                <input type="time" id="schedule-time" value="03:00" required />
+              </label>
+              <div class="muted small" id="schedule-last-date"></div>
+              <button type="submit" class="btn btn-primary">保存计划</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>同步历史</h2>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>账号</th>
+                  <th>触发</th>
+                  <th>状态</th>
+                  <th>开始时间</th>
+                  <th>结束时间</th>
+                  <th>列表总数</th>
+                  <th>新增</th>
+                  <th>变更</th>
+                  <th>未变</th>
+                  <th>失败</th>
+                  <th>失败原因</th>
+                </tr>
+              </thead>
+              <tbody id="sync-history-body">
+                <tr><td colspan="12" class="empty-cell">暂无同步历史</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. 会话浏览 -->
+      <section id="page-conversations" class="page">
+        <div class="card">
+          <div class="inline-form">
+            <select id="conv-filter-account">
+              <option value="">全部账号</option>
+            </select>
+            <input type="date" id="conv-filter-date" />
+            <select id="conv-filter-change">
+              <option value="">全部状态</option>
+              <option value="new">新增</option>
+              <option value="updated">已变更</option>
+            </select>
+            <input type="text" id="conv-filter-keyword" placeholder="搜索标题或 cid..." />
+            <button id="btn-conv-search" class="btn btn-primary">搜索</button>
+            <button id="btn-conv-reset" class="btn btn-secondary">重置</button>
+          </div>
+        </div>
+
+        <div class="conv-split">
+          <div class="card conv-list-card">
+            <div class="card-header">
+              <h2>会话列表</h2>
+              <span id="conv-total-label" class="muted">共 0 条</span>
+            </div>
+            <div id="conv-list" class="conv-list">
+              <div class="empty-cell">暂无会话</div>
+            </div>
+          </div>
+
+          <div class="card conv-viewer-card">
+            <div class="card-header">
+              <h2 id="conv-view-title">选择左侧会话查看内容</h2>
+              <div id="conv-view-meta" class="muted small"></div>
+            </div>
+            <div id="conv-view-body" class="markdown-body">
+              <p class="muted">支持查看完整 Markdown 对话内容与元信息。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. 存储设置 -->
+      <section id="page-storage" class="page">
+        <div class="card">
+          <div class="card-header">
+            <h2>存储根目录配置</h2>
+            <a class="btn btn-primary" href="/api/storage/export">打包导出 ZIP</a>
+          </div>
+          <form id="form-storage" class="inline-form">
+            <input type="text" id="storage-root-input" placeholder="/path/to/exports" required />
+            <button type="submit" class="btn btn-primary">保存路径</button>
+          </form>
+          <div class="stats-inline" id="storage-stats">
+            文件数：0 · 占用空间：0 B
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>目录结构预览</h2>
+          </div>
+          <div id="storage-tree" class="tree-view">
+            <div class="empty-cell">目录为空</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. 推送设置 -->
+      <section id="page-notify" class="page">
+        <div class="card">
+          <div class="card-header">
+            <h2>Telegram 推送配置</h2>
+            <span class="muted">凭证保存至 ~/.config/notify/（600 权限）</span>
+          </div>
+          <form id="form-notify" class="stack-form" style="max-width:560px;">
+            <label class="field">
+              <span>Bot Token（留空保持不变）</span>
+              <input type="password" id="notify-token" placeholder="输入新的 Telegram Bot Token" autocomplete="off" />
+              <span class="muted small" id="notify-token-status">当前状态：未配置</span>
+            </label>
+            <label class="field">
+              <span>Chat ID</span>
+              <input type="text" id="notify-chat-id" placeholder="如 123456789" />
+            </label>
+            <div class="switch-group">
+              <label class="switch-row">
+                <input type="checkbox" id="notify-on-summary" />
+                <span>同步完成汇总通知</span>
+              </label>
+              <label class="switch-row">
+                <input type="checkbox" id="notify-on-cookie-invalid" />
+                <span>Cookie 失效告警</span>
+              </label>
+              <label class="switch-row">
+                <input type="checkbox" id="notify-on-failure" />
+                <span>同步失败告警</span>
+              </label>
+            </div>
+            <div class="inline-form">
+              <button type="submit" class="btn btn-primary">保存配置</button>
+              <button type="button" id="btn-notify-test" class="btn btn-secondary">发送测试推送</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- 7. 日志查看 -->
+      <section id="page-logs" class="page">
+        <div class="card">
+          <div class="inline-form">
+            <select id="log-filter-level">
+              <option value="">全部级别</option>
+              <option value="INFO">INFO</option>
+              <option value="WARNING">WARNING</option>
+              <option value="ERROR">ERROR</option>
+            </select>
+            <input type="text" id="log-filter-keyword" placeholder="关键词筛选..." />
+            <button id="btn-log-refresh" class="btn btn-primary">查询日志</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2>运行日志</h2>
+            <span id="log-count" class="muted">0 条</span>
+          </div>
+          <div id="log-viewer" class="log-viewer">暂无日志</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 隐藏的 cookie 文件上传 input -->
+  <input type="file" id="hidden-cookie-input" accept=".json,application/json" style="display:none;" />
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

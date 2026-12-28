@@ -1,0 +1,41 @@
+"""应用配置与默认路径"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.environ.get("GSD_DATA_DIR", BASE_DIR / "data"))
+COOKIES_DIR = DATA_DIR / "cookies"
+DB_PATH = DATA_DIR / "dashboard.db"
+LOG_FILE = DATA_DIR / "dashboard.log"
+DEFAULT_STORAGE_ROOT = Path(os.environ.get("GSD_STORAGE_ROOT", DATA_DIR / "exports"))
+STATIC_DIR = BASE_DIR / "static"
+
+NOTIFY_DIR = Path.home() / ".config" / "notify"
+TELEGRAM_TOKEN_FILE = NOTIFY_DIR / "telegram-token"
+TELEGRAM_CHAT_ID_FILE = NOTIFY_DIR / "telegram-chat-id"
+
+BIND_HOST = os.environ.get("GSD_HOST", "100.116.77.98")
+BIND_PORT = int(os.environ.get("GSD_PORT", "8787"))
+
+DEFAULT_SETTINGS = {
+    "storage_root": str(DEFAULT_STORAGE_ROOT),
+    "schedule_enabled": "false",
+    "schedule_time": "03:00",
+    "last_scheduled_date": "",
+    "notify_on_summary": "true",
+    "notify_on_cookie_invalid": "true",
+    "notify_on_failure": "true",
+    "sync_delay_seconds": "0.5",
+}
+
+
+def ensure_dirs() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    COOKIES_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(COOKIES_DIR, 0o700)
+    except OSError:
+        pass
+    DEFAULT_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)

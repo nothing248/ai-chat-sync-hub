@@ -1,0 +1,624 @@
+(() => {
+  const PAGE_TITLES = {
+    overview: "总览",
+    accounts: "账号管理",
+    sync: "同步管理",
+    conversations: "会话浏览",
+    storage: "存储设置",
+    notify: "推送设置",
+    logs: "日志查看",
+  };
+
+  let currentPage = "overview";
+  let uploadTargetAccountId = null;
+  let activeConvId = null;
+  let cachedAccounts = [];
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function showToast(msg, type = "ok") {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.className = `toast ${type}`;
+    setTimeout(() => el.classList.add("hidden"), 3200);
+  }
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, opts);
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (_) {
+      // ignore non-json
+    }
+    if (!res.ok) {
+      throw new Error(data.detail || data.error || `请求失败 (${res.status})`);
+    }
+    return data;
+  }
+
+  function fmtBytes(bytes) {
+    if (!bytes) return "0 B";
+    const units = ["B", "KB", "MB", "GB"];
+    let i = 0;
+    let n = bytes;
+    while (n >= 1024 && i < units.length - 1) {
+      n /= 1024;
+      i++;
+    }
+    return `${n.toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
+  }
+
+  function badgeForStatus(status) {
+    const map = {
+      valid: ["有效", "badge-ok"],
+      success: ["成功", "badge-ok"],
+      new: ["新增", "badge-info"],
+      updated: ["已变更", "badge-warn"],
+      partial: ["部分成功", "badge-warn"],
+      running: ["运行中", "badge-info"],
+      unchecked: ["待检测", "badge-muted"],
+      missing: ["未上传", "badge-muted"],
+      invalid: ["已失效", "badge-err"],
+      error: ["异常", "badge-err"],
+      failed: ["失败", "badge-err"],
+    };
+    const [label, cls] = map[status] || [status || "-", "badge-muted"];
+    return `<span class="badge ${cls}">${esc(label)}</span>`;
+  }
+
+  function renderMarkdownSafe(md) {
+    let text = esc(md || "");
+    const codeBlocks = [];
+    text = text.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+      const idx = codeBlocks.length;
+      codeBlocks.push(`<pre><code>${code}</code></pre>`);
+      return `__CODE_BLOCK_${idx}__`;
+    });
+
+    text = text.replace(/^### (.*)$/gm, "<h3>$1</h3>");
+    text = text.replace(/^## (.*)$/gm, "<h2>$1</h2>");
+    text = text.replace(/^# (.*)$/gm, "<h1>$1</h1>");
+    text = text.replace(/^---$/gm, "<hr />");
+    text = text.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+    text = text.replace(/`([^`]+)`/g, "<code>$1</code>");
+    text = text.replace(/^- (.*)$/gm, "• $1");
+    text = text.replace(/\n/g, "<br />");
+
+    text = text.replace(/__CODE_BLOCK_(\d+)__/g, (_, i) => codeBlocks[Number(i)]);
+    return text;
+  }
+
+  function switchPage(page) {
+    if (!PAGE_TITLES[page]) return;
+    currentPage = page;
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.page === page);
+    });
+    document.querySelectorAll(".page").forEach((sec) => {
+      sec.classList.toggle("active", sec.id === `page-${page}`);
+    });
+    document.getElementById("page-title").textContent = PAGE_TITLES[page];
+    refreshCurrentPage();
+  }
+
+  async function refreshCurrentPage() {
+    try {
+      if (currentPage === "overview") await loadOverview();
+      else if (currentPage === "accounts") await loadAccounts();
+      else if (currentPage === "sync") await loadSyncPage();
+      else if (currentPage === "conversations") {
+        await loadAccountsCacheOnly();
+        await loadConversations();
+      } else if (currentPage === "storage") await loadStorage();
+      else if (currentPage === "notify") await loadNotify();
+      else if (currentPage === "logs") await loadLogs();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
+  // 1. 总览
+  async function loadOverview() {
+    const data = await api("/api/overview");
+    document.getElementById("stat-accounts").textContent = data.accounts_total;
+    document.getElementById("stat-accounts-sub").textContent = `启用 ${data.accounts_enabled} · 有效 ${data.accounts_valid}`;
+    document.getElementById("stat-conversations").textContent = data.conversations_total;
+    document.getElementById("stat-today").textContent = `${data.today_added} / ${data.today_updated}`;
+    document.getElementById("stat-errors").textContent = data.errors_count;
+
+    const wiz = data.wizard || {};
+    const wizCard = document.getElementById("wizard-card");
+    wizCard.classList.toggle("hidden", !wiz.show);
+    document.getElementById("wiz-step-1").classList.toggle("done", !!wiz.step1_account_added);
+    document.getElementById("wiz-step-2").classList.toggle("done", !!wiz.step2_cookie_uploaded);
+    document.getElementById("wiz-step-3").classList.toggle("done", !!wiz.step3_first_synced);
+
+    const tbody = document.getElementById("overview-runs-body");
+    if (!data.recent_runs.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">暂无同步记录</td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.recent_runs
+      .map(
+        (r) => `
+        <tr>
+          <td>#${r.id}</td>
+          <td>${esc(r.account_name)}</td>
+          <td>${esc(r.trigger_type)}</td>
+          <td>${badgeForStatus(r.status)}</td>
+          <td>${esc(r.started_at)}</td>
+          <td>${r.added_count} / ${r.updated_count} / ${r.unchanged_count} / ${r.failed_count}</td>
+          <td class="muted small">${esc(r.error_message || "-")}</td>
+        </tr>`
+      )
+      .join("");
+  }
+
+  // 2. 账号管理
+  async function loadAccountsCacheOnly() {
+    const data = await api("/api/accounts");
+    cachedAccounts = data.accounts || [];
+    const syncSel = document.getElementById("sync-account-select");
+    const convSel = document.getElementById("conv-filter-account");
+    const prevSync = syncSel.value;
+    const prevConv = convSel.value;
+    syncSel.innerHTML =
+      '<option value="">全部启用账号</option>' +
+      cachedAccounts.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+    convSel.innerHTML =
+      '<option value="">全部账号</option>' +
+      cachedAccounts.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+    syncSel.value = prevSync;
+    convSel.value = prevConv;
+  }
+
+  async function loadAccounts() {
+    await loadAccountsCacheOnly();
+    const tbody = document.getElementById("accounts-body");
+    if (!cachedAccounts.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="empty-cell">暂无账号，请先添加账号</td></tr>';
+      return;
+    }
+    tbody.innerHTML = cachedAccounts
+      .map(
+        (a) => `
+        <tr>
+          <td><strong>${esc(a.name)}</strong></td>
+          <td class="muted">${esc(a.email || "-")}</td>
+          <td>
+            <button class="btn btn-sm ${a.enabled ? "btn-secondary" : "btn-primary"}" data-act="toggle" data-id="${a.id}" data-enabled="${a.enabled}">
+              ${a.enabled ? "已启用" : "已停用"}
+            </button>
+          </td>
+          <td>${a.has_cookie ? `<span class="badge badge-ok">${a.cookie_count} 条</span>` : '<span class="badge badge-muted">未上传</span>'}</td>
+          <td>
+            ${badgeForStatus(a.cookie_status)}
+            <div class="muted small">${esc(a.cookie_message || "")}</div>
+          </td>
+          <td>${a.conversation_count}</td>
+          <td class="small muted">${a.last_sync_at ? `${esc(a.last_sync_at)}<br/>${badgeForStatus(a.last_sync_status)}` : "-"}</td>
+          <td>
+            <div class="actions-cell">
+              <button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">传 Cookie</button>
+              <button class="btn btn-sm btn-secondary" data-act="check" data-id="${a.id}">检测</button>
+              <button class="btn btn-sm btn-primary" data-act="sync" data-id="${a.id}">同步</button>
+              <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">删除</button>
+            </div>
+          </td>
+        </tr>`
+      )
+      .join("");
+  }
+
+  // 3. 同步管理
+  async function loadSyncStatus() {
+    const data = await api("/api/sync/status");
+    const st = data.state;
+    const pill = document.getElementById("sidebar-sync-indicator");
+    pill.textContent = st.running ? `同步中 ${st.current_account || ""}` : "空闲";
+    pill.className = `status-pill ${st.running ? "running" : "idle"}`;
+
+    document.getElementById("sync-state-running").textContent = st.running
+      ? `运行中（${st.current_account || "准备中"}）`
+      : "空闲";
+    const pct = st.current_total > 0 ? Math.min(100, Math.round((st.current_progress / st.current_total) * 100)) : 0;
+    document.getElementById("sync-progress-fill").style.width = `${st.running ? pct : 0}%`;
+    document.getElementById("sync-state-progress").textContent = st.running && st.current_total > 0
+      ? `${st.current_progress}/${st.current_total} (${pct}%)`
+      : "";
+    document.getElementById("sync-state-msg").textContent = st.last_message || "空闲";
+
+    const sched = data.schedule;
+    document.getElementById("schedule-enabled").checked = !!sched.enabled;
+    document.getElementById("schedule-time").value = sched.time || "03:00";
+    document.getElementById("schedule-last-date").textContent = sched.last_scheduled_date
+      ? `上次定时触发日期：${sched.last_scheduled_date}`
+      : "尚未触发过定时任务";
+  }
+
+  async function loadSyncPage() {
+    await loadAccountsCacheOnly();
+    await loadSyncStatus();
+    const data = await api("/api/sync/history?limit=50");
+    const tbody = document.getElementById("sync-history-body");
+    if (!data.history.length) {
+      tbody.innerHTML = '<tr><td colspan="12" class="empty-cell">暂无同步历史</td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.history
+      .map(
+        (r) => `
+        <tr>
+          <td>#${r.id}</td>
+          <td>${esc(r.account_name)}</td>
+          <td>${esc(r.trigger_type)}</td>
+          <td>${badgeForStatus(r.status)}</td>
+          <td class="small">${esc(r.started_at)}</td>
+          <td class="small">${esc(r.finished_at || "-")}</td>
+          <td>${r.total_found}</td>
+          <td>${r.added_count}</td>
+          <td>${r.updated_count}</td>
+          <td>${r.unchanged_count}</td>
+          <td>${r.failed_count}</td>
+          <td class="muted small">${esc(r.error_message || "-")}</td>
+        </tr>`
+      )
+      .join("");
+  }
+
+  // 4. 会话浏览
+  async function loadConversations() {
+    const params = new URLSearchParams();
+    const accId = document.getElementById("conv-filter-account").value;
+    const date = document.getElementById("conv-filter-date").value;
+    const chg = document.getElementById("conv-filter-change").value;
+    const kw = document.getElementById("conv-filter-keyword").value.trim();
+    if (accId) params.set("account_id", accId);
+    if (date) params.set("date", date);
+    if (chg) params.set("change_status", chg);
+    if (kw) params.set("keyword", kw);
+    params.set("limit", "100");
+
+    const data = await api(`/api/conversations?${params.toString()}`);
+    document.getElementById("conv-total-label").textContent = `共 ${data.total} 条`;
+    const listEl = document.getElementById("conv-list");
+    if (!data.items.length) {
+      listEl.innerHTML = '<div class="empty-cell">没有匹配的会话</div>';
+      return;
+    }
+    listEl.innerHTML = data.items
+      .map(
+        (c) => `
+        <div class="conv-item ${c.id === activeConvId ? "active" : ""}" data-conv-id="${c.id}">
+          <div class="conv-item-title">${c.is_pinned ? "📌 " : ""}${esc(c.title || "无标题会话")}</div>
+          <div class="conv-item-meta">
+            <span>${esc(c.account_name)}</span>
+            <span>${esc(c.conv_date)}</span>
+            ${badgeForStatus(c.change_status)}
+            <span>${c.turn_count} 轮</span>
+          </div>
+        </div>`
+      )
+      .join("");
+  }
+
+  async function viewConversation(id) {
+    activeConvId = id;
+    document.querySelectorAll(".conv-item").forEach((el) => {
+      el.classList.toggle("active", Number(el.dataset.convId) === id);
+    });
+    const data = await api(`/api/conversations/${id}`);
+    const c = data.conversation;
+    document.getElementById("conv-view-title").textContent = c.title || "无标题会话";
+    document.getElementById("conv-view-meta").textContent =
+      `账号: ${c.account_name} · 日期: ${c.conv_date} · CID: ${c.cid} · 最近同步: ${c.last_synced_at}`;
+    document.getElementById("conv-view-body").innerHTML = renderMarkdownSafe(data.markdown);
+  }
+
+  // 5. 存储设置
+  async function loadStorage() {
+    const data = await api("/api/storage");
+    document.getElementById("storage-root-input").value = data.storage_root;
+    document.getElementById("storage-stats").textContent =
+      `文件数：${data.total_files} · 占用空间：${fmtBytes(data.total_size_bytes)}`;
+    const treeEl = document.getElementById("storage-tree");
+    if (!data.tree.length) {
+      treeEl.innerHTML = '<div class="empty-cell">目录为空</div>';
+      return;
+    }
+    treeEl.innerHTML = data.tree
+      .map((node) => {
+        if (node.type === "dir") {
+          const files = (node.sample_files || []).map((f) => `<li>${esc(f)}</li>`).join("");
+          return `
+            <div class="tree-dir">
+              <strong>📁 ${esc(node.name)}/</strong>
+              <span class="muted small">（${node.file_count} 个文件 · ${fmtBytes(node.size_bytes)}）</span>
+              ${files ? `<ul class="tree-files">${files}</ul>` : ""}
+            </div>`;
+        }
+        return `<div class="tree-dir">📄 ${esc(node.name)} <span class="muted small">（${fmtBytes(node.size_bytes)}）</span></div>`;
+      })
+      .join("");
+  }
+
+  // 6. 推送设置
+  async function loadNotify() {
+    const data = await api("/api/notify");
+    document.getElementById("notify-token").value = "";
+    document.getElementById("notify-token-status").textContent = data.has_token
+      ? `当前已配置：${data.token_masked}（文件：${data.token_file}）`
+      : "当前状态：未配置";
+    document.getElementById("notify-chat-id").value = data.chat_id || "";
+    document.getElementById("notify-on-summary").checked = !!data.notify_on_summary;
+    document.getElementById("notify-on-cookie-invalid").checked = !!data.notify_on_cookie_invalid;
+    document.getElementById("notify-on-failure").checked = !!data.notify_on_failure;
+  }
+
+  // 7. 日志查看
+  async function loadLogs() {
+    const params = new URLSearchParams();
+    const level = document.getElementById("log-filter-level").value;
+    const kw = document.getElementById("log-filter-keyword").value.trim();
+    if (level) params.set("level", level);
+    if (kw) params.set("keyword", kw);
+    params.set("limit", "300");
+
+    const data = await api(`/api/logs?${params.toString()}`);
+    document.getElementById("log-count").textContent = `${data.count} 条`;
+    const viewer = document.getElementById("log-viewer");
+    if (!data.items.length) {
+      viewer.textContent = "暂无日志";
+      return;
+    }
+    viewer.innerHTML = data.items
+      .map(
+        (l) =>
+          `<div class="log-line-${esc(l.level)}">${esc(l.timestamp)} [${esc(l.level)}] [${esc(l.source)}] ${esc(l.message)}</div>`
+      )
+      .join("");
+    viewer.scrollTop = viewer.scrollHeight;
+  }
+
+  // 事件绑定
+  document.querySelectorAll(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => switchPage(btn.dataset.page));
+  });
+
+  document.body.addEventListener("click", (e) => {
+    const goto = e.target.closest("[data-goto]");
+    if (goto) switchPage(goto.dataset.goto);
+  });
+
+  document.getElementById("btn-global-refresh").addEventListener("click", () => {
+    refreshCurrentPage();
+    loadSyncStatus().catch(() => {});
+  });
+
+  document.getElementById("btn-quick-sync").addEventListener("click", async () => {
+    try {
+      const res = await api("/api/sync/trigger", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account_id: null }),
+      });
+      showToast(res.message);
+      loadSyncStatus();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  // 新增账号
+  document.getElementById("form-add-account").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = document.getElementById("acc-name").value.trim();
+    const email = document.getElementById("acc-email").value.trim();
+    if (!name) return;
+    try {
+      await api("/api/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email }),
+      });
+      document.getElementById("acc-name").value = "";
+      document.getElementById("acc-email").value = "";
+      showToast(`已新增账号 ${name}`);
+      await loadAccounts();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  // 账号表格操作
+  document.getElementById("accounts-body").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-act]");
+    if (!btn) return;
+    const id = Number(btn.dataset.id);
+    const act = btn.dataset.act;
+    try {
+      if (act === "toggle") {
+        const cur = btn.dataset.enabled === "true";
+        await api(`/api/accounts/${id}/toggle`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: !cur }),
+        });
+        showToast(`账号已${cur ? "停用" : "启用"}`);
+        await loadAccounts();
+      } else if (act === "upload") {
+        uploadTargetAccountId = id;
+        const inp = document.getElementById("hidden-cookie-input");
+        inp.value = "";
+        inp.click();
+      } else if (act === "check") {
+        btn.disabled = true;
+        btn.textContent = "检测中...";
+        const res = await api(`/api/accounts/${id}/check`, { method: "POST" });
+        showToast(res.message, res.valid ? "ok" : "err");
+        await loadAccounts();
+      } else if (act === "sync") {
+        const res = await api("/api/sync/trigger", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ account_id: id }),
+        });
+        showToast(res.message);
+        switchPage("sync");
+      } else if (act === "delete") {
+        if (!confirm(`确认删除账号「${btn.dataset.name}」及其会话台账和 cookie 文件？`)) return;
+        await api(`/api/accounts/${id}`, { method: "DELETE" });
+        showToast("账号已删除");
+        await loadAccounts();
+      }
+    } catch (err) {
+      showToast(err.message, "err");
+      await loadAccounts().catch(() => {});
+    }
+  });
+
+  // 上传 cookie 文件
+  document.getElementById("hidden-cookie-input").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !uploadTargetAccountId) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await api(`/api/accounts/${uploadTargetAccountId}/cookie`, {
+        method: "POST",
+        body: fd,
+      });
+      showToast(`Cookie 上传成功（共 ${res.cookie_count} 条）`);
+      await loadAccounts();
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      uploadTargetAccountId = null;
+    }
+  });
+
+  // 同步管理操作
+  document.getElementById("btn-sync-trigger").addEventListener("click", async () => {
+    const val = document.getElementById("sync-account-select").value;
+    try {
+      const res = await api("/api/sync/trigger", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account_id: val ? Number(val) : null }),
+      });
+      showToast(res.message);
+      await loadSyncPage();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("btn-sync-stop").addEventListener("click", async () => {
+    try {
+      const res = await api("/api/sync/stop", { method: "POST" });
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("form-schedule").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/sync/schedule", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: document.getElementById("schedule-enabled").checked,
+          time: document.getElementById("schedule-time").value,
+        }),
+      });
+      showToast("定时计划已保存");
+      await loadSyncStatus();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  // 会话筛选与查看
+  document.getElementById("btn-conv-search").addEventListener("click", () => loadConversations());
+  document.getElementById("btn-conv-reset").addEventListener("click", () => {
+    document.getElementById("conv-filter-account").value = "";
+    document.getElementById("conv-filter-date").value = "";
+    document.getElementById("conv-filter-change").value = "";
+    document.getElementById("conv-filter-keyword").value = "";
+    loadConversations();
+  });
+  document.getElementById("conv-list").addEventListener("click", (e) => {
+    const item = e.target.closest("[data-conv-id]");
+    if (item) viewConversation(Number(item.dataset.convId)).catch((err) => showToast(err.message, "err"));
+  });
+
+  // 存储设置
+  document.getElementById("form-storage").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/storage", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storage_root: document.getElementById("storage-root-input").value.trim() }),
+      });
+      showToast("存储根目录已更新");
+      await loadStorage();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  // 推送设置
+  document.getElementById("form-notify").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const tokenVal = document.getElementById("notify-token").value.trim();
+    try {
+      await api("/api/notify", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token: tokenVal || null,
+          chat_id: document.getElementById("notify-chat-id").value.trim(),
+          notify_on_summary: document.getElementById("notify-on-summary").checked,
+          notify_on_cookie_invalid: document.getElementById("notify-on-cookie-invalid").checked,
+          notify_on_failure: document.getElementById("notify-on-failure").checked,
+        }),
+      });
+      showToast("推送设置已保存");
+      await loadNotify();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("btn-notify-test").addEventListener("click", async () => {
+    try {
+      const res = await api("/api/notify/test", { method: "POST" });
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  // 日志
+  document.getElementById("btn-log-refresh").addEventListener("click", () => loadLogs());
+
+  // 定时轮询同步状态（轻量）
+  setInterval(() => {
+    loadSyncStatus().catch(() => {});
+  }, 4000);
+
+  // 初始化
+  loadOverview().catch((err) => showToast(err.message, "err"));
+  loadSyncStatus().catch(() => {});
+})();

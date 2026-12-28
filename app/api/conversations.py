@@ -1,0 +1,107 @@
+"""4. 会话浏览 API"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException
+
+from app.db import get_conn
+
+router = APIRouter(prefix="/api/conversations", tags=["conversations"])
+
+
+@router.get("")
+def list_conversations(
+    account_id: int | None = None,
+    date: str | None = None,
+    keyword: str | None = None,
+    change_status: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+):
+    where = []
+    params: list = []
+
+    if account_id is not None:
+        where.append("c.account_id = ?")
+        params.append(account_id)
+    if date:
+        where.append("c.conv_date = ?")
+        params.append(date.strip())
+    if change_status in ("new", "updated"):
+        where.append("c.change_status = ?")
+        params.append(change_status)
+    if keyword:
+        kw = f"%{keyword.strip()}%"
+        where.append("(c.title LIKE ? OR c.cid LIKE ?)")
+        params.extend([kw, kw])
+
+    where_sql = f"WHERE {' AND '.join(where)}" if where else ""
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+
+    with get_conn() as conn:
+        total = conn.execute(
+            f"SELECT COUNT(*) FROM conversations c {where_sql}",
+            params,
+        ).fetchone()[0]
+        rows = conn.execute(
+            f"""
+            SELECT c.id, c.account_id, a.name AS account_name, c.cid, c.title,
+                   c.is_pinned, c.remote_timestamp, c.conv_date, c.turn_count,
+                   c.change_status, c.first_synced_at, c.last_synced_at
+            FROM conversations c
+            JOIN accounts a ON a.id = c.account_id
+            {where_sql}
+            ORDER BY c.remote_timestamp DESC, c.id DESC
+            LIMIT ? OFFSET ?
+            """,
+            [*params, safe_limit, safe_offset],
+        ).fetchall()
+
+    return {
+        "total": total,
+        "items": [dict(r) for r in rows],
+    }
+
+
+@router.get("/{conv_id}")
+def get_conversation_detail(conv_id: int):
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT c.*, a.name AS account_name
+            FROM conversations c
+            JOIN accounts a ON a.id = c.account_id
+            WHERE c.id = ?
+            """,
+            (conv_id,),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="会话不存在")
+
+    content = ""
+    file_path = row["file_path"]
+    if file_path and Path(file_path).exists():
+        content = Path(file_path).read_text(encoding="utf-8", errors="replace")
+    else:
+        content = "_本地 Markdown 文件不存在，可能已被移动或清理，请重新同步该账号。_"
+
+    return {
+        "conversation": {
+            "id": row["id"],
+            "account_id": row["account_id"],
+            "account_name": row["account_name"],
+            "cid": row["cid"],
+            "title": row["title"],
+            "is_pinned": bool(row["is_pinned"]),
+            "remote_timestamp": row["remote_timestamp"],
+            "conv_date": row["conv_date"],
+            "file_path": row["file_path"],
+            "turn_count": row["turn_count"],
+            "change_status": row["change_status"],
+            "first_synced_at": row["first_synced_at"],
+            "last_synced_at": row["last_synced_at"],
+        },
+        "markdown": content,
+    }
