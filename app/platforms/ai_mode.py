@@ -170,9 +170,10 @@ _IGNORED_SOURCE_SUBSTRS = (
     "support.google.com/websearch",
     "accounts.google.com",
     "myactivity.google.com",
-    "encrypted-tbn0.gstatic.com",
     "www.gstatic.com",
 )
+_TBN_GSTATIC_RE = re.compile(r"encrypted-tbn\d+\.gstatic\.com", re.IGNORECASE)
+_FAVICON_V2_URL_PAT = r"https://encrypted-tbn\d+\.gstatic\.com/faviconV2"
 
 
 def _is_valid_source_url(url: str) -> bool:
@@ -180,44 +181,55 @@ def _is_valid_source_url(url: str) -> bool:
     if not u.startswith(("http://", "https://")):
         return False
     low = u.lower()
+    if _TBN_GSTATIC_RE.search(low):
+        return False
     return not any(bad in low for bad in _IGNORED_SOURCE_SUBSTRS)
 
 
 def _extract_sources_from_html(frag: str) -> list[tuple[str, str]]:
-    """从 /async/folwr HTML 片段中提取引用来源列表 [(title, url), ...]"""
+    """从 /async/folwr HTML 片段中提取引用来源列表 [(title, url), ...]（支持 tbn0-3 分片与 aria-label 兜底）"""
     sources: list[tuple[str, str]] = []
     seen_urls: set[str] = set()
     unescaped = htmllib.unescape(frag or "")
 
-    # 1. 结构化引用来源数组：["title","snippet","https://encrypted-tbn0.gstatic.com/faviconV2...","origin",["site"],"article_url"]
+    def _add(title: str, url: str) -> None:
+        clean_url = url.replace("\\u003d", "=").replace("\\u0026", "&").strip()
+        if not _is_valid_source_url(clean_url) or clean_url in seen_urls:
+            return
+        clean_title = re.sub(r"\s+", " ", htmllib.unescape(title or "")).strip()[:180]
+        if not clean_title:
+            parsed = urllib.parse.urlparse(clean_url)
+            clean_title = parsed.netloc + (parsed.path[:40] if parsed.path and parsed.path != "/" else "")
+        seen_urls.add(clean_url)
+        sources.append((clean_title, clean_url))
+
+    # 1. 结构化引用来源数组（覆盖 encrypted-tbn0~9 分片）
     pat = re.compile(
-        r'\["([^"]{2,240})","[^"]{0,1200}","https://encrypted-tbn0\.gstatic\.com/faviconV2[^"]*","[^"]*","?\[?"?[^"\]]*"?\]?"?,"?(https?://[^",\]\\]+)'
+        r'\["([^"]{2,240})","(?:[^"\\]|\\.)*","' + _FAVICON_V2_URL_PAT + r'(?:[^"\\]|\\.)*","(?:[^"\\]|\\.)*",\[(?:"(?:[^"\\]|\\.)*"(?:,)?)*\],"(https?://[^"]+)"'
     )
     for m in pat.finditer(unescaped):
-        title = re.sub(r"\s+", " ", m.group(1)).strip()
-        url = m.group(2).replace("\\u003d", "=").replace("\\u0026", "&").strip()
-        if _is_valid_source_url(url) and url not in seen_urls and title:
-            seen_urls.add(url)
-            sources.append((title, url))
+        _add(m.group(1), m.group(2))
 
-    # 2. 补充结构化数组变体：["title","snippet",favicon,origin,["siteName"],"url"
+    # 2. 兼容无转义双引号或站点字段非数组的变体
     pat2 = re.compile(
-        r'\["([^"\\]{2,240})","(?:[^"\\]|\\.)*","https://encrypted-tbn0\.gstatic\.com/faviconV2(?:[^"\\]|\\.)*","(?:[^"\\]|\\.)*",\[(?:"(?:[^"\\]|\\.)*"(?:,)?)*\],"(https?://[^"]+)"'
+        r'\["([^"]{2,240})","[^"]{0,1200}","' + _FAVICON_V2_URL_PAT + r'[^"]*","[^"]*","?\[?"?[^"\]]*"?\]?"?,"?(https?://[^",\]\\]+)'
     )
     for m in pat2.finditer(unescaped):
-        title = re.sub(r"\s+", " ", m.group(1)).strip()
-        url = m.group(2).replace("\\u003d", "=").replace("\\u0026", "&").strip()
-        if _is_valid_source_url(url) and url not in seen_urls and title:
-            seen_urls.add(url)
-            sources.append((title, url))
+        _add(m.group(1), m.group(2))
 
-    # 3. 补充正文中显式外链 <a> 标签
-    for href, inner in re.findall(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', frag or "", flags=re.S | re.I):
-        url = htmllib.unescape(href).strip()
+    # 3. 扫描正文中所有显式外链 <a> 标签（含 aria-label 与无文字卡片链接兜底）
+    for m in re.finditer(r"<a\b([^>]*)>(.*?)</a>", frag or "", flags=re.S | re.I):
+        attrs, inner = m.group(1), m.group(2)
+        href_m = re.search(r'href="(https?://[^"]+)"', attrs, flags=re.I)
+        if not href_m:
+            continue
+        url = htmllib.unescape(href_m.group(1)).strip()
+        if not _is_valid_source_url(url) or url in seen_urls:
+            continue
+        aria_m = re.search(r'aria-label="([^"]+)"', attrs, flags=re.I)
         txt = re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", inner))).strip()
-        if _is_valid_source_url(url) and url not in seen_urls and len(txt) >= 2:
-            seen_urls.add(url)
-            sources.append((txt[:180], url))
+        title = txt if len(txt) >= 2 else (aria_m.group(1).strip() if aria_m else "")
+        _add(title, url)
 
     return sources
 
