@@ -23,6 +23,30 @@ from app.platforms import list_cli_platform_ids
 _cli_sync_lock = threading.Lock()
 
 MAX_TOOL_OUTPUT_CHARS = 4000
+MAX_TOOL_ARG_CHARS = 48
+MAX_TOOL_SUMMARY_ITEMS = 3
+
+# 优先提取的关键参数键名（确定性顺序）
+_PRIORITY_TOOL_ARG_KEYS: tuple[str, ...] = (
+    "toolSummary",
+    "path",
+    "Path",
+    "file_path",
+    "filepath",
+    "CommandLine",
+    "command",
+    "cmd",
+    "query",
+    "url",
+    "pattern",
+    "Target",
+    "Action",
+    "action",
+    "description",
+    "recipient",
+    "Recipient",
+    "name",
+)
 
 # 敏感信息脱敏正则（仅掩码常见凭证，避免泄露到看板 Markdown）
 _SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
@@ -171,8 +195,67 @@ def _parse_ts(val: Any, fallback: float = 0.0) -> tuple[float, str]:
     return ts, dt_str
 
 
+def _collapse_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip())
+
+
+def _truncate_text(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:limit].rstrip() + "..."
+
+
+def _format_tool_summary(name: Any, args: Any = None, max_arg_chars: int = MAX_TOOL_ARG_CHARS) -> str:
+    """将单次工具调用格式化为确定性短摘要：工具名 + 关键参数截断"""
+    tname = _collapse_ws(str(name or "tool")) or "tool"
+    parsed_args = args
+    if isinstance(parsed_args, str):
+        stripped = parsed_args.strip()
+        if stripped.startswith("{"):
+            try:
+                parsed_args = json.loads(stripped)
+            except Exception:
+                parsed_args = stripped
+        else:
+            parsed_args = stripped
+
+    arg_part = ""
+    if isinstance(parsed_args, dict):
+        # 优先提取语义最强的关键参数
+        for key in _PRIORITY_TOOL_ARG_KEYS:
+            val = parsed_args.get(key)
+            if val is not None and str(val).strip():
+                arg_part = _truncate_text(redact_secrets(_collapse_ws(str(val))), max_arg_chars)
+                break
+        if not arg_part:
+            for k, v in parsed_args.items():
+                if v is not None and str(v).strip():
+                    vs = _truncate_text(redact_secrets(_collapse_ws(str(v))), max_arg_chars)
+                    arg_part = f"{k}={vs}"
+                    break
+    elif parsed_args is not None and str(parsed_args).strip():
+        arg_part = _truncate_text(redact_secrets(_collapse_ws(str(parsed_args))), max_arg_chars)
+
+    return f"`{tname}` {arg_part}".strip() if arg_part else f"`{tname}`"
+
+
+def _format_tools_one_line(tools: list[str], max_items: int = MAX_TOOL_SUMMARY_ITEMS) -> str:
+    """将一组工具调用压缩为确定性一行 Markdown 摘要（不用模型）"""
+    cleaned = [redact_secrets(_collapse_ws(t)) for t in tools if t and t.strip()]
+    if not cleaned:
+        return ""
+    total = len(cleaned)
+    shown = cleaned[:max_items]
+    extra = total - len(shown)
+    body = " · ".join(shown)
+    if total == 1:
+        return f"> 工具: {body}"
+    suffix = f" (+{extra})" if extra > 0 else ""
+    return f"> 工具({total}): {body}{suffix}"
+
+
 def _extract_content_text(content: Any) -> tuple[str, list[str]]:
-    """将字符串或块列表提取为纯文本 + 工具调用摘要列表"""
+    """将字符串或块列表提取为纯文本 + 工具调用确定性摘要列表"""
     if isinstance(content, str):
         return content.strip(), []
     if not isinstance(content, list):
@@ -192,28 +275,17 @@ def _extract_content_text(content: Any) -> tuple[str, list[str]]:
             t = item.get("text") or item.get("content") or ""
             if isinstance(t, str) and t.strip():
                 texts.append(t.strip())
-        elif itype in ("tool_use", "function_call", "tool_call"):
+        elif itype in ("tool_use", "function_call", "tool_call", "toolcall"):
             name = item.get("name") or item.get("tool") or "tool"
-            args = item.get("input") or item.get("arguments") or ""
-            arg_str = ""
-            if isinstance(args, dict):
-                summary_parts = []
-                for k, v in list(args.items())[:2]:
-                    vs = str(v)
-                    if len(vs) > 60:
-                        vs = vs[:60] + "..."
-                    summary_parts.append(f"{k}={vs}")
-                arg_str = ", ".join(summary_parts)
-            elif isinstance(args, str):
-                arg_str = args[:80]
-            tools.append(f"`{name}`" + (f" ({arg_str})" if arg_str else ""))
+            args = item.get("args")
+            if args is None:
+                args = item.get("input")
+            if args is None:
+                args = item.get("arguments")
+            tools.append(_format_tool_summary(name, args))
         elif itype == "tool_result":
-            rc = item.get("content")
-            if isinstance(rc, str) and rc.strip():
-                snippet = rc.strip()
-                if len(snippet) > 120:
-                    snippet = snippet[:120] + "..."
-                tools.append(f"result: {snippet.replace(chr(10), ' ')}")
+            # 跳过工具返回结果正文，避免污染对话主体和膨胀体积
+            continue
     return "\n\n".join(texts).strip(), tools
 
 
@@ -458,7 +530,12 @@ def _parse_antigravity(path: Path, summaries: dict[str, dict[str, Any]]) -> Pars
                 for tc in (obj.get("tool_calls") or []):
                     if isinstance(tc, dict):
                         tname = tc.get("name") or tc.get("tool") or "tool"
-                        t_list.append(f"`{tname}`")
+                        targs = tc.get("args")
+                        if targs is None:
+                            targs = tc.get("input")
+                        if targs is None:
+                            targs = tc.get("arguments")
+                        t_list.append(_format_tool_summary(tname, targs))
                 if content or t_list:
                     turns.append(ParsedTurn(role="model", text=content, tools=t_list, timestamp=ts_str))
 
@@ -920,25 +997,44 @@ def render_cli_markdown(session: ParsedSession, device: str) -> str:
         lines.append(f"- **更新时间**: `{session.updated_at}`")
     lines.extend(["", "---", ""])
 
+    # 合并相邻纯工具调用 / 同角色 model turn，避免输出大量重复 `## model` 标题
+    merged_turns: list[ParsedTurn] = []
     for turn in session.turns:
+        if (
+            turn.role == "model"
+            and merged_turns
+            and merged_turns[-1].role == "model"
+            and (not turn.text or not merged_turns[-1].text)
+        ):
+            prev = merged_turns[-1]
+            if turn.tools:
+                prev.tools.extend(turn.tools)
+            if turn.text:
+                prev.text = (prev.text + "\n\n" + turn.text).strip() if prev.text else turn.text
+            continue
+        merged_turns.append(
+            ParsedTurn(
+                role=turn.role,
+                text=turn.text,
+                tools=list(turn.tools),
+                timestamp=turn.timestamp,
+            )
+        )
+
+    for turn in merged_turns:
         heading = "## user" if turn.role == "user" else "## model"
         lines.append(heading)
         lines.append("")
+        if turn.tools:
+            one_line = _format_tools_one_line(turn.tools)
+            if one_line:
+                lines.append(one_line)
+                lines.append("")
         if turn.text:
             body = redact_secrets(turn.text)
             if len(body) > MAX_TOOL_OUTPUT_CHARS * 6:
                 body = body[: MAX_TOOL_OUTPUT_CHARS * 6] + "\n\n_(正文过长已截断)_"
             lines.append(body)
-            lines.append("")
-        if turn.tools:
-            lines.append(f"<details><summary>工具调用（{len(turn.tools)} 条）</summary>")
-            lines.append("")
-            for tc in turn.tools[:50]:
-                lines.append(f"- {redact_secrets(tc)}")
-            if len(turn.tools) > 50:
-                lines.append(f"- ... 其余 {len(turn.tools) - 50} 条已省略")
-            lines.append("")
-            lines.append("</details>")
             lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
