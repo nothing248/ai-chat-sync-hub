@@ -61,6 +61,15 @@ def list_platforms():
             conv_total = conn.execute(
                 "SELECT COUNT(*) FROM conversations WHERE platform = ?", (pid,)
             ).fetchone()[0]
+            if pid == "ai_mode":
+                complete_count = conn.execute(
+                    "SELECT COUNT(*) FROM conversations WHERE platform = ? AND extra_meta LIKE '%\"has_model_reply\": true%'",
+                    (pid,),
+                ).fetchone()[0]
+            else:
+                complete_count = conv_total
+            incomplete_count = max(0, conv_total - complete_count)
+            completeness_rate = round((complete_count / conv_total) * 100, 1) if conv_total > 0 else 100.0
             today_added = conn.execute(
                 "SELECT COUNT(*) FROM conversations WHERE platform = ? AND substr(first_synced_at, 1, 10) = ?",
                 (pid, today),
@@ -83,6 +92,9 @@ def list_platforms():
                         "accounts_valid": acc_valid,
                         "accounts_error": acc_error,
                         "conversations_total": conv_total,
+                        "complete_count": complete_count,
+                        "incomplete_count": incomplete_count,
+                        "completeness_rate": completeness_rate,
                         "today_added": today_added,
                         "today_updated": today_updated,
                     },

@@ -224,6 +224,24 @@ body {
   color: var(--danger);
 }
 
+.stat-warn {
+  color: var(--warning);
+}
+
+.stat-ok {
+  color: var(--success);
+}
+
+.incomplete-banner {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
 .wizard-card {
   border-color: #bfdbfe;
   background: #eff6ff;

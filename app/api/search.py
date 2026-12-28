@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.conversations import SORT_COLUMN_MAP, SORT_ORDER_MAP
+from app.api.conversations import SORT_COLUMN_MAP, SORT_ORDER_MAP, is_conversation_complete
 from app.db import get_conn
 from app.platforms import PLATFORMS, is_valid_platform
 
@@ -60,7 +60,7 @@ def global_search(
             f"""
             SELECT c.id, c.platform, c.account_id, a.name AS account_name, c.cid, c.title,
                    c.is_pinned, c.remote_timestamp, c.conv_date, c.turn_count,
-                   c.change_status, c.first_synced_at, c.last_synced_at
+                   c.change_status, c.extra_meta, c.first_synced_at, c.last_synced_at
             FROM conversations c
             JOIN accounts a ON a.id = c.account_id
             {where_sql}
@@ -74,7 +74,12 @@ def global_search(
     for r in by_platform_rows:
         counts_by_platform[r["platform"]] = r["cnt"]
 
-    items = [dict(r) for r in rows]
+    items = []
+    for r in rows:
+        d = dict(r)
+        plat = d.get("platform") or "gemini"
+        d["is_complete"] = is_conversation_complete(plat, d.pop("extra_meta", ""))
+        items.append(d)
     return {
         "keyword": kw,
         "total": total,

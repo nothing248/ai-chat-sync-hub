@@ -260,7 +260,7 @@
             <div class="platform-card-metrics">
               <div><div class="metric-num">${s.accounts_total || 0}</div><div class="metric-lbl">账号（有效 ${s.accounts_valid || 0}）</div></div>
               <div><div class="metric-num">${s.conversations_total || 0}</div><div class="metric-lbl">会话总数</div></div>
-              <div><div class="metric-num">${s.today_added || 0}/${s.today_updated || 0}</div><div class="metric-lbl">今日新增/变更</div></div>
+              <div><div class="metric-num ${(s.completeness_rate ?? 100) < 100 ? "stat-warn" : "stat-ok"}">${s.completeness_rate ?? 100}%</div><div class="metric-lbl">完整率 (${s.complete_count ?? s.conversations_total ?? 0}/${s.conversations_total || 0})</div></div>
               <div><div class="metric-num ${s.accounts_error ? "stat-danger" : ""}">${s.accounts_error || 0}</div><div class="metric-lbl">异常账号</div></div>
             </div>
             <div class="muted small" style="margin-top:10px;">${last}</div>
@@ -536,6 +536,7 @@
               <span>${esc(c.account_name)}</span>
               <span>${esc(c.conv_date)}</span>
               ${badgeForStatus(c.change_status)}
+              ${c.is_complete === false ? '<span class="badge badge-warn">回复未同步</span>' : ""}
               <span>${c.turn_count} 轮</span>
             </div>
           </div>`
@@ -567,7 +568,10 @@
     document.getElementById("conv-view-title").textContent = c.title || "无标题会话";
     document.getElementById("conv-view-meta").textContent =
       `账号: ${c.account_name} · 日期: ${c.conv_date} · CID: ${c.cid} · 最近同步: ${c.last_synced_at}`;
-    document.getElementById("conv-view-body").innerHTML = renderMarkdownSafe(data.markdown);
+    const warnHtml = c.is_complete === false
+      ? '<div class="incomplete-banner">⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。</div>'
+      : "";
+    document.getElementById("conv-view-body").innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
   }
 
   // 5. 存储设置
@@ -735,6 +739,7 @@
               <span class="platform-badge-sm ${esc(c.platform)}">${esc(PLATFORM_NAMES[c.platform] || c.platform)}</span>
               <span>${esc(c.account_name)}</span>
               <span>${esc(c.conv_date)}</span>
+              ${c.is_complete === false ? '<span class="badge badge-warn">回复未同步</span>' : ""}
               <span>${c.turn_count} 轮</span>
             </div>
           </div>`
@@ -766,7 +771,10 @@
     document.getElementById("global-view-title").textContent = c.title || "无标题会话";
     document.getElementById("global-view-meta").textContent =
       `平台: ${PLATFORM_NAMES[c.platform] || c.platform} · 账号: ${c.account_name} · 日期: ${c.conv_date} · CID: ${c.cid}`;
-    document.getElementById("global-view-body").innerHTML = renderMarkdownSafe(data.markdown);
+    const warnHtml = c.is_complete === false
+      ? '<div class="incomplete-banner">⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。</div>'
+      : "";
+    document.getElementById("global-view-body").innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
   }
 
   // 事件绑定

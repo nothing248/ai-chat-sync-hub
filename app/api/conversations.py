@@ -1,6 +1,7 @@
 """4. 会话浏览 API"""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -9,6 +10,16 @@ from app.db import get_conn
 from app.platforms import is_valid_platform
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
+
+
+def is_conversation_complete(platform: str | None, extra_meta: str | None) -> bool:
+    if (platform or "gemini") != "ai_mode":
+        return True
+    try:
+        meta = json.loads(extra_meta or "{}")
+        return bool(meta.get("has_model_reply"))
+    except Exception:
+        return False
 
 SORT_COLUMN_MAP = {
     "date": "c.remote_timestamp",
@@ -74,7 +85,7 @@ def list_conversations(
             f"""
             SELECT c.id, c.platform, c.account_id, a.name AS account_name, c.cid, c.title,
                    c.is_pinned, c.remote_timestamp, c.conv_date, c.turn_count,
-                   c.change_status, c.first_synced_at, c.last_synced_at
+                   c.change_status, c.extra_meta, c.first_synced_at, c.last_synced_at
             FROM conversations c
             JOIN accounts a ON a.id = c.account_id
             {where_sql}
@@ -84,7 +95,12 @@ def list_conversations(
             [*params, safe_limit, safe_offset],
         ).fetchall()
 
-    items = [dict(r) for r in rows]
+    items = []
+    for r in rows:
+        d = dict(r)
+        plat = d.get("platform") or "gemini"
+        d["is_complete"] = is_conversation_complete(plat, d.pop("extra_meta", ""))
+        items.append(d)
     return {
         "total": total,
         "limit": safe_limit,
@@ -132,6 +148,10 @@ def get_conversation_detail(conv_id: int):
             "file_path": row["file_path"],
             "turn_count": row["turn_count"],
             "change_status": row["change_status"],
+            "is_complete": is_conversation_complete(
+                row["platform"] if "platform" in row.keys() else "gemini",
+                row["extra_meta"] if "extra_meta" in row.keys() else "",
+            ),
             "first_synced_at": row["first_synced_at"],
             "last_synced_at": row["last_synced_at"],
         },
