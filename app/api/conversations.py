@@ -195,6 +195,16 @@ def get_conversation_detail(conv_id: int):
                 row["platform"] if "platform" in row.keys() else "gemini",
                 row["extra_meta"] if "extra_meta" in row.keys() else "",
             ),
+            "deepwiki_indexed": (
+                is_conversation_complete("github", row["extra_meta"] if "extra_meta" in row.keys() else "")
+                if (row["platform"] if "platform" in row.keys() else "") == "github"
+                else None
+            ),
+            "deepwiki_url": (
+                (json.loads(row["extra_meta"] or "{}").get("deepwiki_url") or "")
+                if (row["platform"] if "platform" in row.keys() else "") == "github"
+                else ""
+            ),
             "first_synced_at": row["first_synced_at"],
             "last_synced_at": row["last_synced_at"],
             "deleted_at": row["deleted_at"] if "deleted_at" in row.keys() else "",

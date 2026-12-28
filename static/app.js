@@ -283,6 +283,18 @@
         ? tr("webdav.action.rescan", "重新扫描")
         : tr("ws.action.sync_platform", "同步本平台");
     }
+    const compSel = document.getElementById("conv-filter-completeness");
+    if (compSel && compSel.options.length >= 3) {
+      compSel.options[0].textContent = ghMode
+        ? tr("gh.filter.all_index", "全部索引状态")
+        : tr("filter.all_comp", "全部完整性");
+      compSel.options[1].textContent = ghMode
+        ? tr("gh.filter.indexed", "已索引")
+        : tr("filter.complete", "已完整同步");
+      compSel.options[2].textContent = ghMode
+        ? tr("gh.filter.unindexed", "未索引")
+        : tr("filter.incomplete", "未同步完成");
+    }
     const addAccCard = document.getElementById("add-account-card");
     if (addAccCard) addAccCard.classList.toggle("hidden", ghMode || wdMode);
     const ghCard = document.getElementById("github-auth-card");
@@ -1077,7 +1089,9 @@
     document.getElementById("conv-view-meta").textContent =
       tr("conv.meta_tpl", "账号: {a} · 日期: {d} · CID: {c} · 最近同步: {t}").replace("{a}", c.account_name).replace("{d}", c.conv_date).replace("{c}", c.cid).replace("{t}", c.last_synced_at);
     const warnHtml = c.is_complete === false
-      ? `<div class="incomplete-banner">${tr("conv.incomplete_banner", "⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。")}</div>`
+      ? (c.platform === "github"
+          ? `<div class="incomplete-banner">${tr("gh.unindexed_banner", "⚠️ <strong>DeepWiki 未索引</strong>：当前仓库尚未在 DeepWiki 完成索引，仅保存 README / 元信息。")}${c.deepwiki_url ? ` <a href="${esc(c.deepwiki_url)}" target="_blank" rel="noopener noreferrer">${esc(tr("gh.index.manual_link", "手动索引 ↗"))}</a>` : ""}</div>`
+          : `<div class="incomplete-banner">${tr("conv.incomplete_banner", "⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。")}</div>`)
       : "";
     const viewBody = document.getElementById("conv-view-body");
     viewBody.innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
@@ -1275,7 +1289,11 @@
               <span class="platform-badge-sm ${esc(c.platform)}">${esc(PLATFORM_NAMES[c.platform] || c.platform)}</span>
               <span>${esc(c.account_name)}</span>
               <span>${esc(c.conv_date)}</span>
-              ${c.is_complete === false ? `<span class="badge badge-warn">${esc(tr("conv.incomplete_badge", "回复未同步"))}</span>` : ""}
+              ${c.platform === "github"
+                ? (c.deepwiki_indexed
+                    ? `<span class="badge badge-ok">${esc(tr("gh.index.yes", "已索引"))}</span>`
+                    : `<span class="badge badge-warn">${esc(tr("gh.index.no", "未索引"))}</span>`)
+                : (c.is_complete === false ? `<span class="badge badge-warn">${esc(tr("conv.incomplete_badge", "回复未同步"))}</span>` : "")}
               <span>${esc(tr("conv.turns_tpl", "{n} 轮").replace("{n}", c.turn_count))}</span>
             </div>
           </div>`
@@ -1308,7 +1326,9 @@
     document.getElementById("global-view-meta").textContent =
       tr("search.meta_tpl", "平台: {p} · 账号: {a} · 日期: {d} · CID: {c}").replace("{p}", PLATFORM_NAMES[c.platform] || c.platform).replace("{a}", c.account_name).replace("{d}", c.conv_date).replace("{c}", c.cid);
     const warnHtml = c.is_complete === false
-      ? `<div class="incomplete-banner">${tr("conv.incomplete_banner", "⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。")}</div>`
+      ? (c.platform === "github"
+          ? `<div class="incomplete-banner">${tr("gh.unindexed_banner", "⚠️ <strong>DeepWiki 未索引</strong>：当前仓库尚未在 DeepWiki 完成索引，仅保存 README / 元信息。")}</div>`
+          : `<div class="incomplete-banner">${tr("conv.incomplete_banner", "⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。")}</div>`)
       : "";
     const gBody = document.getElementById("global-view-body");
     gBody.innerHTML = warnHtml + renderMarkdownSafe(data.markdown);

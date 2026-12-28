@@ -1,6 +1,8 @@
 """全局跨平台搜索 API"""
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter
 
 from app.api.conversations import (
@@ -87,7 +89,17 @@ def global_search(
     for r in rows:
         d = dict(r)
         plat = d.get("platform") or "gemini"
-        d["is_complete"] = is_conversation_complete(plat, d.pop("extra_meta", ""))
+        raw_meta = d.pop("extra_meta", "")
+        d["is_complete"] = is_conversation_complete(plat, raw_meta)
+        if plat == "github" and raw_meta:
+            try:
+                m_obj = json.loads(raw_meta)
+                if isinstance(m_obj, dict):
+                    d["deepwiki_indexed"] = bool(m_obj.get("deepwiki_indexed"))
+                    if m_obj.get("deepwiki_url"):
+                        d["deepwiki_url"] = str(m_obj["deepwiki_url"])
+            except Exception:
+                pass
         items.append(d)
     return {
         "keyword": kw,
