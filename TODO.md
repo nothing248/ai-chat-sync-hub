@@ -14,6 +14,7 @@
 - [x] 同步稳定性：失败重试、cookie 失效提醒、错误分类提示
 - [x] 版本更新机制：检查新版本、更新日志
 - [x] 多平台验证：Windows/macOS/Linux 部署实测（Linux 已实测，Windows/macOS 步骤已就绪见 docs/platforms.md）
+- [x] Google Takeout 导入：上传 Takeout ZIP 解析 `MyActivity.json`，按 `cid` 去重补全历史会话
 
 ## P2 商业化
 - [ ] 落地页：功能截图、演示视频、目标用户文案
