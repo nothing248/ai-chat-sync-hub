@@ -380,8 +380,10 @@ body {
 
 .content {
   flex: 1;
-  padding: 20px 26px 40px;
+  padding: 20px 26px 56px;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 .topbar {
@@ -592,12 +594,26 @@ body {
 
 .inline-form input[type="text"],
 .inline-form input[type="date"],
+.inline-form input[type="number"],
 .inline-form select {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
   font-size: 14px;
   min-width: 150px;
+  min-height: 38px;
+  background: var(--surface);
+  color: var(--text);
+  box-sizing: border-box;
+}
+
+.inline-form input[type="number"].port-input,
+#cli-host-port {
+  width: 96px;
+  min-width: 90px;
+  max-width: 110px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 #storage-root-input {
@@ -686,7 +702,12 @@ body {
 }
 
 .table-wrap {
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 6px;
 }
 
 .table {
@@ -1408,7 +1429,7 @@ body {
   }
 
   .content {
-    padding: 12px 12px 28px;
+    padding: 12px 12px calc(36px + env(safe-area-inset-bottom, 0px));
     width: 100%;
   }
 
@@ -1509,14 +1530,19 @@ body {
 
   .inline-form input[type="text"],
   .inline-form input[type="date"],
+  .inline-form input[type="number"],
   .inline-form input[type="file"],
   .inline-form select,
   .inline-form button,
   .inline-form a,
-  #storage-root-input {
+  #storage-root-input,
+  .inline-form input[type="number"].port-input,
+  #cli-host-port {
     width: 100%;
     min-width: 0;
+    max-width: none;
     min-height: 42px;
+    text-align: left;
   }
 
   .conv-split {

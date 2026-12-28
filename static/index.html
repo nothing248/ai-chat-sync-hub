@@ -684,7 +684,7 @@
           <form id="form-cli-add-host" class="inline-form" style="margin-bottom:14px;">
             <input type="text" id="cli-host-name" placeholder="名称（如 dev-laptop）" required />
             <input type="text" id="cli-host-addr" placeholder="主机地址/IP" required />
-            <input type="number" id="cli-host-port" placeholder="端口" value="22" min="1" max="65535" style="max-width:90px;" />
+            <input type="number" id="cli-host-port" class="port-input" placeholder="端口" value="22" min="1" max="65535" />
             <input type="text" id="cli-host-user" placeholder="SSH 用户名" required />
             <input type="text" id="cli-host-key" placeholder="私钥路径（选填，留空保持不变）" />
             <button type="submit" id="btn-cli-host-submit" class="btn btn-primary">添加主机</button>
