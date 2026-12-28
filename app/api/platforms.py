@@ -1,12 +1,38 @@
 """平台概览与卡片统计 API"""
 from __future__ import annotations
 
-from fastapi import APIRouter
+import asyncio
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from app.db import get_conn, today_str
 from app.platforms import list_platform_defs
 
 router = APIRouter(prefix="/api/platforms", tags=["platforms"])
+
+
+class BackfillRequest(BaseModel):
+    account_id: int
+    max_items: int | None = None
+    delay_seconds: float | None = None
+
+
+@router.post("/ai_mode/backfill")
+async def trigger_aimode_backfill(payload: BackfillRequest):
+    from app.platforms.ai_mode import backfill_aimode_replies
+    from app.sync_engine import sync_state
+
+    if sync_state["running"]:
+        raise HTTPException(status_code=409, detail="当前已有同步或回填任务正在运行")
+    asyncio.create_task(
+        backfill_aimode_replies(
+            account_id=payload.account_id,
+            max_items=payload.max_items,
+            delay_seconds=payload.delay_seconds,
+        )
+    )
+    return {"ok": True, "message": "已启动 AI Mode 模型回复后台回填任务"}
 
 
 @router.get("")
