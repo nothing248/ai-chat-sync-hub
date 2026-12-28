@@ -11,28 +11,41 @@ gemini-sync-dashboard/
 │   ├── main.py              # FastAPI 入口、路由注册、lifespan 启动定时调度器
 │   ├── config.py            # 路径与默认配置常量（GSD_* 环境变量）
 │   ├── db.py                # SQLite 建表、平滑迁移与存储分层迁移（WAL 模式）
-│   ├── logging_util.py      # 双写日志：data/dashboard.log + SQLite logs 表
+│   ├── logging_util.py      # 双写日志：规范英文落盘 + event_code/event_params
+│   ├── keepalive.py         # 通用多平台 Cookie 保活 Provider 注册中心
 │   ├── notify.py            # Telegram 推送与 ~/.config/notify/ 读写（600 权限）
 │   ├── sync_engine.py       # Gemini 同步引擎与按平台分发调度
 │   ├── platforms/
-│   │   ├── __init__.py      # 平台注册中心（gemini, ai_mode）
-│   │   └── ai_mode.py       # Google AI Mode 同步引擎（AimThreadsService，独立探活+防429）
-│   ├── scheduler.py         # 轻量 asyncio 每日定时任务循环
+│   │   ├── __init__.py      # 平台注册中心（4 个在线平台 + 6 个 Agent CLI）
+│   │   ├── ai_mode.py       # Google AI Mode 同步引擎（AimThreadsService，独立探活+防429）
+│   │   ├── chatgpt.py       # ChatGPT 同步引擎（backend-api + 官方 Data Export）
+│   │   ├── claude_web.py    # Claude Web 同步引擎（官方 Data Export + 可选增量）
+│   │   └── cli_sync.py      # Agent CLI 本地/SSH 只读发现与脱敏导入
+│   ├── scheduler.py         # 轻量 asyncio 每日定时任务循环（按账号独立计划）
 │   └── api/
 │       ├── overview.py      # GET /api/overview
-│       ├── platforms.py     # GET /api/platforms（平台卡片统计）
+│       ├── platforms.py     # GET /api/platforms、AI Mode 回填守护状态/启停
+│       ├── cli_sync.py      # 全局 SSH 主机 CRUD、探测与拉取
 │       ├── search.py        # GET /api/search（全局跨平台搜索）
 │       ├── accounts.py      # /api/accounts CRUD、复用 Cookie、检测/启停
-│       ├── sync.py          # /api/sync/status, trigger, stop, schedule, history
+│       ├── sync.py          # /api/sync/status, trigger, stop, schedule, accounts/{id}/schedule
 │       ├── conversations.py # GET /api/conversations, /{id}
-│       ├── takeout.py       # POST /api/takeout/import（Gemini + AI Mode 预留）
+│       ├── takeout.py       # POST /api/takeout/import（Gemini / AI Mode / ChatGPT / Claude）
 │       ├── storage.py       # GET/PUT /api/storage, GET /api/storage/export
+│       ├── backup.py        # /api/backup/export, restore（含回滚快照）
+│       ├── trash.py         # /api/trash 回收站、删除名单与危险区全量删除
 │       ├── notify_api.py    # GET/PUT /api/notify, POST /api/notify/test
-│       └── logs.py          # GET /api/logs, /api/logs/file
+│       ├── guide.py         # /api/guide/export-script
+│       └── logs.py          # GET /api/logs, /api/logs/file（含 event_code/is_legacy）
 └── static/
-    ├── index.html           # 无构建单页应用骨架（7 页面 + 空状态向导）
-    ├── styles.css           # 样式表
-    └── app.js               # 前端 SPA 逻辑（安全转义渲染 Markdown）
+    ├── index.html           # 无构建单页应用骨架（多平台工作区 + 顶部栏）
+    ├── styles.css           # 样式表（桌面 + 375px 移动端响应式）
+    ├── i18n.js              # 中英双语语言包（541 词条，data-i18n/html/placeholder/title）
+    ├── privacy.zh.md        # 中文隐私说明正文（按语言动态 fetch）
+    ├── privacy.en.md        # 英文隐私说明正文
+    ├── guide.zh.md          # 中文引导教程正文（按语言动态 fetch）
+    ├── guide.en.md          # 英文引导教程正文
+    └── app.js               # 前端 SPA 逻辑（安全转义渲染 + 自定义日期选择器 + 事件码）
 ```
 
 ## 开发约束
@@ -45,6 +58,10 @@ gemini-sync-dashboard/
 - **同步引擎并发安全**：
   - `app/sync_engine.py` 对 `GeminiClient._init_rpc` 做临时 monkey-patch 注入 `SNlM0e` token 和 `.google.com` 域 cookie，必须在 `_init_patch_lock` 锁内完成并在 `finally` 中恢复。
   - `_sync_run_lock` 确保同一时刻只有一个同步任务执行；单账号失败必须被捕获并记录到 `sync_runs`，不得影响其他账号。
+- **国际化与日志规范**（对齐 `agent-ops-standards/docs/i18n.md`）：
+  - 所有用户可见文案必须走 `static/i18n.js` 词条，新增文案同步补齐 `zh-CN` 与 `en-US`。
+  - 长文本（隐私/引导）拆分独立 `*.zh.md` / `*.en.md`，单页容器按语言 fetch 渲染。
+  - 所有 `log_event()` 必须传递 `event_code`（与可选 `event_params`），禁止向 `event_params` 传入中文硬编码；落盘日志统一为规范英文。
 - **Git 提交**：使用 Conventional Commits 前缀（`feat:`、`fix:`、`docs:`、`chore:` 等）。
 
 ## 常用命令

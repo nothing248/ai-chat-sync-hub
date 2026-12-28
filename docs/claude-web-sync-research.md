@@ -51,7 +51,7 @@
 
 ## 三、方案 B：网页内部接口（逆向参考）
 
-- **认证凭证**：浏览器登录 `https://claude.ai` 后导出的 JSON Cookie（核心字段：`sessionKey=sk-ant-sid01...`，建议同时包含 `cf_clearance`）。
+- **认证凭证**：浏览器登录 `https://claude.ai` 后导出的 JSON Cookie（核心字段：`sessionKey=<redacted>`，建议同时包含 `cf_clearance`）。
 - **主要端点**：
   1. 获取组织 ID：`GET https://claude.ai/api/organizations`（返回用户所属 org 的 `uuid` 列表）
   2. 会话列表：`GET https://claude.ai/api/organizations/{org_uuid}/chat_conversations`

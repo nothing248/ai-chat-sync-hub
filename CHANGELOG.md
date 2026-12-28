@@ -2,6 +2,24 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 与 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。
 
+## [0.3.0] - 2026-12-28（第一阶段收官）
+
+### Added
+- 多平台接入：新增 **ChatGPT**、**Claude Web**（官方 Data Export 导入主力 + 可选网页 Cookie 增量同步）以及 **6 个 Agent CLI**（Antigravity、Pi、Claude Code、Grok、DeepSeek DSH、Hermes）本地/SSH 只读发现与脱敏导入。
+- 通用 Cookie 保活架构：`app/keepalive.py` Provider 注册中心（Google / ChatGPT / Claude Web），持久化冷却时间与连续失败计数。
+- 按账号独立定时计划：支持每账号独立开关与执行时间，全局默认值移入「存储与备份」。
+- 回收站与删除名单：支持单条/批量软删、恢复、防拉回名单与危险区确认全量删除。
+- 完整国际化（i18n）：
+  - `static/i18n.js` 完整双语词条（541 键，`zh-CN` / `en-US` 对称，独立顶部切换按钮即时生效）。
+  - 隐私页与引导页长文本拆分独立 `privacy.{zh|en}.md`、`guide.{zh|en}.md` 按语言动态 fetch 渲染。
+  - 自定义文件选择器与移动端友好自定义日期选择器，彻底替代原生控件语言锁定。
+  - 后端 API 响应返回结构化 `message_code` / `message_params`；全仓 **91/91** 处 `log_event()` 接入 `event_code` 并统一规范英文落盘；历史旧日志兼容展示 `[Legacy]` 标注。
+- AI Mode 回填守护支持服务重启后冷却自动恢复。
+
+### Changed
+- 重构左侧导航（总览 / 全局搜索 / 在线平台 / 本地 Agent）与顶部栏（同步状态胶囊、语言切换、设置、帮助、账号菜单），优化 375px 移动端响应式与防溢出。
+- 仓库收官脱敏与规范对齐（`agent-ops-standards`）。
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

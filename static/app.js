@@ -286,7 +286,7 @@
     if (emailInput) {
       emailInput.placeholder = cliMode
         ? tr("accounts.add.email_ph_cli", "备注标识（选填，如本机 / 开发机）")
-        : tr("accounts.add.email_ph", "邮箱标识（选填，如 user@gmail.com）");
+        : tr("accounts.add.email_ph", "邮箱标识（选填，如 user@example.com）");
     }
     const accNote = document.getElementById("accounts-table-note");
     if (accNote) {

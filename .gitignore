@@ -13,3 +13,6 @@ storage/
 .env
 cookies*.json
 .agent-sessions.json
+*.bak
+backup_before_restore_*/
+.DS_Store
