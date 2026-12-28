@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本文件面向在此仓库中协作的 AI Agent，说明项目结构、关键约定与运维操作。
+本文件面向在此仓库中协作的 AI Agent，说明项目结构、关键约定与运维操作。架构与模块设计详见 [docs/design.md](docs/design.md)。
 
 ## 架构概览
 

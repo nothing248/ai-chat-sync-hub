@@ -88,6 +88,7 @@ uv run gemini-sync-dashboard
 - [用户使用指南（面向非开发者）](docs/user-guide.md) — 安装、首次配置、FAQ、故障排查
 - [多平台部署说明](docs/platforms.md) — Linux / macOS / Windows 部署差异与验证清单
 - [更新日志](CHANGELOG.md) — 版本历史与变更说明
+- [系统设计文档](docs/design.md) — 架构设计、模块说明与同步引擎机制
 - [开发者与 Agent 指南](AGENTS.md) — 项目结构与开发约定
 
 ## 许可证
