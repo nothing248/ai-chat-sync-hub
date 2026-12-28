@@ -356,7 +356,7 @@
         <div class="card">
           <div class="card-header">
             <h2>账号列表</h2>
-            <span class="muted">Cookie 文件以 600 权限存储，页面永不回显 cookie 值</span>
+            <span id="accounts-table-note" class="muted">Cookie 文件以 600 权限存储，页面永不回显 cookie 值</span>
           </div>
           <div class="table-wrap">
             <table class="table">
@@ -365,8 +365,8 @@
                   <th>名称</th>
                   <th>邮箱标识</th>
                   <th>启用</th>
-                  <th>Cookie</th>
-                  <th>检测状态</th>
+                  <th data-cookie-col="1">Cookie</th>
+                  <th data-cookie-col="1">检测状态</th>
                   <th>会话数</th>
                   <th>最近同步</th>
                   <th>操作</th>

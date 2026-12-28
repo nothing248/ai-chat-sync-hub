@@ -26,6 +26,12 @@
     hermes: "Hermes Agent",
   };
   const WORKSPACE_PAGES = new Set(["accounts", "sync", "conversations"]);
+  const CLI_PLATFORMS = new Set(["antigravity", "pi", "claude_code", "grok", "deepseek_dsh", "hermes"]);
+
+  function isCliPlatform(platformId = currentPlatform) {
+    const pdef = platformMetaMap[platformId];
+    return pdef ? pdef.source_kind === "local_cli" : CLI_PLATFORMS.has(platformId);
+  }
 
   let currentPage = "overview";
   let currentPlatform = "gemini";
@@ -196,6 +202,18 @@
     });
     const hint = document.getElementById("acc-platform-hint");
     if (hint) hint.textContent = pdef ? pdef.cookie_hint : "";
+    const cliMode = isCliPlatform(currentPlatform);
+    const reuseSel = document.getElementById("acc-reuse-cookie");
+    if (reuseSel) reuseSel.classList.toggle("hidden", cliMode);
+    const accNote = document.getElementById("accounts-table-note");
+    if (accNote) {
+      accNote.textContent = cliMode
+        ? "本地 / SSH Agent CLI 会话源，无需 Cookie；请前往 Agent CLI 导入中心发现或拉取"
+        : "Cookie 文件以 600 权限存储，页面永不回显 cookie 值";
+    }
+    document.querySelectorAll('#page-accounts th[data-cookie-col="1"]').forEach((th) => {
+      th.classList.toggle("hidden", cliMode);
+    });
     const bfBar = document.getElementById("aimode-backfill-bar");
     if (bfBar) {
       const showBf = currentPlatform === "ai_mode";
@@ -534,13 +552,29 @@
   async function loadAccounts() {
     await loadAccountsCacheOnly();
     const tbody = document.getElementById("accounts-body");
+    const cliMode = isCliPlatform(currentPlatform);
+    const colSpan = cliMode ? 6 : 8;
     if (!cachedAccounts.length) {
-      tbody.innerHTML = '<tr><td colspan="8" class="empty-cell">暂无账号，请先添加账号</td></tr>';
+      tbody.innerHTML = `<tr><td colspan="${colSpan}" class="empty-cell">暂无账号，请先添加账号</td></tr>`;
       return;
     }
     tbody.innerHTML = cachedAccounts
-      .map(
-        (a) => `
+      .map((a) => {
+        const cookieCols = cliMode
+          ? ""
+          : `<td>${a.has_cookie ? `<span class="badge badge-ok">${a.cookie_count} 条</span>` : '<span class="badge badge-muted">未上传</span>'}</td>
+          <td>
+            ${badgeForStatus(a.cookie_status)}
+            <div class="muted small">${esc(a.cookie_message || "")}</div>
+          </td>`;
+        const actionsHtml = cliMode
+          ? `<button class="btn btn-sm btn-primary" data-act="cli-sync" data-id="${a.id}">本地发现/SSH拉取</button>
+             <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">删除</button>`
+          : `<button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">传 Cookie</button>
+             <button class="btn btn-sm btn-secondary" data-act="check" data-id="${a.id}">检测</button>
+             <button class="btn btn-sm btn-primary" data-act="sync" data-id="${a.id}">同步</button>
+             <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">删除</button>`;
+        return `
         <tr>
           <td><strong>${esc(a.name)}</strong></td>
           <td class="muted">${esc(a.email || "-")}</td>
@@ -549,23 +583,16 @@
               ${a.enabled ? "已启用" : "已停用"}
             </button>
           </td>
-          <td>${a.has_cookie ? `<span class="badge badge-ok">${a.cookie_count} 条</span>` : '<span class="badge badge-muted">未上传</span>'}</td>
-          <td>
-            ${badgeForStatus(a.cookie_status)}
-            <div class="muted small">${esc(a.cookie_message || "")}</div>
-          </td>
+          ${cookieCols}
           <td>${a.conversation_count}</td>
           <td class="small muted">${a.last_sync_at ? `${esc(a.last_sync_at)}<br/>${badgeForStatus(a.last_sync_status)}` : "-"}</td>
           <td>
             <div class="actions-cell">
-              <button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">传 Cookie</button>
-              <button class="btn btn-sm btn-secondary" data-act="check" data-id="${a.id}">检测</button>
-              <button class="btn btn-sm btn-primary" data-act="sync" data-id="${a.id}">同步</button>
-              <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">删除</button>
+              ${actionsHtml}
             </div>
           </td>
-        </tr>`
-      )
+        </tr>`;
+      })
       .join("");
   }
 
@@ -1374,6 +1401,8 @@
         const res = await api(`/api/accounts/${id}/check`, { method: "POST" });
         showToast(res.message, res.valid ? "ok" : "err");
         await loadAccounts();
+      } else if (act === "cli-sync") {
+        switchPage("cli");
       } else if (act === "sync") {
         const res = await api("/api/sync/trigger", {
           method: "POST",
