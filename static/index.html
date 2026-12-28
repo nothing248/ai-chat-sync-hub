@@ -352,22 +352,28 @@
         <div id="github-auth-card" class="card hidden">
           <div class="card-header">
             <h2 data-i18n="gh.auth.title">GitHub 授权与收藏仓库监听</h2>
-            <span class="muted small" data-i18n="gh.auth.sub">Token 仅本地 600 权限存储；摘要经 DeepWiki MCP 获取落盘</span>
+            <span class="muted small" data-i18n="gh.auth.sub">支持 PAT 与 OAuth Device Flow 双授权（仅本地 600 权限存储），自动排除私有仓库</span>
           </div>
           <form id="form-github-auth" class="inline-form">
             <select id="gh-account-select" required>
               <option value="" data-i18n="accounts.pick_target">选择目标账号</option>
             </select>
-            <input type="password" id="gh-token-input" data-i18n-placeholder="gh.auth.token_ph" placeholder="GitHub Personal Access Token" autocomplete="off" required />
-            <button type="submit" id="btn-gh-save-auth" class="btn btn-primary" data-i18n="gh.auth.save_btn">验证并保存授权</button>
+            <input type="password" id="gh-token-input" data-i18n-placeholder="gh.auth.token_ph" placeholder="输入 GitHub Personal Access Token" autocomplete="off" required />
+            <button type="submit" id="btn-gh-save-auth" class="btn btn-primary" data-i18n="gh.auth.save_btn">验证并保存 PAT</button>
             <button type="button" id="btn-gh-preview-stars" class="btn btn-secondary" data-i18n="gh.auth.preview_btn">预览收藏列表</button>
           </form>
+          <div class="inline-form" style="margin-top:10px;">
+            <input type="text" id="gh-oauth-client-id" data-i18n-placeholder="gh.oauth.client_id_ph" placeholder="GitHub OAuth App Client ID（留空则用服务端环境变量）" autocomplete="off" />
+            <button type="button" id="btn-gh-oauth-start" class="btn btn-secondary" data-i18n="gh.oauth.start_btn">OAuth 设备授权</button>
+          </div>
+          <div id="gh-oauth-box" class="callout-warn hidden" style="margin-top:10px;"></div>
           <div id="gh-auth-status" class="muted small" style="margin-top:8px;"></div>
           <div id="gh-stars-preview" class="table-wrap hidden" style="margin-top:10px;">
             <table class="table">
               <thead>
                 <tr>
                   <th data-i18n="gh.th.repo">仓库</th>
+                  <th data-i18n="gh.th.index">DeepWiki 索引</th>
                   <th data-i18n="gh.th.lang">语言</th>
                   <th data-i18n="gh.th.stars">Stars</th>
                   <th data-i18n="gh.th.updated">更新</th>

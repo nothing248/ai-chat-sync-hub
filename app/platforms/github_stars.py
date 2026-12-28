@@ -24,7 +24,12 @@ from app.db import get_all_settings, get_blocklisted_cids, get_conn
 from app.logging_util import log_event
 
 DEEPWIKI_MCP_URL = "https://mcp.deepwiki.com/mcp"
+DEEPWIKI_WEB_BASE = "https://deepwiki.com"
 GITHUB_API_BASE = "https://api.github.com"
+GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code"
+GITHUB_OAUTH_TOKEN_URL = "https://github.com/login/oauth/access_token"
+DEFAULT_BATCH_SIZE = 25
+DEFAULT_ITEM_DELAY = 1.0
 
 
 def _utc_now() -> str:
@@ -76,7 +81,14 @@ def load_github_credentials(cookie_path: str | None) -> dict[str, Any]:
         return {}
 
 
-def save_github_credentials(account_id: int, account_name: str, token: str, user_info: dict[str, Any]) -> Path:
+def save_github_credentials(
+    account_id: int,
+    account_name: str,
+    token: str,
+    user_info: dict[str, Any],
+    *,
+    auth_mode: str = "pat",
+) -> Path:
     ensure_dirs()
     COOKIES_DIR.mkdir(parents=True, exist_ok=True)
     try:
@@ -86,7 +98,7 @@ def save_github_credentials(account_id: int, account_name: str, token: str, user
     target = COOKIES_DIR / f"github_{_safe_slug(account_name)}_{account_id}.json"
     payload = {
         "provider": "github",
-        "auth_mode": "pat",
+        "auth_mode": auth_mode,
         "token": token.strip(),
         "login": user_info.get("login", ""),
         "name": user_info.get("name") or "",
@@ -98,6 +110,86 @@ def save_github_credentials(account_id: int, account_name: str, token: str, user
     except OSError:
         pass
     return target
+
+
+async def start_github_device_oauth(client_id: str, scope: str = "read:user") -> dict[str, Any]:
+    cid = (client_id or "").strip()
+    if not cid:
+        return {
+            "ok": False,
+            "message_code": "gh_oauth_client_id_missing",
+            "message": "GitHub OAuth Client ID is required",
+        }
+    async with httpx.AsyncClient(timeout=20) as hc:
+        r = await hc.post(
+            GITHUB_DEVICE_CODE_URL,
+            headers={"Accept": "application/json"},
+            data={"client_id": cid, "scope": scope},
+        )
+    if r.status_code != 200:
+        return {
+            "ok": False,
+            "message_code": "gh_oauth_device_failed",
+            "message_params": {"status": r.status_code},
+            "message": f"GitHub Device Flow start failed (HTTP {r.status_code})",
+        }
+    data = r.json()
+    if "error" in data:
+        return {
+            "ok": False,
+            "message_code": "gh_oauth_device_failed",
+            "message_params": {"status": data.get("error")},
+            "message": data.get("error_description") or data.get("error"),
+        }
+    return {
+        "ok": True,
+        "device_code": data.get("device_code", ""),
+        "user_code": data.get("user_code", ""),
+        "verification_uri": data.get("verification_uri", "https://github.com/login/device"),
+        "expires_in": data.get("expires_in", 900),
+        "interval": data.get("interval", 5),
+    }
+
+
+async def poll_github_device_oauth(client_id: str, device_code: str) -> dict[str, Any]:
+    cid = (client_id or "").strip()
+    dcode = (device_code or "").strip()
+    if not cid or not dcode:
+        return {
+            "status": "error",
+            "message_code": "gh_oauth_client_id_missing",
+            "message": "Client ID and device_code are required",
+        }
+    async with httpx.AsyncClient(timeout=20) as hc:
+        r = await hc.post(
+            GITHUB_OAUTH_TOKEN_URL,
+            headers={"Accept": "application/json"},
+            data={
+                "client_id": cid,
+                "device_code": dcode,
+                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+            },
+        )
+    if r.status_code != 200:
+        return {
+            "status": "error",
+            "message_code": "gh_oauth_device_failed",
+            "message_params": {"status": r.status_code},
+            "message": f"OAuth token poll failed (HTTP {r.status_code})",
+        }
+    data = r.json()
+    if data.get("access_token"):
+        return {"status": "authorized", "access_token": data["access_token"]}
+    err = data.get("error", "")
+    if err in ("authorization_pending", "slow_down"):
+        return {"status": "pending", "error": err, "message_code": "gh_oauth_pending", "message": "Waiting for GitHub authorization"}
+    return {
+        "status": "error",
+        "error": err,
+        "message_code": "gh_oauth_device_failed",
+        "message_params": {"status": err or "unknown"},
+        "message": data.get("error_description") or err or "OAuth failed",
+    }
 
 
 async def verify_github_token(token: str) -> dict[str, Any]:
@@ -276,7 +368,15 @@ async def fetch_deepwiki_summary(full_name: str, token: str | None = None) -> tu
     return "", "metadata_only"
 
 
-def _render_repo_markdown(repo: dict[str, Any], wiki_md: str, wiki_source: str, synced_at: str) -> str:
+def _render_repo_markdown(
+    repo: dict[str, Any],
+    wiki_md: str,
+    wiki_source: str,
+    synced_at: str,
+    *,
+    deepwiki_indexed: bool,
+    deepwiki_url: str,
+) -> str:
     full_name = repo.get("full_name", "")
     desc = repo.get("description") or ""
     url = repo.get("html_url") or f"https://github.com/{full_name}"
@@ -288,9 +388,11 @@ def _render_repo_markdown(repo: dict[str, Any], wiki_md: str, wiki_source: str, 
 
     lines = [
         "---",
-        f"platform: github",
+        "platform: github",
         f"repo: {full_name}",
         f"url: {url}",
+        f"deepwiki_url: {deepwiki_url}",
+        f"deepwiki_indexed: {'true' if deepwiki_indexed else 'false'}",
         f"language: {lang}",
         f"stars: {stars}",
         f"forks: {forks}",
@@ -302,6 +404,7 @@ def _render_repo_markdown(repo: dict[str, Any], wiki_md: str, wiki_source: str, 
         f"# {full_name}",
         "",
         f"- **Repository**: [{full_name}]({url})",
+        f"- **DeepWiki**: [{deepwiki_url}]({deepwiki_url}) ({'indexed' if deepwiki_indexed else 'not indexed - open link to trigger manual indexing'})",
         f"- **Stars**: {stars} | **Forks**: {forks} | **Language**: {lang}",
         f"- **Last Pushed**: {pushed_at or '-'}",
         f"- **Summary Source**: `{wiki_source}`",
@@ -314,7 +417,7 @@ def _render_repo_markdown(repo: dict[str, Any], wiki_md: str, wiki_source: str, 
     if wiki_md:
         lines.append(wiki_md)
     else:
-        lines.append("_No DeepWiki index or README summary available yet._")
+        lines.append(f"_Not indexed on DeepWiki yet. [Open DeepWiki to index manually]({deepwiki_url})._")
     return "\n".join(lines) + "\n"
 
 
@@ -382,9 +485,21 @@ async def sync_github_account(
     deleted_cids = get_blocklisted_cids("github", account_id)
 
     try:
-        repos = await fetch_starred_repos(token)
-        total_found = len(repos)
-        targets = repos[:max_items] if max_items else repos
+        all_repos = await fetch_starred_repos(token)
+        # 严格排除私有仓库，绝不向外部 DeepWiki MCP 发送任何私有仓库信息
+        public_repos = [r for r in all_repos if not r.get("private")]
+        skipped_private = len(all_repos) - len(public_repos)
+        total_found = len(public_repos)
+        if skipped_private > 0:
+            log_event(
+                "INFO",
+                "github",
+                f"Excluded {skipped_private} private starred repo(s) for account {account_name}",
+                event_code="gh_private_excluded",
+                event_params={"account": account_name, "count": skipped_private},
+            )
+
+        batch_limit = max_items if max_items else DEFAULT_BATCH_SIZE
 
         with get_conn() as conn:
             existing_rows = conn.execute(
@@ -393,10 +508,9 @@ async def sync_github_account(
             ).fetchall()
         existing = {r["cid"]: dict(r) for r in existing_rows}
 
-        for idx, repo in enumerate(targets, 1):
-            if sync_state and sync_state.get("stop_requested"):
-                status = "partial"
-                break
+        # 仅对新增或 pushed_at 有更新的公开仓库计入本批配额（有更新才更新）
+        to_fetch: list[tuple[dict[str, Any], dict[str, Any] | None, str, str, str]] = []
+        for repo in public_repos:
             full_name = repo.get("full_name") or ""
             if not full_name:
                 continue
@@ -404,23 +518,49 @@ async def sync_github_account(
             if cid.lower() in deleted_cids:
                 unchanged += 1
                 continue
+            pushed_at = (repo.get("pushed_at") or repo.get("updated_at") or "")[:19].replace("T", " ")
+            conv_date = pushed_at[:10] if pushed_at else _utc_now()[:10]
+            prev = existing.get(cid)
+            if prev and prev.get("remote_timestamp") == pushed_at and prev.get("file_path") and Path(prev["file_path"]).exists():
+                unchanged += 1
+                continue
+            to_fetch.append((repo, prev, cid, pushed_at, conv_date))
+
+        targets = to_fetch[:batch_limit]
+        remaining_pending = max(0, len(to_fetch) - len(targets))
+        if remaining_pending > 0:
+            log_event(
+                "INFO",
+                "github",
+                f"GitHub batch sync for {account_name}: processing {len(targets)}/{len(to_fetch)} updated repo(s), {remaining_pending} deferred to next run",
+                event_code="gh_batch_deferred",
+                event_params={"account": account_name, "batch": len(targets), "pending": len(to_fetch), "deferred": remaining_pending},
+            )
+
+        for idx, (repo, prev, cid, pushed_at, conv_date) in enumerate(targets, 1):
+            if sync_state and sync_state.get("stop_requested"):
+                status = "partial"
+                break
+            full_name = repo.get("full_name") or ""
+            deepwiki_url = f"{DEEPWIKI_WEB_BASE}/{full_name}"
 
             if sync_state is not None:
                 sync_state["current_progress"] = idx
                 sync_state["current_total"] = len(targets)
                 sync_state["last_message"] = f"GitHub DeepWiki {idx}/{len(targets)}: {full_name}"
 
-            pushed_at = (repo.get("pushed_at") or repo.get("updated_at") or "")[:19].replace("T", " ")
-            conv_date = (pushed_at[:10] if pushed_at else _utc_now()[:10])
-            prev = existing.get(cid)
-            if prev and prev.get("remote_timestamp") == pushed_at and prev.get("file_path") and Path(prev["file_path"]).exists():
-                unchanged += 1
-                continue
-
             try:
                 wiki_md, wiki_source = await fetch_deepwiki_summary(full_name, token=token)
+                deepwiki_indexed = wiki_source in ("deepwiki", "deepwiki_structure")
                 now_ts = _utc_now()
-                md = _render_repo_markdown(repo, wiki_md, wiki_source, now_ts)
+                md = _render_repo_markdown(
+                    repo,
+                    wiki_md,
+                    wiki_source,
+                    now_ts,
+                    deepwiki_indexed=deepwiki_indexed,
+                    deepwiki_url=deepwiki_url,
+                )
                 fname = f"{conv_date}_{_safe_slug(full_name.replace('/', '_'))}_{_short_hash(full_name)}.md"
                 fpath = out_dir / fname
                 fpath.write_text(md, encoding="utf-8")
@@ -428,11 +568,13 @@ async def sync_github_account(
                 meta = {
                     "repo": full_name,
                     "url": repo.get("html_url") or "",
+                    "deepwiki_url": deepwiki_url,
+                    "deepwiki_indexed": deepwiki_indexed,
                     "stars": repo.get("stargazers_count") or 0,
                     "forks": repo.get("forks_count") or 0,
                     "language": repo.get("language") or "",
                     "summary_source": wiki_source,
-                    "has_model_reply": wiki_source in ("deepwiki", "deepwiki_structure", "github_readme"),
+                    "has_model_reply": deepwiki_indexed,
                 }
                 title = full_name
                 with get_conn() as conn:
@@ -474,7 +616,7 @@ async def sync_github_account(
                             ),
                         )
                         added += 1
-                await asyncio.sleep(0.35)
+                await asyncio.sleep(DEFAULT_ITEM_DELAY)
             except Exception as exc:
                 failed += 1
                 log_event(

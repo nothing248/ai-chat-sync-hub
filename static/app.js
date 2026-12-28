@@ -2700,6 +2700,60 @@
     }
   });
 
+  let ghOAuthPollTimer = null;
+  function stopGhOAuthPoll() {
+    if (ghOAuthPollTimer) {
+      clearInterval(ghOAuthPollTimer);
+      ghOAuthPollTimer = null;
+    }
+  }
+
+  document.getElementById("btn-gh-oauth-start")?.addEventListener("click", async () => {
+    const id = document.getElementById("gh-account-select")?.value;
+    const clientId = document.getElementById("gh-oauth-client-id")?.value.trim() || "";
+    const box = document.getElementById("gh-oauth-box");
+    if (!id) {
+      showToast(tr("accounts.pick_target", "选择目标账号"), "err");
+      return;
+    }
+    stopGhOAuthPoll();
+    try {
+      const start = await api(`/api/github/accounts/${id}/oauth/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ client_id: clientId }),
+      });
+      if (box) {
+        box.classList.remove("hidden");
+        box.innerHTML = tr("gh.oauth.code_tpl", "请打开 {url} 并输入授权码：{code}（授权完成后自动保存）")
+          .replace("{url}", `<a href="${esc(start.verification_uri)}" target="_blank" rel="noopener noreferrer">${esc(start.verification_uri)}</a>`)
+          .replace("{code}", `<code>${esc(start.user_code)}</code>`);
+      }
+      const intervalMs = Math.max(4, Number(start.interval || 5)) * 1000;
+      ghOAuthPollTimer = setInterval(async () => {
+        try {
+          const poll = await api(`/api/github/accounts/${id}/oauth/poll`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ client_id: clientId, device_code: start.device_code }),
+          });
+          if (poll.status === "authorized") {
+            stopGhOAuthPoll();
+            box?.classList.add("hidden");
+            showToast(formatBackendMsg(poll.message_code, poll.message_params, poll.message));
+            await loadGitHubAuthStatus(id);
+            await loadAccounts();
+          }
+        } catch (err) {
+          stopGhOAuthPoll();
+          showToast(err.message, "err");
+        }
+      }, intervalMs);
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
   document.getElementById("btn-gh-preview-stars")?.addEventListener("click", async () => {
     const id = document.getElementById("gh-account-select")?.value;
     if (!id) {
@@ -2710,20 +2764,31 @@
       const d = await api(`/api/github/accounts/${id}/starred`);
       const wrap = document.getElementById("gh-stars-preview");
       const tb = document.getElementById("gh-stars-tbody");
+      const statusEl = document.getElementById("gh-auth-status");
+      if (statusEl && d.excluded_private > 0) {
+        statusEl.textContent += tr("gh.private_excluded_tpl", "（已排除 {n} 个私有仓库）").replace("{n}", d.excluded_private);
+      }
       wrap?.classList.remove("hidden");
       if (!d.items?.length) {
-        tb.innerHTML = `<tr><td colspan="4" class="empty-cell">${esc(tr("gh.auth.stars_empty", "暂无收藏仓库"))}</td></tr>`;
+        tb.innerHTML = `<tr><td colspan="5" class="empty-cell">${esc(tr("gh.auth.stars_empty", "暂无收藏仓库"))}</td></tr>`;
         return;
       }
       tb.innerHTML = d.items
-        .map(
-          (r) => `<tr>
+        .map((r) => {
+          let idxBadge = `<span class="badge badge-muted">${esc(tr("gh.index.pending", "待同步"))}</span>`;
+          if (r.deepwiki_indexed === true) {
+            idxBadge = `<span class="badge badge-ok">${esc(tr("gh.index.yes", "已索引"))}</span>`;
+          } else if (r.deepwiki_indexed === false) {
+            idxBadge = `<span class="badge badge-warn">${esc(tr("gh.index.no", "未索引"))}</span> <a class="small" href="${esc(r.deepwiki_url)}" target="_blank" rel="noopener noreferrer">${esc(tr("gh.index.manual_link", "手动索引 ↗"))}</a>`;
+          }
+          return `<tr>
             <td><a href="${esc(r.html_url)}" target="_blank" rel="noopener noreferrer">${esc(r.full_name)}</a></td>
+            <td>${idxBadge}</td>
             <td>${esc(r.language || "-")}</td>
             <td>${esc(String(r.stars || 0))}</td>
             <td class="muted small">${esc(r.pushed_at || "-")}</td>
-          </tr>`
-        )
+          </tr>`;
+        })
         .join("");
     } catch (err) {
       showToast(err.message, "err");
