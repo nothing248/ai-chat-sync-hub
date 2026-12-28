@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import accounts, auth, conversations, guide, logs, notify_api, overview, storage, sync
+from app.api import accounts, auth, backup, conversations, guide, logs, notify_api, overview, storage, sync
 from app.auth import SESSION_COOKIE_NAME, is_auth_enabled, is_password_configured, verify_session
 from app.config import BIND_HOST, BIND_PORT, STATIC_DIR, ensure_dirs
 from app.db import init_db
@@ -67,6 +67,7 @@ async def auth_middleware(request: Request, call_next):
 
 
 app.include_router(auth.router)
+app.include_router(backup.router)
 app.include_router(guide.router)
 app.include_router(overview.router)
 app.include_router(accounts.router)

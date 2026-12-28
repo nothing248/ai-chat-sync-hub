@@ -732,6 +732,28 @@
     }
   });
 
+  // 全部数据备份与恢复
+  document.getElementById("btn-backup-restore").addEventListener("click", () => {
+    const inp = document.getElementById("input-backup-file");
+    inp.value = "";
+    inp.click();
+  });
+  document.getElementById("input-backup-file").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!confirm(`确认从「${file.name}」恢复全部数据？恢复前会自动生成本地回滚快照。`)) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await api("/api/backup/restore", { method: "POST", body: fd });
+      showToast(`恢复完成（Cookie ${res.restored_cookies} 个，会话文件 ${res.restored_exports} 个）`);
+      await loadStorage();
+      await checkAuthAndBoot().catch(() => {});
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
   // 推送设置
   document.getElementById("form-notify").addEventListener("submit", async (e) => {
     e.preventDefault();
