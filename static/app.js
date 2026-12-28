@@ -10,7 +10,7 @@
     "cookie-guide": "Cookie 与导出引导",
     logs: "日志查看",
     search: "全局跨平台搜索",
-    cli: "Agent CLI 导入",
+    cli: "SSH 主机管理",
     privacy: "隐私说明",
   };
 
@@ -220,7 +220,7 @@
     const accNote = document.getElementById("accounts-table-note");
     if (accNote) {
       accNote.textContent = cliMode
-        ? "本地 / SSH Agent CLI 会话源，无需 Cookie；请前往 Agent CLI 导入中心发现或拉取"
+        ? "本地 / SSH Agent CLI 会话源，无需 Cookie；请直接点击账户内「本地发现同步 / SSH拉取同步」执行"
         : "Cookie 文件以 600 权限存储，页面永不回显 cookie 值";
     }
     document.querySelectorAll('#page-accounts th[data-cookie-col="1"]').forEach((th) => {
@@ -598,7 +598,6 @@
           </td>`;
         const actionsHtml = cliMode
           ? `<button class="btn btn-sm btn-primary" data-act="sync-cli" data-id="${a.id}">${a.source_mode === "ssh" ? "SSH拉取同步" : "本地发现同步"}</button>
-             <button class="btn btn-sm btn-secondary" data-act="cli-sync" data-id="${a.id}">CLI中心</button>
              <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">删除</button>`
           : `<button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">传 Cookie</button>
              <button class="btn btn-sm btn-secondary" data-act="check" data-id="${a.id}">检测</button>

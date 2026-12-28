@@ -121,18 +121,12 @@
         <div class="nav-group" data-nav-group="global">
           <button type="button" class="nav-group-toggle" data-group-toggle="global" aria-expanded="true">
             <span class="nav-group-label-text">全局</span>
-            <span class="nav-group-count">2</span>
+            <span class="nav-group-count">1</span>
             <span class="nav-group-chevron" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </span>
           </button>
           <div class="nav-group-items">
-            <button class="nav-item" data-page="cli" title="Agent CLI 导入">
-              <span class="nav-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
-              </span>
-              <span class="nav-label">Agent CLI 导入</span>
-            </button>
             <button class="nav-item" data-page="search" title="全局搜索">
               <span class="nav-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
@@ -145,12 +139,18 @@
         <div class="nav-group collapsed" data-nav-group="settings">
           <button type="button" class="nav-group-toggle" data-group-toggle="settings" aria-expanded="false">
             <span class="nav-group-label-text">系统设置</span>
-            <span class="nav-group-count">6</span>
+            <span class="nav-group-count">7</span>
             <span class="nav-group-chevron" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </span>
           </button>
           <div class="nav-group-items">
+            <button class="nav-item" data-page="cli" title="SSH 主机管理">
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>
+              </span>
+              <span class="nav-label">SSH 主机管理</span>
+            </button>
             <button class="nav-item" data-page="storage" title="存储设置">
               <span class="nav-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
@@ -674,26 +674,12 @@
         </div>
       </section>
 
-      <!-- Agent CLI 自动发现与 SSH 远程拉取 -->
+      <!-- 全局 SSH 主机管理（同步已统一至各平台工作区账户内） -->
       <section id="page-cli" class="page">
         <div class="card">
           <div class="card-header">
-            <h2>本地 Agent CLI 自动发现</h2>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button id="btn-cli-rescan" type="button" class="btn btn-sm btn-secondary">重新探测</button>
-              <button id="btn-cli-import-all" type="button" class="btn btn-sm btn-primary">一键导入全部（增量）</button>
-            </div>
-          </div>
-          <div class="muted small" id="cli-discover-summary" style="margin-bottom:12px;">正在探测本机 Agent CLI 会话目录...</div>
-          <div id="cli-tools-grid" class="platform-cards-grid">
-            <div class="muted">加载中...</div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
             <h2>全局 SSH 主机列表（增删改共用）</h2>
-            <span class="muted small">在此统一维护远程主机，各 Agent CLI 平台工作区可直接下拉共用；rsync 白名单 + 凭证排除只读拉取</span>
+            <span class="muted small">在此统一维护远程主机，各 Agent CLI 平台工作区可直接下拉共用；同步操作请前往对应平台账户内执行</span>
           </div>
           <form id="form-cli-add-host" class="inline-form" style="margin-bottom:14px;">
             <input type="text" id="cli-host-name" placeholder="名称（如 dev-laptop）" required />

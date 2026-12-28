@@ -137,7 +137,11 @@ async def check_and_record_account_cookie(account_id: int) -> dict[str, Any]:
 
     checked_at = now_str()
     platform = row["platform"] if "platform" in row.keys() and row["platform"] else "gemini"
-    if not row["cookie_path"] or not Path(row["cookie_path"]).exists():
+    from app.platforms import is_cli_platform
+
+    if is_cli_platform(platform):
+        res = {"valid": True, "status": "valid", "message": "Agent CLI 平台无需 Cookie（使用本地发现或 SSH 拉取）"}
+    elif not row["cookie_path"] or not Path(row["cookie_path"]).exists():
         res = {"valid": False, "status": "missing", "message": "尚未上传 cookie 文件"}
     elif platform == "ai_mode":
         from app.platforms.ai_mode import probe_google_login
@@ -634,6 +638,130 @@ async def sync_single_account(
     }
 
 
+async def _sync_cli_account_job(account_id: int, trigger_type: str = "manual") -> dict[str, Any]:
+    """执行 Agent CLI 账号同步（完全跳过 Cookie 校验，支持 local / ssh 两种来源）。"""
+    with get_conn() as conn:
+        acc = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+    if not acc:
+        return {"ok": False, "error": "账号不存在", "account_id": account_id}
+
+    keys = acc.keys()
+    plat = acc["platform"] if "platform" in keys and acc["platform"] else "gemini"
+    account_name = acc["name"]
+    source_mode = acc["source_mode"] if "source_mode" in keys and acc["source_mode"] else "local"
+    remote_host_id = acc["remote_host_id"] if "remote_host_id" in keys else None
+
+    started_at = now_str()
+    sync_state["current_account"] = f"{account_name} ({plat})"
+    sync_state["current_progress"] = 0
+    sync_state["current_total"] = 1
+    sync_state["last_message"] = (
+        f"正在通过 SSH 拉取 {account_name} ({plat})..."
+        if source_mode == "ssh"
+        else f"正在本地发现同步 {account_name} ({plat})..."
+    )
+
+    added = updated = unchanged = failed = total_found = 0
+    error_message = ""
+    status = "success"
+
+    try:
+        if source_mode == "ssh":
+            if not remote_host_id:
+                raise RuntimeError("该 SSH 账号尚未关联全局 SSH 主机")
+            from app.api.cli_sync import sync_remote_host
+
+            res = await asyncio.to_thread(sync_remote_host, int(remote_host_id))
+            imp = res.get("import_result") or {}
+            total_found = int(imp.get("total_found") or 0)
+            added = int(imp.get("added") or 0)
+            updated = int(imp.get("updated") or 0)
+            unchanged = int(imp.get("unchanged") or 0)
+            failed = int(imp.get("failed") or 0)
+            pull_errors = res.get("pull_errors") or []
+            if pull_errors or failed > 0:
+                status = "partial"
+                error_message = "; ".join(str(x) for x in pull_errors[:2]) or f"{failed} 个会话导入失败"
+        else:
+            from app.platforms.cli_sync import import_cli_sessions
+
+            res = await asyncio.to_thread(
+                import_cli_sessions,
+                base_home=Path.home(),
+                device="local",
+                platforms=[plat],
+                trigger_type=trigger_type,
+            )
+            if not res.get("ok"):
+                raise RuntimeError(res.get("error") or "本地 CLI 导入任务冲突")
+            total_found = int(res.get("total_found") or 0)
+            added = int(res.get("added") or 0)
+            updated = int(res.get("updated") or 0)
+            unchanged = int(res.get("unchanged") or 0)
+            failed = int(res.get("failed") or 0)
+            if failed > 0:
+                status = "partial"
+                error_message = f"{failed} 个会话导入失败"
+    except Exception as exc:
+        status = "failed"
+        error_message = str(exc)
+        log_event("ERROR", "cli_sync", f"Agent CLI 账号 {account_name} [{plat}] 同步失败: {error_message}")
+
+    finished_at = now_str()
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE accounts SET last_sync_at = ?, last_sync_status = ?, updated_at = ? WHERE id = ?",
+            (finished_at, status, finished_at, account_id),
+        )
+        # SSH 来源补充一条同步记录便于统一查看
+        if source_mode == "ssh" or status == "failed":
+            conn.execute(
+                """
+                INSERT INTO sync_runs (
+                    platform, account_id, account_name, trigger_type, status, started_at, finished_at,
+                    total_found, added_count, updated_count, unchanged_count, failed_count,
+                    error_category, error_message
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+                """,
+                (
+                    plat,
+                    account_id,
+                    account_name,
+                    trigger_type,
+                    status,
+                    started_at,
+                    finished_at,
+                    total_found,
+                    added,
+                    updated,
+                    unchanged,
+                    failed,
+                    error_message,
+                ),
+            )
+
+    sync_state["current_progress"] = 1
+    log_event(
+        "INFO" if status == "success" else "WARNING",
+        "cli_sync",
+        f"Agent CLI 账号 {account_name} [{plat}] ({source_mode}) 同步结束 ({status}): 新增 {added}, 更新 {updated}, 未变 {unchanged}, 失败 {failed}",
+    )
+    return {
+        "ok": status in ("success", "partial"),
+        "platform": plat,
+        "account_id": account_id,
+        "account_name": account_name,
+        "source_mode": source_mode,
+        "status": status,
+        "total_found": total_found,
+        "added": added,
+        "updated": updated,
+        "unchanged": unchanged,
+        "failed": failed,
+        "error_message": error_message,
+    }
+
+
 async def run_sync_job(
     account_id: int | None = None,
     platform: str | None = None,
@@ -677,6 +805,8 @@ async def run_sync_job(
             }
         )
 
+        from app.platforms import is_cli_platform
+
         results: list[dict[str, Any]] = []
         try:
             for idx, (aid, plat) in enumerate(targets):
@@ -690,6 +820,8 @@ async def run_sync_job(
                     from app.platforms.chatgpt import sync_chatgpt_account
 
                     res = await sync_chatgpt_account(aid, trigger_type=trigger_type, max_items=max_items)
+                elif is_cli_platform(plat):
+                    res = await _sync_cli_account_job(aid, trigger_type=trigger_type)
                 else:
                     res = await sync_single_account(aid, trigger_type=trigger_type, max_items=max_items)
                 results.append(res)
