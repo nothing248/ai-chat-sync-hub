@@ -640,9 +640,13 @@
   }
 
   // 3. 同步管理
+  let lastSyncRunning = false;
+
   async function loadSyncStatus() {
     const data = await api(`/api/sync/status?platform=${encodeURIComponent(currentPlatform)}`);
     const st = data.state;
+    const justFinished = lastSyncRunning && !st.running;
+    lastSyncRunning = !!st.running;
     const pill = document.getElementById("sidebar-sync-indicator");
     const pillText = st.running ? `同步中 ${st.current_account || ""}` : "空闲";
     pill.textContent = pillText;
@@ -732,18 +736,27 @@
         });
       }
     }
+
+    // 同步完成时自动局部刷新当前页面数据（免手动点刷新）
+    if (justFinished) {
+      if (currentPage === "overview") loadOverview().catch(() => {});
+      else if (currentPage === "accounts") loadAccounts().catch(() => {});
+      else if (currentPage === "sync") {
+        api(`/api/sync/history?platform=${encodeURIComponent(currentPlatform)}&limit=50`)
+          .then((h) => renderSyncHistory(h.history || []))
+          .catch(() => {});
+      } else if (currentPage === "conversations") loadConversations({ reset: true }).catch(() => {});
+    }
   }
 
-  async function loadSyncPage() {
-    await loadAccountsCacheOnly();
-    await loadSyncStatus();
-    const data = await api(`/api/sync/history?platform=${encodeURIComponent(currentPlatform)}&limit=50`);
+  function renderSyncHistory(history) {
     const tbody = document.getElementById("sync-history-body");
-    if (!data.history.length) {
+    if (!tbody) return;
+    if (!history.length) {
       tbody.innerHTML = '<tr><td colspan="12" class="empty-cell">暂无同步历史</td></tr>';
       return;
     }
-    tbody.innerHTML = data.history
+    tbody.innerHTML = history
       .map(
         (r) => `
         <tr>
@@ -762,6 +775,13 @@
         </tr>`
       )
       .join("");
+  }
+
+  async function loadSyncPage() {
+    await loadAccountsCacheOnly();
+    await loadSyncStatus();
+    const data = await api(`/api/sync/history?platform=${encodeURIComponent(currentPlatform)}&limit=50`);
+    renderSyncHistory(data.history || []);
   }
 
   // 4. 会话浏览（offset 分页 + 滚动到底自动加载更多）
@@ -1440,12 +1460,9 @@
     if (item) viewGlobalConversation(Number(item.dataset.globalConvId)).catch((err) => showToast(err.message, "err"));
   });
 
-  document.getElementById("btn-global-refresh").addEventListener("click", () => {
-    refreshCurrentPage();
-    loadSyncStatus().catch(() => {});
-  });
-
-  document.getElementById("btn-quick-sync").addEventListener("click", async () => {
+  document.getElementById("btn-overview-sync-all")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       const res = await api("/api/sync/trigger", {
         method: "POST",
@@ -1453,9 +1470,29 @@
         body: JSON.stringify({ account_id: null }),
       });
       showToast(res.message);
-      loadSyncStatus();
+      loadSyncStatus().catch(() => {});
     } catch (err) {
       showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("btn-ws-sync-platform")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await api("/api/sync/trigger", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ platform: currentPlatform }),
+      });
+      showToast(res.message);
+      loadSyncStatus().catch(() => {});
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
     }
   });
 

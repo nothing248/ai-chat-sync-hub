@@ -220,10 +220,6 @@
           <button id="btn-mobile-menu" type="button" class="btn-mobile-menu" aria-label="打开菜单">☰</button>
           <h1 id="page-title">总览</h1>
         </div>
-        <div class="topbar-actions">
-          <button id="btn-global-refresh" class="btn btn-secondary">刷新</button>
-          <button id="btn-quick-sync" class="btn btn-primary">立即同步全部</button>
-        </div>
       </header>
 
       <div id="toast" class="toast hidden"></div>
@@ -238,6 +234,7 @@
           <button class="ws-tab active" data-page="accounts">账号</button>
           <button class="ws-tab" data-page="sync">同步</button>
           <button class="ws-tab" data-page="conversations">会话浏览</button>
+          <button id="btn-ws-sync-platform" type="button" class="btn btn-sm btn-primary" style="margin-left:auto; white-space:nowrap;">同步本平台</button>
         </div>
       </div>
 
@@ -288,7 +285,10 @@
         <div class="card">
           <div class="card-header">
             <h2>最近同步结果</h2>
-            <button class="btn btn-sm btn-secondary" data-goto="sync">查看全部</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button id="btn-overview-sync-all" type="button" class="btn btn-sm btn-primary">同步全部</button>
+              <button class="btn btn-sm btn-secondary" data-goto="sync">查看全部</button>
+            </div>
           </div>
           <div class="table-wrap">
             <table class="table">
