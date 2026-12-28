@@ -41,6 +41,7 @@ class RemoteHostPayload(BaseModel):
     port: int = 22
     username: str
     key_path: str = ""
+    clear_key: bool = False
     enabled: bool = True
 
 
@@ -241,6 +242,38 @@ def create_remote_host(payload: RemoteHostPayload):
                 ),
             )
             host_id = int(cur.lastrowid)
+    except Exception as exc:
+        if "UNIQUE" in str(exc):
+            raise HTTPException(status_code=409, detail="主机名称已存在")
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "id": host_id}
+
+
+@router.put("/hosts/{host_id}")
+def update_remote_host(host_id: int, payload: RemoteHostPayload):
+    existing = _get_host_or_404(host_id)
+    _validate_remote_host(payload)
+    new_key = "" if payload.clear_key else (payload.key_path.strip() or existing.get("key_path") or "")
+    now = now_str()
+    try:
+        with get_conn() as conn:
+            conn.execute(
+                """
+                UPDATE cli_remote_hosts
+                SET name = ?, host = ?, port = ?, username = ?, key_path = ?, enabled = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    payload.name.strip(),
+                    payload.host.strip(),
+                    int(payload.port),
+                    payload.username.strip(),
+                    new_key,
+                    1 if payload.enabled else 0,
+                    now,
+                    host_id,
+                ),
+            )
     except Exception as exc:
         if "UNIQUE" in str(exc):
             raise HTTPException(status_code=409, detail="主机名称已存在")

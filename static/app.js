@@ -521,14 +521,31 @@
       .join("");
   }
 
-  // 2. 账号管理（按当前平台过滤，支持复用已有 Google Cookie）
+  // 2. 账号管理（按当前平台过滤，支持复用已有 Google Cookie 或全局 SSH 主机）
   async function loadAccountsCacheOnly() {
-    const [curData, allData] = await Promise.all([
+    const [curData, allData, hostsData] = await Promise.all([
       api(`/api/accounts?platform=${encodeURIComponent(currentPlatform)}`),
       api("/api/accounts"),
+      api("/api/cli/hosts").catch(() => ({ items: [] })),
     ]);
     cachedAccounts = curData.accounts || [];
     const allWithCookie = (allData.accounts || []).filter((a) => a.has_cookie);
+    const sshHostSel = document.getElementById("acc-ssh-host-select");
+    if (sshHostSel) {
+      const prevHost = sshHostSel.value;
+      const hosts = hostsData.items || [];
+      sshHostSel.innerHTML =
+        (hosts.length
+          ? '<option value="">请选择已配置的全局 SSH 主机</option>'
+          : '<option value="">暂无全局 SSH 主机，请先点击右侧「管理全局 SSH 主机」添加</option>') +
+        hosts
+          .map(
+            (h) =>
+              `<option value="${h.id}">${esc(h.name)} (${esc(h.username)}@${esc(h.host)}:${esc(h.port)})</option>`
+          )
+          .join("");
+      sshHostSel.value = prevHost;
+    }
 
     const reuseSel = document.getElementById("acc-reuse-cookie");
     if (reuseSel) {
@@ -1375,13 +1392,12 @@
     const reuseId = document.getElementById("acc-reuse-cookie")?.value || "";
     const cliMode = isCliPlatform(currentPlatform);
     const sourceMode = cliMode ? (document.getElementById("acc-cli-source")?.value || "local") : "local";
-    const sshHost = document.getElementById("acc-ssh-host")?.value.trim() || "";
-    const sshUser = document.getElementById("acc-ssh-user")?.value.trim() || "";
-    const sshPort = Number(document.getElementById("acc-ssh-port")?.value || 22);
-    const sshKey = document.getElementById("acc-ssh-key")?.value.trim() || "";
+    const remoteHostId = cliMode && sourceMode === "ssh"
+      ? (document.getElementById("acc-ssh-host-select")?.value || "")
+      : "";
     if (!name) return;
-    if (cliMode && sourceMode === "ssh" && (!sshHost || !sshUser)) {
-      showToast("SSH 来源请填写主机地址和 SSH 用户名", "err");
+    if (cliMode && sourceMode === "ssh" && !remoteHostId) {
+      showToast("请选择一个已配置的全局 SSH 主机", "err");
       return;
     }
     try {
@@ -1394,10 +1410,7 @@
           platform: currentPlatform,
           reuse_cookie_from_id: cliMode ? null : (reuseId ? Number(reuseId) : null),
           source_mode: sourceMode,
-          ssh_host: sshHost,
-          ssh_port: sshPort || 22,
-          ssh_user: sshUser,
-          ssh_key_path: sshKey,
+          remote_host_id: remoteHostId ? Number(remoteHostId) : null,
         }),
       });
       document.getElementById("acc-name").value = "";
@@ -1405,10 +1418,9 @@
       if (document.getElementById("acc-reuse-cookie")) {
         document.getElementById("acc-reuse-cookie").value = "";
       }
-      if (document.getElementById("acc-ssh-host")) document.getElementById("acc-ssh-host").value = "";
-      if (document.getElementById("acc-ssh-user")) document.getElementById("acc-ssh-user").value = "";
-      if (document.getElementById("acc-ssh-port")) document.getElementById("acc-ssh-port").value = "22";
-      if (document.getElementById("acc-ssh-key")) document.getElementById("acc-ssh-key").value = "";
+      if (document.getElementById("acc-ssh-host-select")) {
+        document.getElementById("acc-ssh-host-select").value = "";
+      }
       showToast(`已新增 ${PLATFORM_NAMES[currentPlatform] || currentPlatform} 账号 ${name}`);
       await loadAccounts();
     } catch (err) {
@@ -1902,6 +1914,7 @@
                 <td>${syncText}</td>
                 <td>
                   <div class="action-btns">
+                    <button type="button" class="btn btn-sm btn-secondary btn-host-edit" data-host-id="${h.id}">编辑</button>
                     <button type="button" class="btn btn-sm btn-secondary btn-host-probe" data-host-id="${h.id}">探测</button>
                     <button type="button" class="btn btn-sm btn-primary btn-host-sync" data-host-id="${h.id}">增量拉取</button>
                     <button type="button" class="btn btn-sm btn-danger btn-host-del" data-host-id="${h.id}">删除</button>
@@ -1911,6 +1924,21 @@
             `;
           })
           .join("");
+        tbody.querySelectorAll(".btn-host-edit").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const h = items.find((x) => String(x.id) === String(btn.dataset.hostId));
+            if (!h) return;
+            editingHostId = h.id;
+            document.getElementById("cli-host-name").value = h.name || "";
+            document.getElementById("cli-host-addr").value = h.host || "";
+            document.getElementById("cli-host-port").value = String(h.port || 22);
+            document.getElementById("cli-host-user").value = h.username || "";
+            document.getElementById("cli-host-key").value = "";
+            document.getElementById("btn-cli-host-submit").textContent = "保存修改";
+            document.getElementById("btn-cli-host-cancel")?.classList.remove("hidden");
+            document.getElementById("form-cli-add-host")?.scrollIntoView({ behavior: "smooth", block: "center" });
+          });
+        });
         tbody.querySelectorAll(".btn-host-probe").forEach((btn) => {
           btn.addEventListener("click", async () => {
             btn.disabled = true;
@@ -1978,23 +2006,46 @@
     }
   });
 
+  let editingHostId = null;
+  function resetCliHostForm() {
+    editingHostId = null;
+    const form = document.getElementById("form-cli-add-host");
+    if (form) form.reset();
+    const portEl = document.getElementById("cli-host-port");
+    if (portEl) portEl.value = "22";
+    const subBtn = document.getElementById("btn-cli-host-submit");
+    if (subBtn) subBtn.textContent = "添加主机";
+    document.getElementById("btn-cli-host-cancel")?.classList.add("hidden");
+  }
+
+  document.getElementById("btn-cli-host-cancel")?.addEventListener("click", resetCliHostForm);
+
   document.getElementById("form-cli-add-host")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const payload = {
+      name: document.getElementById("cli-host-name").value.trim(),
+      host: document.getElementById("cli-host-addr").value.trim(),
+      port: Number(document.getElementById("cli-host-port").value || 22),
+      username: document.getElementById("cli-host-user").value.trim(),
+      key_path: document.getElementById("cli-host-key").value.trim(),
+    };
     try {
-      await api("/api/cli/hosts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: document.getElementById("cli-host-name").value.trim(),
-          host: document.getElementById("cli-host-addr").value.trim(),
-          port: Number(document.getElementById("cli-host-port").value || 22),
-          username: document.getElementById("cli-host-user").value.trim(),
-          key_path: document.getElementById("cli-host-key").value.trim(),
-        }),
-      });
-      e.target.reset();
-      document.getElementById("cli-host-port").value = "22";
-      showToast("已添加远程主机");
+      if (editingHostId !== null) {
+        await api(`/api/cli/hosts/${editingHostId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        showToast("已更新全局 SSH 主机");
+      } else {
+        await api("/api/cli/hosts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        showToast("已添加全局 SSH 主机");
+      }
+      resetCliHostForm();
       await loadCliCenter();
     } catch (err) {
       showToast(err.message, "err");

@@ -350,13 +350,13 @@
             </select>
             <select id="acc-cli-source" class="hidden" title="Agent CLI 会话来源">
               <option value="local">来源：本地发现</option>
-              <option value="ssh">来源：SSH 远程主机</option>
+              <option value="ssh">来源：SSH 远程主机（共用全局列表）</option>
             </select>
             <div id="acc-ssh-fields" class="inline-form hidden" style="width:100%;">
-              <input type="text" id="acc-ssh-host" placeholder="SSH 地址 / IP（必填）" />
-              <input type="text" id="acc-ssh-user" placeholder="SSH 用户名（必填）" />
-              <input type="number" id="acc-ssh-port" placeholder="端口" value="22" min="1" max="65535" style="max-width:100px;" />
-              <input type="text" id="acc-ssh-key" placeholder="密钥路径（选填，如 ~/.ssh/id_ed25519）" />
+              <select id="acc-ssh-host-select" title="选择已配置的全局 SSH 主机">
+                <option value="">请选择已配置的全局 SSH 主机</option>
+              </select>
+              <button type="button" class="btn btn-sm btn-secondary" data-goto="cli">管理全局 SSH 主机</button>
             </div>
             <button type="submit" class="btn btn-primary">添加账号</button>
           </form>
@@ -692,16 +692,17 @@
 
         <div class="card">
           <div class="card-header">
-            <h2>SSH 远程主机拉取</h2>
-            <span class="muted small">使用 rsync 白名单 + 凭证排除规则，仅只读拉取会话文件</span>
+            <h2>全局 SSH 主机列表（增删改共用）</h2>
+            <span class="muted small">在此统一维护远程主机，各 Agent CLI 平台工作区可直接下拉共用；rsync 白名单 + 凭证排除只读拉取</span>
           </div>
           <form id="form-cli-add-host" class="inline-form" style="margin-bottom:14px;">
             <input type="text" id="cli-host-name" placeholder="名称（如 dev-laptop）" required />
             <input type="text" id="cli-host-addr" placeholder="主机地址/IP" required />
             <input type="number" id="cli-host-port" placeholder="端口" value="22" min="1" max="65535" style="max-width:90px;" />
             <input type="text" id="cli-host-user" placeholder="SSH 用户名" required />
-            <input type="text" id="cli-host-key" placeholder="私钥路径（选填，如 ~/.ssh/id_ed25519）" />
-            <button type="submit" class="btn btn-primary">添加主机</button>
+            <input type="text" id="cli-host-key" placeholder="私钥路径（选填，留空保持不变）" />
+            <button type="submit" id="btn-cli-host-submit" class="btn btn-primary">添加主机</button>
+            <button type="button" id="btn-cli-host-cancel" class="btn btn-secondary hidden">取消编辑</button>
           </form>
           <div class="table-wrap">
             <table class="table">

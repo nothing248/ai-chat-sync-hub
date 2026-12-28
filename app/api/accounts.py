@@ -21,6 +21,7 @@ class AccountCreate(BaseModel):
     platform: str = Field(default="gemini", max_length=32)
     reuse_cookie_from_id: int | None = None
     source_mode: str = Field(default="local", max_length=16)
+    remote_host_id: int | None = None
     ssh_host: str = Field(default="", max_length=255)
     ssh_port: int = Field(default=22, ge=1, le=65535)
     ssh_user: str = Field(default="", max_length=64)
@@ -118,47 +119,57 @@ def create_account(payload: AccountCreate):
         shared_id = None
         source_mode = "ssh" if (payload.source_mode or "").strip().lower() == "ssh" else "local"
         if source_mode == "ssh":
-            from app.api.cli_sync import RemoteHostPayload, _validate_remote_host
+            if payload.remote_host_id is not None:
+                with get_conn() as conn:
+                    h_row = conn.execute(
+                        "SELECT id FROM cli_remote_hosts WHERE id = ?",
+                        (int(payload.remote_host_id),),
+                    ).fetchone()
+                if not h_row:
+                    raise HTTPException(status_code=404, detail="所选全局 SSH 主机不存在")
+                remote_host_id = int(h_row["id"])
+            else:
+                from app.api.cli_sync import RemoteHostPayload, _validate_remote_host
 
-            host_payload = RemoteHostPayload(
-                name=f"acc-{platform}-{name}",
-                host=payload.ssh_host,
-                port=payload.ssh_port,
-                username=payload.ssh_user,
-                key_path=payload.ssh_key_path,
-                enabled=True,
-            )
-            _validate_remote_host(host_payload)
-            with get_conn() as conn:
-                existing_host = conn.execute(
-                    "SELECT id FROM cli_remote_hosts WHERE host = ? AND port = ? AND username = ? ORDER BY id ASC LIMIT 1",
-                    (host_payload.host.strip(), int(host_payload.port), host_payload.username.strip()),
-                ).fetchone()
-                if existing_host:
-                    remote_host_id = int(existing_host["id"])
-                    if host_payload.key_path.strip():
-                        conn.execute(
-                            "UPDATE cli_remote_hosts SET key_path = ?, updated_at = ? WHERE id = ?",
-                            (host_payload.key_path.strip(), ts, remote_host_id),
+                host_payload = RemoteHostPayload(
+                    name=f"acc-{platform}-{name}",
+                    host=payload.ssh_host,
+                    port=payload.ssh_port,
+                    username=payload.ssh_user,
+                    key_path=payload.ssh_key_path,
+                    enabled=True,
+                )
+                _validate_remote_host(host_payload)
+                with get_conn() as conn:
+                    existing_host = conn.execute(
+                        "SELECT id FROM cli_remote_hosts WHERE host = ? AND port = ? AND username = ? ORDER BY id ASC LIMIT 1",
+                        (host_payload.host.strip(), int(host_payload.port), host_payload.username.strip()),
+                    ).fetchone()
+                    if existing_host:
+                        remote_host_id = int(existing_host["id"])
+                        if host_payload.key_path.strip():
+                            conn.execute(
+                                "UPDATE cli_remote_hosts SET key_path = ?, updated_at = ? WHERE id = ?",
+                                (host_payload.key_path.strip(), ts, remote_host_id),
+                            )
+                    else:
+                        cur_h = conn.execute(
+                            """
+                            INSERT INTO cli_remote_hosts (
+                                name, host, port, username, key_path, enabled, created_at, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+                            """,
+                            (
+                                host_payload.name.strip(),
+                                host_payload.host.strip(),
+                                int(host_payload.port),
+                                host_payload.username.strip(),
+                                host_payload.key_path.strip(),
+                                ts,
+                                ts,
+                            ),
                         )
-                else:
-                    cur_h = conn.execute(
-                        """
-                        INSERT INTO cli_remote_hosts (
-                            name, host, port, username, key_path, enabled, created_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)
-                        """,
-                        (
-                            host_payload.name.strip(),
-                            host_payload.host.strip(),
-                            int(host_payload.port),
-                            host_payload.username.strip(),
-                            host_payload.key_path.strip(),
-                            ts,
-                            ts,
-                        ),
-                    )
-                    remote_host_id = int(cur_h.lastrowid)
+                        remote_host_id = int(cur_h.lastrowid)
     elif shared_id is not None:
         with get_conn() as conn:
             src = conn.execute("SELECT * FROM accounts WHERE id = ?", (shared_id,)).fetchone()
