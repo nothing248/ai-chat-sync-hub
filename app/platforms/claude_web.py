@@ -275,16 +275,55 @@ async def _create_claude_session(cookie_data: list[dict[str, Any]]):
         return sess, headers, "httpx"
 
 
-async def _fetch_claude_orgs(session: Any, headers: dict[str, str]) -> dict[str, Any]:
+def _inspect_claude_cookies(cookie_data: list[dict[str, Any]]) -> dict[str, bool]:
+    """脱敏检查 Claude Cookie 关键字段存在性（绝不读取或记录 value）。"""
+    has_claude_domain = False
+    has_session_key = False
+    has_cf_clearance = False
+    for c in cookie_data:
+        if not isinstance(c, dict):
+            continue
+        domain = str(c.get("domain") or "").lower()
+        name = str(c.get("name") or "")
+        if "claude.ai" in domain or "anthropic.com" in domain:
+            has_claude_domain = True
+        if name == "sessionKey" and ("claude.ai" in domain or not domain):
+            has_session_key = True
+        if name == "cf_clearance" and ("claude.ai" in domain or "anthropic.com" in domain):
+            has_cf_clearance = True
+    return {
+        "has_claude_domain": has_claude_domain,
+        "has_session_key": has_session_key,
+        "has_cf_clearance": has_cf_clearance,
+    }
+
+
+async def _fetch_claude_orgs(
+    session: Any,
+    headers: dict[str, str],
+    cookie_flags: dict[str, bool] | None = None,
+) -> dict[str, Any]:
+    flags = cookie_flags or {}
+    if cookie_flags is not None and not flags.get("has_session_key"):
+        hint = "（检测到不含 claude.ai 域名 Cookie，疑似误传了其他平台 Cookie）" if not flags.get("has_claude_domain") else ""
+        return {
+            "valid": False,
+            "status": "invalid",
+            "category": "cookie_invalid",
+            "message": f"未检测到 claude.ai 的 sessionKey{hint}。请在已登录 https://claude.ai 的页面导出 JSON Cookie；或直接在同步页上传官方 Data Export（Settings → Privacy → Export Data）ZIP / conversations.json。",
+            "orgs": [],
+        }
+
     resp = await session.get(CLAUDE_ORGS_URL, headers=headers)
     status = resp.status_code
     body = resp.text or ""
     if _is_cloudflare_challenge(status, resp.headers, body):
+        cf_tip = "Cookie 中未含 cf_clearance，可在浏览器重新导出含 cf_clearance 的 claude.ai Cookie" if not flags.get("has_cf_clearance") else "cf_clearance 可能已过期"
         return {
             "valid": False,
             "status": "error",
             "category": "rate_limit",
-            "message": "触发 Cloudflare 验证拦截（HTTP 403/503），已安全停止。可改用官方 Data Export ZIP 导入。",
+            "message": f"触发 Cloudflare 验证拦截（HTTP {status}，{cf_tip}），已安全停止。推荐直接在同步页上传官方 Data Export（Settings → Privacy → Export Data）ZIP / conversations.json。",
             "orgs": [],
         }
     if status == 429:
@@ -292,15 +331,24 @@ async def _fetch_claude_orgs(session: Any, headers: dict[str, str]) -> dict[str,
             "valid": False,
             "status": "error",
             "category": "rate_limit",
-            "message": "Claude 接口触发 HTTP 429 限流，请稍后再试。",
+            "message": "Claude 接口触发 HTTP 429 限流，请稍后再试或改用官方 Data Export 导入。",
             "orgs": [],
         }
     if status in (401, 403):
+        is_session_invalid = "account_session_invalid" in body or "Invalid authorization" in body
+        if is_session_invalid:
+            return {
+                "valid": False,
+                "status": "invalid",
+                "category": "cookie_invalid",
+                "message": "Claude sessionKey 无效或已过期（HTTP 403 account_session_invalid）。请重新登录 https://claude.ai 导出 Cookie；或直接在同步页上传官方 Data Export（Settings → Privacy → Export Data）离线导入。",
+                "orgs": [],
+            }
         return {
             "valid": False,
             "status": "invalid",
             "category": "cookie_invalid",
-            "message": f"Claude 登录态已失效（HTTP {status}），请重新导出含 sessionKey 的 claude.ai Cookie。",
+            "message": f"Claude 登录态已失效（HTTP {status}），请重新导出含 sessionKey 的 claude.ai Cookie，或改用官方 Data Export ZIP 导入。",
             "orgs": [],
         }
     if status != 200:
@@ -348,8 +396,12 @@ async def probe_claude_session(cookie_path: str) -> dict[str, Any]:
 
     session = None
     try:
+        cookie_flags = _inspect_claude_cookies(cookie_data)
+        if not cookie_flags["has_session_key"]:
+            info = await _fetch_claude_orgs(None, {}, cookie_flags=cookie_flags)
+            return {"valid": info["valid"], "status": info["status"], "message": info["message"]}
         session, headers, _ = await _create_claude_session(cookie_data)
-        info = await _fetch_claude_orgs(session, headers)
+        info = await _fetch_claude_orgs(session, headers, cookie_flags=cookie_flags)
         return {"valid": info["valid"], "status": info["status"], "message": info["message"]}
     except Exception as exc:
         return {"valid": False, "status": "error", "message": f"Claude 探活异常: {exc}"}
@@ -409,8 +461,13 @@ async def sync_claude_web_account(
             raise RuntimeError("尚未上传 claude.ai Cookie 文件（也可在同步页直接导入官方 Data Export）")
 
         cookie_data, _ = load_cookie_data_and_jar(cookie_path)
-        session, headers, http_impl = await _create_claude_session(cookie_data)
-        probe = await _fetch_claude_orgs(session, headers)
+        cookie_flags = _inspect_claude_cookies(cookie_data)
+        if not cookie_flags["has_session_key"]:
+            probe = await _fetch_claude_orgs(None, {}, cookie_flags=cookie_flags)
+            http_impl = "precheck"
+        else:
+            session, headers, http_impl = await _create_claude_session(cookie_data)
+            probe = await _fetch_claude_orgs(session, headers, cookie_flags=cookie_flags)
         checked_at = now_str()
         with get_conn() as conn:
             conn.execute(
