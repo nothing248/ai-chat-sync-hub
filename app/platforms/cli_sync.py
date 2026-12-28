@@ -1294,6 +1294,8 @@ def import_cli_sessions(
             "INFO",
             "cli_sync",
             f"Agent CLI 导入完成 (device={device_slug}): found={summary['total_found']} add={summary['added']} upd={summary['updated']} unch={summary['unchanged']} fail={summary['failed']}",
+            event_code="cli_import_done",
+            event_params={"device": device_slug, "found": summary["total_found"], "added": summary["added"], "updated": summary["updated"], "unchanged": summary["unchanged"], "failed": summary["failed"]},
         )
         return summary
     finally:

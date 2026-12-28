@@ -105,7 +105,7 @@ def update_storage_root(payload: StorageUpdate):
         raise HTTPException(status_code=400, detail=f"无法创建或访问该目录: {exc}") from exc
 
     set_settings({"storage_root": str(target)})
-    log_event("INFO", "storage", f"存储根目录已更新为: {target}")
+    log_event("INFO", "storage", f"存储根目录已更新为: {target}", event_code="storage_root_updated", event_params={"path": str(target)})
     total_files, total_size, tree = _dir_stats_and_tree(target)
     return {
         "ok": True,
@@ -132,7 +132,7 @@ def export_storage_zip():
     buf.seek(0)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"gemini-exports-{ts}.zip"
-    log_event("INFO", "storage", f"打包导出 {file_count} 个文件 -> {filename}")
+    log_event("INFO", "storage", f"打包导出 {file_count} 个文件 -> {filename}", event_code="storage_exported", event_params={"count": file_count, "file": filename})
     return StreamingResponse(
         buf,
         media_type="application/zip",

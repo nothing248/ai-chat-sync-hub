@@ -204,6 +204,8 @@ async def check_and_record_account_cookie(account_id: int) -> dict[str, Any]:
         "INFO" if res["valid"] else "WARNING",
         "cookie",
         f"账号 {row['name']} cookie 检测结果: {res['status']} - {res['message']}",
+        event_code="cookie_checked",
+        event_params={"account": row["name"], "status": res["status"], "detail": res.get("message", "")},
     )
     if res["status"] == "invalid":
         await send_telegram_message(
@@ -384,6 +386,8 @@ async def _retry_async(fn, max_retries: int, label: str):
                 "WARNING",
                 "sync",
                 f"{label} 失败（第 {attempt + 1}/{max_retries + 1} 次，分类={cat}），{wait:.1f}s 后重试: {exc}",
+                event_code="sync_retry",
+                event_params={"label": label, "attempt": attempt + 1, "max_attempts": max_retries + 1, "category": cat, "wait": round(wait, 1), "error": str(exc)},
             )
             await asyncio.sleep(wait)
     assert last_exc is not None
@@ -418,7 +422,7 @@ async def sync_single_account(
         )
         run_id = cur.lastrowid
 
-    log_event("INFO", "sync", f"开始同步账号 {account_name} (trigger={trigger_type}, run_id={run_id})")
+    log_event("INFO", "sync", f"开始同步账号 {account_name} (trigger={trigger_type}, run_id={run_id})", event_code="sync_account_started", event_params={"platform": "gemini", "account": account_name, "trigger": trigger_type, "run_id": run_id})
 
     settings = get_all_settings()
     storage_root = Path(settings.get("storage_root") or str(DEFAULT_STORAGE_ROOT))
@@ -500,7 +504,7 @@ async def sync_single_account(
         if max_items and max_items > 0:
             chats = chats[:max_items]
         sync_state["current_total"] = len(chats)
-        log_event("INFO", "sync", f"账号 {account_name} 发现 {total_found} 个会话，本次待检查 {len(chats)} 个")
+        log_event("INFO", "sync", f"账号 {account_name} 发现 {total_found} 个会话，本次待检查 {len(chats)} 个", event_code="sync_discovered", event_params={"account": account_name, "total": total_found, "pending": len(chats)})
 
         from app.db import get_blocklisted_cids
 
@@ -517,7 +521,7 @@ async def sync_single_account(
             if sync_state.get("stop_requested"):
                 status = "partial"
                 error_message = "收到停止请求，已中止剩余会话"
-                log_event("WARNING", "sync", f"账号 {account_name} 同步被手动中止 ({idx - 1}/{len(chats)})")
+                log_event("WARNING", "sync", f"账号 {account_name} 同步被手动中止 ({idx - 1}/{len(chats)})", event_code="sync_aborted", event_params={"account": account_name, "done": idx - 1, "total": len(chats)})
                 break
 
             sync_state["current_progress"] = idx
@@ -591,7 +595,7 @@ async def sync_single_account(
                     updated += 1
             except Exception as exc:
                 failed += 1
-                log_event("ERROR", "sync", f"账号 {account_name} 抓取会话失败 ({ch.cid}): {exc}")
+                log_event("ERROR", "sync", f"账号 {account_name} 抓取会话失败 ({ch.cid}): {exc}", event_code="sync_item_failed", event_params={"account": account_name, "cid": ch.cid, "error": str(exc)})
 
             if delay > 0:
                 await asyncio.sleep(delay)
@@ -608,7 +612,7 @@ async def sync_single_account(
         error_message = str(exc)
         error_category = classify_sync_error(error_message)
         cat_label = ERROR_CATEGORY_LABELS.get(error_category, error_category)
-        log_event("ERROR", "sync", f"账号 {account_name} 同步失败 [{error_category}/{cat_label}]: {error_message}")
+        log_event("ERROR", "sync", f"账号 {account_name} 同步失败 [{error_category}/{cat_label}]: {error_message}", event_code="sync_account_failed", event_params={"account": account_name, "category": error_category, "error": error_message})
         if error_category == "cookie_invalid":
             await send_telegram_message(
                 f"[Gemini同步看板] Cookie 失效告警\n账号: {account_name}\n分类: {cat_label}\n原因: {error_message}",
@@ -652,6 +656,8 @@ async def sync_single_account(
         "INFO" if status == "success" else "WARNING",
         "sync",
         f"账号 {account_name} 同步结束 ({status}): 新增 {added}, 变更 {updated}, 未变 {unchanged}, 失败 {failed}, 列表总数 {total_found}",
+            event_code="sync_account_finished",
+            event_params={"platform": "gemini", "account": account_name, "status": status, "added": added, "updated": updated, "unchanged": unchanged, "failed": failed, "total": total_found},
     )
 
     return {
@@ -737,7 +743,7 @@ async def _sync_cli_account_job(account_id: int, trigger_type: str = "manual") -
     except Exception as exc:
         status = "failed"
         error_message = str(exc)
-        log_event("ERROR", "cli_sync", f"Agent CLI 账号 {account_name} [{plat}] 同步失败: {error_message}")
+        log_event("ERROR", "cli_sync", f"Agent CLI 账号 {account_name} [{plat}] 同步失败: {error_message}", event_code="cli_sync_failed", event_params={"account": account_name, "platform": plat, "error": error_message})
 
     finished_at = now_str()
     with get_conn() as conn:
@@ -777,6 +783,8 @@ async def _sync_cli_account_job(account_id: int, trigger_type: str = "manual") -
         "INFO" if status == "success" else "WARNING",
         "cli_sync",
         f"Agent CLI 账号 {account_name} [{plat}] ({source_mode}) 同步结束 ({status}): 新增 {added}, 更新 {updated}, 未变 {unchanged}, 失败 {failed}",
+        event_code="cli_sync_finished",
+        event_params={"account": account_name, "platform": plat, "source": source_mode, "status": status, "added": added, "updated": updated, "unchanged": unchanged, "failed": failed, "total": total_found},
     )
     return {
         "ok": status in ("success", "partial"),

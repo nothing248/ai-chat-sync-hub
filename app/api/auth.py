@@ -72,7 +72,7 @@ def auth_setup(payload: PasswordPayload, response: Response):
 
     raw_token, max_age = create_session()
     _set_session_cookie(response, raw_token, max_age)
-    log_event("INFO", "auth", "已完成首次管理员密码设置并登录")
+    log_event("INFO", "auth", "已完成首次管理员密码设置并登录", event_code="auth_setup_done")
     return {"ok": True, "authenticated": True}
 
 
@@ -81,12 +81,12 @@ def auth_login(payload: PasswordPayload, response: Response):
     if not is_password_configured():
         raise HTTPException(status_code=400, detail="尚未设置密码，请先完成首次设置")
     if not verify_password(payload.password):
-        log_event("WARNING", "auth", "登录失败：密码错误")
+        log_event("WARNING", "auth", "登录失败：密码错误", event_code="auth_login_failed")
         raise HTTPException(status_code=401, detail="密码错误")
 
     raw_token, max_age = create_session()
     _set_session_cookie(response, raw_token, max_age)
-    log_event("INFO", "auth", "管理员已登录")
+    log_event("INFO", "auth", "管理员已登录", event_code="auth_login_ok")
     return {"ok": True, "authenticated": True}
 
 
@@ -109,5 +109,5 @@ def auth_change_password(payload: ChangePasswordPayload, request: Request):
 
     keep_token = request.cookies.get(SESSION_COOKIE_NAME)
     clear_all_sessions(keep_token=keep_token)
-    log_event("INFO", "auth", "管理员已修改密码并注销其他会话")
+    log_event("INFO", "auth", "管理员已修改密码并注销其他会话", event_code="auth_password_changed")
     return {"ok": True}

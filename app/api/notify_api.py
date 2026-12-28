@@ -42,7 +42,7 @@ def update_notify(payload: NotifyConfigUpdate):
             "notify_on_failure": "true" if payload.notify_on_failure else "false",
         }
     )
-    log_event("INFO", "notify", "已更新 Telegram 推送配置及通知开关")
+    log_event("INFO", "notify", "已更新 Telegram 推送配置及通知开关", event_code="notify_config_updated")
     return {"ok": True, **get_notify_config_public()}
 
 

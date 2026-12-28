@@ -585,7 +585,7 @@ async def sync_chatgpt_account(
         )
         run_id = cur.lastrowid
 
-    log_event("INFO", "chatgpt", f"开始同步 ChatGPT 账号 {account_name} (trigger={trigger_type}, run_id={run_id})")
+    log_event("INFO", "chatgpt", f"开始同步 ChatGPT 账号 {account_name} (trigger={trigger_type}, run_id={run_id})", event_code="sync_account_started", event_params={"platform": "chatgpt", "account": account_name, "trigger": trigger_type, "run_id": run_id})
 
     settings = get_all_settings()
     storage_root = Path(settings.get("storage_root") or str(DEFAULT_STORAGE_ROOT))
@@ -628,7 +628,7 @@ async def sync_chatgpt_account(
             **base_headers,
             "Authorization": f"Bearer {probe['access_token']}",
         }
-        log_event("INFO", "chatgpt", f"账号 {account_name} 探活成功（client={http_impl}）")
+        log_event("INFO", "chatgpt", f"账号 {account_name} 探活成功（client={http_impl}）", event_code="probe_ok", event_params={"platform": "chatgpt", "account": account_name, "client": http_impl})
 
         blocklisted = get_blocklisted_cids("chatgpt", account_id)
         with get_conn() as conn:
@@ -724,7 +724,7 @@ async def sync_chatgpt_account(
             if stop_early:
                 break
             if existing_map and new_in_page == 0 and unchanged_streak >= len(items):
-                log_event("INFO", "chatgpt", f"账号 {account_name} 增量同步命中未变更页，提前结束翻页")
+                log_event("INFO", "chatgpt", f"账号 {account_name} 增量同步命中未变更页，提前结束翻页", event_code="sync_early_stop", event_params={"platform": "chatgpt", "account": account_name})
                 break
             total_reported = int(payload.get("total") or 0) if isinstance(payload, dict) else 0
             offset += len(items)
@@ -764,7 +764,7 @@ async def sync_chatgpt_account(
                     break
                 if resp.status_code != 200:
                     failed += 1
-                    log_event("WARNING", "chatgpt", f"拉取会话 {meta['id']} 返回 HTTP {resp.status_code}")
+                    log_event("WARNING", "chatgpt", f"拉取会话 {meta['id']} 返回 HTTP {resp.status_code}", event_code="fetch_http_warn", event_params={"cid": meta["id"], "status": resp.status_code})
                     continue
 
                 conv_data = json.loads(resp.text or "{}")
@@ -848,7 +848,7 @@ async def sync_chatgpt_account(
                     updated += 1
             except Exception as exc:
                 failed += 1
-                log_event("ERROR", "chatgpt", f"账号 {account_name} 抓取会话失败 ({meta['id']}): {exc}")
+                log_event("ERROR", "chatgpt", f"账号 {account_name} 抓取会话失败 ({meta['id']}): {exc}", event_code="sync_item_failed", event_params={"account": account_name, "cid": meta["id"], "error": str(exc)})
 
             if idx < len(to_fetch):
                 await asyncio.sleep(delay + random.uniform(0.2, 0.7))
@@ -863,7 +863,7 @@ async def sync_chatgpt_account(
         status = "failed"
         error_message = str(exc)
         error_category = error_category or classify_sync_error(error_message)
-        log_event("ERROR", "chatgpt", f"账号 {account_name} 同步失败 [{error_category}]: {error_message}")
+        log_event("ERROR", "chatgpt", f"账号 {account_name} 同步失败 [{error_category}]: {error_message}", event_code="sync_account_failed", event_params={"account": account_name, "category": error_category, "error": error_message})
         await send_telegram_message(
             f"[多平台同步看板] ChatGPT 同步失败\n账号: {account_name}\n原因: {error_message[:200]}",
             event_type="cookie_invalid" if error_category == "cookie_invalid" else "failure",
@@ -907,6 +907,8 @@ async def sync_chatgpt_account(
         "INFO" if status == "success" else "WARNING",
         "chatgpt",
         f"账号 {account_name} ChatGPT 同步结束 ({status}): 新增 {added}, 变更 {updated}, 未变 {unchanged}, 失败 {failed}, 列表总数 {total_found}",
+        event_code="sync_account_finished",
+        event_params={"platform": "chatgpt", "account": account_name, "status": status, "added": added, "updated": updated, "unchanged": unchanged, "failed": failed, "total": total_found},
     )
 
     return {
@@ -1033,7 +1035,7 @@ def import_chatgpt_export_file(export_path: Path, account_id: int, filename: str
             failed_count += 1
             keys_desc = sorted(str(k) for k in conv.keys())[:10]
             msg = f"第 {idx + 1} 条缺少可识别 ID 与有效节点（keys={keys_desc}）"
-            log_event("WARNING", "chatgpt", f"导出解析跳过异常条目: {msg}")
+            log_event("WARNING", "chatgpt", f"导出解析跳过异常条目: {msg}", event_code="export_item_skipped", event_params={"platform": "chatgpt", "error": msg})
             if len(fail_samples) < 2:
                 fail_samples.append(msg)
             continue
@@ -1133,7 +1135,7 @@ def import_chatgpt_export_file(export_path: Path, account_id: int, filename: str
                 updated_count += 1
         except Exception as exc:
             failed_count += 1
-            log_event("ERROR", "chatgpt", f"导入导出会话 {conv_id} 失败: {exc}")
+            log_event("ERROR", "chatgpt", f"导入导出会话 {conv_id} 失败: {exc}", event_code="export_item_failed", event_params={"platform": "chatgpt", "cid": conv_id, "error": str(exc)})
 
     save_chatgpt_ledger(storage_root, account_name, account_id)
 
@@ -1189,5 +1191,7 @@ def import_chatgpt_export_file(export_path: Path, account_id: int, filename: str
         "INFO",
         "chatgpt",
         f"ChatGPT Data Export 导入完成: 总数 {len(conversations)}, 新增 {added_count}, 变更 {updated_count}, 跳过 {skipped_count}, 空会话 {empty_count}, 失败 {failed_count}",
+        event_code="export_import_done",
+        event_params={"platform": "chatgpt", "total": len(conversations), "added": added_count, "updated": updated_count, "skipped": skipped_count, "empty": empty_count, "failed": failed_count},
     )
     return result

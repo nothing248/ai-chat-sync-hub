@@ -429,7 +429,7 @@ def _import_aimode_takeout(
                 updated_count += 1
             except Exception as exc:
                 failed_count += 1
-                log_event("ERROR", "takeout", f"AI Mode 补全会话失败 {matched['cid']}: {exc}")
+                log_event("ERROR", "takeout", f"AI Mode 补全会话失败 {matched['cid']}: {exc}", event_code="takeout_item_failed", event_params={"cid": matched["cid"], "error": str(exc)})
         else:
             if det_cid.lower() in blocklisted:
                 skipped_complete_count += 1
@@ -465,7 +465,7 @@ def _import_aimode_takeout(
                 added_count += 1
             except Exception as exc:
                 failed_count += 1
-                log_event("ERROR", "takeout", f"AI Mode 新增会话失败 {det_cid}: {exc}")
+                log_event("ERROR", "takeout", f"AI Mode 新增会话失败 {det_cid}: {exc}", event_code="takeout_item_failed", event_params={"cid": det_cid, "error": str(exc)})
 
     _save_aimode_ledger(storage_root, account_name, account_id)
 
@@ -533,6 +533,8 @@ def _import_aimode_takeout(
             f"AI Mode Takeout 导入完成: 会话 {len(groups)}, 补全 {updated_count}, 新增 {added_count}, "
             f"跳过(已完整) {skipped_complete_count}, 失败 {failed_count}, 完整率 {complete_after}/{total_after} ({rate_after}%)"
         ),
+        event_code="takeout_import_done",
+        event_params={"platform": "ai_mode", "total": len(groups), "updated": updated_count, "added": added_count, "skipped": skipped_complete_count, "failed": failed_count},
     )
     return result
 
@@ -655,7 +657,7 @@ def import_takeout_zip_file(zip_path: Path, account_id: int, platform: str = "ge
             added_count += 1
         except Exception as exc:
             failed_count += 1
-            log_event("ERROR", "takeout", f"导入会话 {cid_full} 失败: {exc}")
+            log_event("ERROR", "takeout", f"导入会话 {cid_full} 失败: {exc}", event_code="takeout_item_failed", event_params={"cid": cid_full, "error": str(exc)})
 
     _save_account_ledger(storage_root, account_name, account_id)
 
@@ -712,6 +714,8 @@ def import_takeout_zip_file(zip_path: Path, account_id: int, platform: str = "ge
             f"新增 {added_count}, 跳过(已存在) {skipped_count}, 失败 {failed_count}, "
             f"时间范围 {result['time_range_min']} ~ {result['time_range_max']}"
         ),
+        event_code="takeout_import_done",
+        event_params={"platform": "gemini", "total": len(sessions), "added": added_count, "skipped": skipped_count, "failed": failed_count},
     )
     return result
 

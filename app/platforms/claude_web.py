@@ -442,7 +442,7 @@ async def sync_claude_web_account(
             (account_id, account_name, trigger_type, started_at),
         ).lastrowid
 
-    log_event("INFO", "claude_web", f"开始同步 Claude Web 账号 {account_name} (trigger={trigger_type}, run_id={run_id})")
+    log_event("INFO", "claude_web", f"开始同步 Claude Web 账号 {account_name} (trigger={trigger_type}, run_id={run_id})", event_code="sync_account_started", event_params={"platform": "claude_web", "account": account_name, "trigger": trigger_type, "run_id": run_id})
 
     settings = get_all_settings()
     storage_root = Path(settings.get("storage_root") or str(DEFAULT_STORAGE_ROOT))
@@ -478,7 +478,7 @@ async def sync_claude_web_account(
             error_category = probe.get("category") or classify_sync_error(probe["message"])
             raise RuntimeError(probe["message"])
 
-        log_event("INFO", "claude_web", f"账号 {account_name} 探活成功（client={http_impl}）")
+        log_event("INFO", "claude_web", f"账号 {account_name} 探活成功（client={http_impl}）", event_code="probe_ok", event_params={"platform": "claude_web", "account": account_name, "client": http_impl})
         blocklisted = get_blocklisted_cids("claude_web", account_id)
         with get_conn() as conn:
             existing_rows = conn.execute(
@@ -612,7 +612,7 @@ async def sync_claude_web_account(
                     updated += 1
             except Exception as exc:
                 failed += 1
-                log_event("ERROR", "claude_web", f"账号 {account_name} 抓取会话失败 ({meta['uuid']}): {exc}")
+                log_event("ERROR", "claude_web", f"账号 {account_name} 抓取会话失败 ({meta['uuid']}): {exc}", event_code="sync_item_failed", event_params={"account": account_name, "cid": meta["uuid"], "error": str(exc)})
             if idx < len(to_fetch):
                 await asyncio.sleep(delay + random.uniform(0.2, 0.7))
 
@@ -624,7 +624,7 @@ async def sync_claude_web_account(
         status = "failed"
         error_message = str(exc)
         error_category = error_category or classify_sync_error(error_message)
-        log_event("ERROR", "claude_web", f"账号 {account_name} 同步失败 [{error_category}]: {error_message}")
+        log_event("ERROR", "claude_web", f"账号 {account_name} 同步失败 [{error_category}]: {error_message}", event_code="sync_account_failed", event_params={"account": account_name, "category": error_category, "error": error_message})
         await send_telegram_message(
             f"[多平台同步看板] Claude Web 同步失败\n账号: {account_name}\n原因: {error_message[:200]}",
             event_type="cookie_invalid" if error_category == "cookie_invalid" else "failure",
@@ -651,8 +651,13 @@ async def sync_claude_web_account(
             (finished_at, status, finished_at, account_id),
         )
 
-    log_event("INFO" if status == "success" else "WARNING", "claude_web",
-              f"账号 {account_name} Claude Web 同步结束 ({status}): 新增 {added}, 变更 {updated}, 未变 {unchanged}, 失败 {failed}, 列表总数 {total_found}")
+    log_event(
+        "INFO" if status == "success" else "WARNING",
+        "claude_web",
+        f"账号 {account_name} Claude Web 同步结束 ({status}): 新增 {added}, 变更 {updated}, 未变 {unchanged}, 失败 {failed}, 列表总数 {total_found}",
+        event_code="sync_account_finished",
+        event_params={"platform": "claude_web", "account": account_name, "status": status, "added": added, "updated": updated, "unchanged": unchanged, "failed": failed, "total": total_found},
+    )
     return {
         "ok": status in ("success", "partial"),
         "platform": "claude_web",
@@ -749,7 +754,7 @@ def import_claude_export_file(export_path: Path, account_id: int, filename: str 
         if not cuuid:
             failed_count += 1
             msg = f"第 {idx + 1} 条缺少可识别 uuid（keys={sorted(str(k) for k in conv.keys())[:8]}）"
-            log_event("WARNING", "claude_web", f"导出解析跳过异常条目: {msg}")
+            log_event("WARNING", "claude_web", f"导出解析跳过异常条目: {msg}", event_code="export_item_skipped", event_params={"platform": "claude_web", "error": msg})
             if len(fail_samples) < 2:
                 fail_samples.append(msg)
             continue
@@ -814,7 +819,7 @@ def import_claude_export_file(export_path: Path, account_id: int, filename: str 
                 updated_count += 1
         except Exception as exc:
             failed_count += 1
-            log_event("ERROR", "claude_web", f"导入 Claude 会话 {cuuid} 失败: {exc}")
+            log_event("ERROR", "claude_web", f"导入 Claude 会话 {cuuid} 失败: {exc}", event_code="export_item_failed", event_params={"platform": "claude_web", "cid": cuuid, "error": str(exc)})
 
     save_claude_ledger(storage_root, account_name, account_id)
 
@@ -859,5 +864,7 @@ def import_claude_export_file(export_path: Path, account_id: int, filename: str 
     log_event(
         "INFO", "claude_web",
         f"Claude Data Export 导入完成: 总数 {len(conversations)}, 新增 {added_count}, 变更 {updated_count}, 跳过 {skipped_count}, 空会话 {empty_count}, 失败 {failed_count}",
+        event_code="export_import_done",
+        event_params={"platform": "claude_web", "total": len(conversations), "added": added_count, "updated": updated_count, "skipped": skipped_count, "empty": empty_count, "failed": failed_count},
     )
     return result

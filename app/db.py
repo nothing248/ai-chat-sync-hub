@@ -279,6 +279,8 @@ def migrate_storage_layout() -> None:
                 "INFO",
                 "migrate",
                 f"存储目录分层迁移/修复完成 (moved={moved_any}, repaired_paths={repaired})",
+                event_code="storage_migrated",
+                event_params={"moved": moved_any, "repaired": repaired},
             )
         except Exception:
             pass

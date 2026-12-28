@@ -88,12 +88,12 @@ async def send_telegram_message(text: str, force: bool = False, event_type: str 
         async with httpx.AsyncClient(timeout=20) as client:
             resp = await client.post(url, json=payload)
             if resp.status_code == 200:
-                log_event("INFO", "notify", f"Telegram 推送成功 ({event_type})")
+                log_event("INFO", "notify", f"Telegram 推送成功 ({event_type})", event_code="notify_sent", event_params={"event_type": event_type})
                 return {"ok": True}
             err = f"HTTP {resp.status_code}: {resp.text[:200]}"
-            log_event("ERROR", "notify", f"Telegram 推送失败 ({event_type}): {err}")
+            log_event("ERROR", "notify", f"Telegram 推送失败 ({event_type}): {err}", event_code="notify_failed", event_params={"event_type": event_type, "error": err})
             return {"ok": False, "error": err}
     except Exception as exc:
         err = str(exc)
-        log_event("ERROR", "notify", f"Telegram 推送异常 ({event_type}): {err}")
+        log_event("ERROR", "notify", f"Telegram 推送异常 ({event_type}): {err}", event_code="notify_error", event_params={"event_type": event_type, "error": err})
         return {"ok": False, "error": err}

@@ -161,7 +161,7 @@ def update_schedule(payload: ScheduleUpdate):
             "schedule_time": t,
         }
     )
-    log_event("INFO", "scheduler", f"更新全局默认定时计划: enabled={payload.enabled}, time={t}")
+    log_event("INFO", "scheduler", f"更新全局默认定时计划: enabled={payload.enabled}, time={t}", event_code="schedule_global_updated", event_params={"enabled": payload.enabled, "time": t})
     return {"ok": True, "schedule": {"enabled": payload.enabled, "time": t}}
 
 
@@ -188,7 +188,7 @@ def update_account_schedule(account_id: int, payload: AccountScheduleUpdate):
     global_time = (settings.get("schedule_time") or "03:00").strip()
     resolved = _resolve_effective_schedule(dict(updated), global_enabled, global_time)
     mode_desc = "跟随全局" if en_val is None else ("独立开启" if en_val == 1 else "独立停用")
-    log_event("INFO", "scheduler", f"更新账号 [{row['platform']}] {row['name']} 独立定时计划: {mode_desc}, time={t or '跟随全局'}")
+    log_event("INFO", "scheduler", f"更新账号 [{row['platform']}] {row['name']} 独立定时计划: {mode_desc}, time={t or '跟随全局'}", event_code="schedule_account_updated", event_params={"platform": row["platform"], "account": row["name"], "time": t or "global"})
     return {"ok": True, "account_schedule": resolved}
 
 

@@ -243,7 +243,7 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
             rc_set_names = [sc.split("=", 1)[0].strip() for sc in _extract_set_cookie_headers(rc.headers)]
             rotated_all.extend(persist_set_cookies(cookie_path, rc.headers, default_domain=".google.com", provider="google"))
         except Exception as exc:
-            log_event("WARNING", "keepalive", f"RotateCookies 请求异常: {exc}")
+            log_event("WARNING", "keepalive", f"RotateCookies 请求异常: {exc}", event_code="keepalive_rotate_error", event_params={"error": str(exc)})
 
         myacc_valid: bool | None = None
         gemini_valid: bool | None = None
@@ -496,14 +496,14 @@ async def run_keepalive_once(min_interval_seconds: int = 900) -> list[dict[str, 
                         (ts, res["message"], ts, a["id"]),
                     )
         if res["status"] == "valid":
-            log_event("INFO", "keepalive", f"[{provider_key}] 账号 [{names}] {res['message']}")
+            log_event("INFO", "keepalive", f"[{provider_key}] 账号 [{names}] {res['message']}", event_code="keepalive_ok", event_params={"provider": provider_key, "accounts": names, "detail": res.get("message", "")})
         elif res["status"] == "invalid" and res.get("consecutive_failures", 0) >= 2:
-            log_event("WARNING", "keepalive", f"[{provider_key}] 账号 [{names}] {res['message']}")
+            log_event("WARNING", "keepalive", f"[{provider_key}] 账号 [{names}] {res['message']}", event_code="keepalive_warn", event_params={"provider": provider_key, "accounts": names, "detail": res.get("message", "")})
             await send_telegram_message(
                 f"[多平台同步看板] Cookie 失效告警\n账号: {names}\n原因: {res['message']}",
                 event_type="cookie_invalid",
             )
         elif res["status"] != "skipped":
-            log_event("WARNING", "keepalive", f"[{provider_key}] 账号 [{names}] {res['message']}")
+            log_event("WARNING", "keepalive", f"[{provider_key}] 账号 [{names}] {res['message']}", event_code="keepalive_warn", event_params={"provider": provider_key, "accounts": names, "detail": res.get("message", "")})
         results.append({"accounts": names, **res})
     return results

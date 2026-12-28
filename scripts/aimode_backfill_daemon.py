@@ -242,7 +242,7 @@ async def run_daemon(account_id: int, batch_size: int, delay: float, cooldown_mi
                     }
                 )
                 _write_state(state)
-                log_event("ERROR", "ai_mode_daemon", state["message"])
+                log_event("ERROR", "ai_mode_daemon", state["message"], event_code="daemon_error", event_params={"detail": state.get("message", "")})
                 print(f"[{_utc_now()}] STOP cookie_invalid: {probe['message']}", flush=True)
                 break
 

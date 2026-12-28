@@ -63,7 +63,7 @@ def soft_delete_conversation(conv_id: int):
         plat = row["platform"] if "platform" in row.keys() and row["platform"] else "gemini"
         conn.execute("UPDATE conversations SET deleted_at = ? WHERE id = ?", (ts, conv_id))
         _add_blocklist(conn, plat, row["account_id"], row["cid"], row["title"], ts)
-    log_event("INFO", "trash", f"单条软删会话 [{plat}] {row['title']} ({row['cid']})")
+    log_event("INFO", "trash", f"单条软删会话 [{plat}] {row['title']} ({row['cid']})", event_code="trash_soft_deleted", event_params={"platform": plat, "title": row["title"], "cid": row["cid"]})
     return {"ok": True, "id": conv_id, "deleted_at": ts}
 
 
@@ -98,7 +98,7 @@ def batch_delete_conversations(payload: BatchDeleteRequest):
             )
     for fp in file_paths:
         _delete_disk_file(fp)
-    log_event("INFO", "trash", f"批量删除 {len(rows)} 条会话 (permanent={payload.permanent})")
+    log_event("INFO", "trash", f"批量删除 {len(rows)} 条会话 (permanent={payload.permanent})", event_code="trash_batch_deleted", event_params={"count": len(rows), "permanent": payload.permanent})
     return {"ok": True, "deleted_count": len(rows), "permanent": payload.permanent}
 
 
@@ -143,7 +143,7 @@ def restore_conversation(conv_id: int):
             "DELETE FROM deleted_blocklist WHERE platform = ? AND account_id = ? AND cid = ?",
             (plat, row["account_id"], row["cid"]),
         )
-    log_event("INFO", "trash", f"已从回收站恢复会话 [{plat}] {row['title']} ({row['cid']})")
+    log_event("INFO", "trash", f"已从回收站恢复会话 [{plat}] {row['title']} ({row['cid']})", event_code="trash_restored", event_params={"platform": plat, "title": row["title"], "cid": row["cid"]})
     return {"ok": True, "id": conv_id}
 
 
@@ -160,7 +160,7 @@ def purge_single_conversation(conv_id: int):
         fp = row["file_path"]
         conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
     _delete_disk_file(fp)
-    log_event("INFO", "trash", f"彻底删除会话 [{plat}] {row['title']} ({row['cid']})")
+    log_event("INFO", "trash", f"彻底删除会话 [{plat}] {row['title']} ({row['cid']})", event_code="trash_purged", event_params={"platform": plat, "title": row["title"], "cid": row["cid"]})
     return {"ok": True, "id": conv_id}
 
 
@@ -197,7 +197,7 @@ def revoke_blocklist_item(item_id: int):
         if not row:
             raise HTTPException(status_code=404, detail="删除名单记录不存在")
         conn.execute("DELETE FROM deleted_blocklist WHERE id = ?", (item_id,))
-    log_event("INFO", "trash", f"撤销删除名单 [{row['platform']}] {row['cid']}")
+    log_event("INFO", "trash", f"撤销删除名单 [{row['platform']}] {row['cid']}", event_code="blocklist_revoked", event_params={"platform": row["platform"], "cid": row["cid"]})
     return {"ok": True, "id": item_id}
 
 
@@ -255,6 +255,8 @@ def execute_scope_purge(payload: ScopePurgeRequest):
         "WARNING",
         "trash",
         f"危险区全量删除完成 (scope={payload.scope}, confirm={confirm_word}, count={len(rows)}, blocklisted={payload.add_to_blocklist})",
+        event_code="trash_danger_purge",
+        event_params={"scope": payload.scope, "count": len(rows), "blocklisted": payload.add_to_blocklist},
     )
     return {
         "ok": True,

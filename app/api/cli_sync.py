@@ -419,7 +419,7 @@ def sync_remote_host(host_id: int):
             """,
             (now, json.dumps(probe, ensure_ascii=False), now, status, msg, now, host_id),
         )
-    log_event("INFO", "cli_ssh", f"SSH 拉取完成 host={host_row['name']}: {msg}")
+    log_event("INFO", "cli_ssh", f"SSH 拉取完成 host={host_row['name']}: {msg}", event_code="cli_ssh_pulled", event_params={"host": host_row["name"], "detail": msg})
     return {
         "ok": True,
         "host": host_row["name"],

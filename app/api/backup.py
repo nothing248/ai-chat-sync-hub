@@ -90,7 +90,7 @@ def export_full_backup():
 
     buf.seek(0)
     filename = f"gemini-dashboard-backup-{ts}.zip"
-    log_event("INFO", "backup", f"导出全部数据备份包 {filename}（cookie={cookie_count}, exports={export_count}）")
+    log_event("INFO", "backup", f"导出全部数据备份包 {filename}（cookie={cookie_count}, exports={export_count}）", event_code="backup_exported", event_params={"file": filename, "cookies": cookie_count, "exports": export_count})
     return StreamingResponse(
         buf,
         media_type="application/zip",

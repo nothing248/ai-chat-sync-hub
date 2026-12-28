@@ -620,7 +620,7 @@ async def sync_aimode_account(
         )
         run_id = cur.lastrowid
 
-    log_event("INFO", "ai_mode", f"开始同步 AI Mode 账号 {account_name} (trigger={trigger_type}, run_id={run_id})")
+    log_event("INFO", "ai_mode", f"开始同步 AI Mode 账号 {account_name} (trigger={trigger_type}, run_id={run_id})", event_code="sync_account_started", event_params={"platform": "ai_mode", "account": account_name, "trigger": trigger_type, "run_id": run_id})
 
     settings = get_all_settings()
     storage_root = Path(settings.get("storage_root") or str(DEFAULT_STORAGE_ROOT))
@@ -697,7 +697,7 @@ async def sync_aimode_account(
                     rate_limited = True
                     error_category = "rate_limit"
                     error_message = f"ListThreads 触发 HTTP 429 限流（第 {page_idx + 1} 页），已安全停止以避免风控"
-                    log_event("WARNING", "ai_mode", error_message)
+                    log_event("WARNING", "ai_mode", error_message, event_code="sync_warning", event_params={"platform": "ai_mode", "detail": error_message})
                     break
                 if resp.status_code != 200:
                     raise RuntimeError(f"ListThreads 返回异常 HTTP {resp.status_code}")
@@ -714,7 +714,7 @@ async def sync_aimode_account(
                 for raw_item in raw_items:
                     parsed = parse_thread_item(raw_item)
                     if not parsed:
-                        log_event("WARNING", "ai_mode", "发现疑似 schema 漂移的 ListThreads 条目，已跳过")
+                        log_event("WARNING", "ai_mode", "发现疑似 schema 漂移的 ListThreads 条目，已跳过", event_code="aimode_schema_drift")
                         continue
                     if parsed["mtid"] in seen_mtids:
                         continue
@@ -743,7 +743,7 @@ async def sync_aimode_account(
                     break
                 # 增量早停：若整页全部已存在且未变更，列表严格按 updated 降序，无需继续翻页
                 if existing_map and new_in_page == 0 and unchanged_streak >= len(raw_items):
-                    log_event("INFO", "ai_mode", f"账号 {account_name} 增量同步命中未变更页，提前结束翻页")
+                    log_event("INFO", "ai_mode", f"账号 {account_name} 增量同步命中未变更页，提前结束翻页", event_code="sync_early_stop", event_params={"platform": "ai_mode", "account": account_name})
                     break
 
                 next_tok = payload[5] if len(payload) > 5 and isinstance(payload[5], str) and payload[5] else None
@@ -771,9 +771,9 @@ async def sync_aimode_account(
                         if should_stop:
                             rate_limited = True
                             error_category = "rate_limit"
-                            log_event("WARNING", "ai_mode", f"search/folwr 触发 {stop_reason}，后续会话暂存列表摘要（不绕过挑战，可稍后断点续传）")
+                            log_event("WARNING", "ai_mode", f"search/folwr 触发 {stop_reason}，后续会话暂存列表摘要（不绕过挑战，可稍后断点续传）", event_code="aimode_folwr_paused", event_params={"reason": stop_reason})
                     except Exception as exc:
-                        log_event("WARNING", "ai_mode", f"folwr 拉取异常（已降级保存摘要）mtid={thread['mtid']}: {exc}")
+                        log_event("WARNING", "ai_mode", f"folwr 拉取异常（已降级保存摘要）mtid={thread['mtid']}: {exc}", event_code="aimode_folwr_fallback", event_params={"mtid": thread["mtid"], "error": str(exc)})
 
                 old = existing_map.get(thread["cid"])
                 change_status = "updated" if old else "new"
@@ -837,7 +837,7 @@ async def sync_aimode_account(
                         updated += 1
                 except Exception as exc:
                     failed += 1
-                    log_event("ERROR", "ai_mode", f"保存 AI Mode 会话失败 mtid={thread['mtid']}: {exc}")
+                    log_event("ERROR", "ai_mode", f"保存 AI Mode 会话失败 mtid={thread['mtid']}: {exc}", event_code="sync_item_failed", event_params={"account": account_name, "cid": thread["mtid"], "error": str(exc)})
 
         _save_aimode_ledger(storage_root, account_name, account_id)
 
@@ -854,7 +854,7 @@ async def sync_aimode_account(
         status = "failed"
         error_message = str(exc)
         error_category = classify_sync_error(error_message)
-        log_event("ERROR", "ai_mode", f"AI Mode 账号 {account_name} 同步失败 [{error_category}]: {error_message}")
+        log_event("ERROR", "ai_mode", f"AI Mode 账号 {account_name} 同步失败 [{error_category}]: {error_message}", event_code="sync_account_failed", event_params={"account": account_name, "category": error_category, "error": error_message})
         event_type = "cookie_invalid" if error_category == "cookie_invalid" else "failure"
         await send_telegram_message(
             f"[同步看板][AI Mode] 告警\n账号: {account_name}\n分类: {error_category}\n原因: {error_message}",
@@ -893,6 +893,8 @@ async def sync_aimode_account(
         "INFO" if status == "success" else "WARNING",
         "ai_mode",
         f"AI Mode 账号 {account_name} 同步结束 ({status}): 新增 {added}, 变更 {updated}, 未变 {unchanged}, 失败 {failed}, 发现 {total_found}",
+        event_code="sync_account_finished",
+        event_params={"platform": "ai_mode", "account": account_name, "status": status, "added": added, "updated": updated, "unchanged": unchanged, "failed": failed, "total": total_found},
     )
 
     return {
@@ -936,7 +938,7 @@ async def backfill_aimode_replies(
     _, jar = load_cookie_data_and_jar(acc["cookie_path"])
     probe = await probe_google_login(jar)
     if not probe["valid"]:
-        log_event("ERROR", "ai_mode", f"回填中止：登录态失效 - {probe['message']}")
+        log_event("ERROR", "ai_mode", f"回填中止：登录态失效 - {probe['message']}", event_code="backfill_login_invalid", event_params={"detail": probe.get("message", "")})
         return {"ok": False, "error": probe["message"], "error_category": "cookie_invalid"}
 
     # 查找所有尚未包含完整模型回复的 AI Mode 会话
@@ -959,7 +961,7 @@ async def backfill_aimode_replies(
     if not need_cids:
         return {"ok": True, "account_id": account_id, "pending": 0, "filled": 0, "failed": 0, "message": "全部会话已包含模型回复"}
 
-    log_event("INFO", "ai_mode", f"开始回填 {account_name} 模型回复（待回填 {len(need_cids)} 条，限速 {delay}s）")
+    log_event("INFO", "ai_mode", f"开始回填 {account_name} 模型回复（待回填 {len(need_cids)} 条，限速 {delay}s）", event_code="backfill_started_log", event_params={"account": account_name, "pending": len(need_cids), "delay": delay})
 
     # 拉取 ListThreads 获取最新 mtid -> mstk 映射
     thread_map: dict[str, dict[str, Any]] = {}
@@ -971,7 +973,7 @@ async def backfill_aimode_replies(
             reqpld = [None, 50, 0] if not page_token else [None, 50, 0, None, page_token]
             resp = await client.get(f"{AIM_BASE}/ListThreads", params={"reqpld": json.dumps(reqpld, separators=(",", ":"))})
             if resp.status_code == 429:
-                log_event("WARNING", "ai_mode", "回填拉取列表触发 HTTP 429，停止翻页")
+                log_event("WARNING", "ai_mode", "回填拉取列表触发 HTTP 429，停止翻页", event_code="backfill_rate_limited")
                 break
             if resp.status_code != 200:
                 break
@@ -1017,7 +1019,7 @@ async def backfill_aimode_replies(
                     if should_stop:
                         rate_limited = True
                         print(f"[{idx}/{len(targets)}] STOP ({stop_reason}) filled={filled} failed={failed}", flush=True)
-                        log_event("WARNING", "ai_mode", f"回填在第 {idx}/{len(targets)} 条遇到 {stop_reason}，已安全暂停（不绕过挑战，已成功 {filled} 条）")
+                        log_event("WARNING", "ai_mode", f"回填在第 {idx}/{len(targets)} 条遇到 {stop_reason}，已安全暂停（不绕过挑战，已成功 {filled} 条）", event_code="backfill_paused_challenge", event_params={"idx": idx, "total": len(targets), "reason": stop_reason, "filled": filled})
                         break
                     if not turns:
                         failed += 1
@@ -1071,7 +1073,7 @@ async def backfill_aimode_replies(
                     )
                 except Exception as exc:
                     failed += 1
-                    log_event("WARNING", "ai_mode", f"回填会话失败 mtid={thread['mtid']}: {exc}")
+                    log_event("WARNING", "ai_mode", f"回填会话失败 mtid={thread['mtid']}: {exc}", event_code="backfill_item_failed", event_params={"mtid": thread["mtid"], "error": str(exc)})
 
                 await asyncio.sleep(delay + random.uniform(0.2, 0.7))
         finally:
@@ -1084,6 +1086,8 @@ async def backfill_aimode_replies(
         "INFO" if not rate_limited else "WARNING",
         "ai_mode",
         f"AI Mode 回填结束: 成功 {filled}, 失败 {failed}, 本轮目标 {len(targets)}, 限流={rate_limited}",
+        event_code="backfill_finished_log",
+        event_params={"filled": filled, "failed": failed, "target": len(targets), "rate_limited": rate_limited},
     )
     return {
         "ok": True,

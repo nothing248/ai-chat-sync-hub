@@ -220,7 +220,7 @@ def create_account(payload: AccountCreate):
             raise HTTPException(status_code=409, detail=f"账号名称 '{name}' 已存在") from exc
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    log_event("INFO", "accounts", f"新增账号 [{platform}] (source={source_mode}): {name} ({email or '无邮箱标识'})")
+    log_event("INFO", "accounts", f"新增账号 [{platform}] (source={source_mode}): {name} ({email or '无邮箱标识'})", event_code="account_created", event_params={"platform": platform, "source": source_mode, "name": name})
     return {"account": _public_account(row, 0, host_map)}
 
 
@@ -302,7 +302,7 @@ async def upload_cookie(account_id: int, file: UploadFile = File(...)):
             "SELECT COUNT(*) FROM conversations WHERE account_id = ?", (account_id,)
         ).fetchone()[0]
 
-    log_event("INFO", "accounts", f"账号 {row['name']} 上传/更新 cookie（共 {count} 条，权限已设为 600）")
+    log_event("INFO", "accounts", f"账号 {row['name']} 上传/更新 cookie（共 {count} 条，权限已设为 600）", event_code="account_cookie_uploaded", event_params={"account": row["name"], "count": count})
     return {"ok": True, "cookie_count": count, "account": _public_account(updated, cnt)}
 
 
@@ -330,7 +330,7 @@ def toggle_account(account_id: int, payload: AccountToggle):
         cnt = conn.execute(
             "SELECT COUNT(*) FROM conversations WHERE account_id = ?", (account_id,)
         ).fetchone()[0]
-    log_event("INFO", "accounts", f"账号 {row['name']} 已{'启用' if payload.enabled else '停用'}")
+    log_event("INFO", "accounts", f"账号 {row['name']} 已{'启用' if payload.enabled else '停用'}", event_code="account_toggled", event_params={"account": row["name"], "enabled": payload.enabled})
     return {"account": _public_account(updated, cnt)}
 
 
@@ -354,5 +354,5 @@ def delete_account(account_id: int):
             Path(cookie_path).unlink(missing_ok=True)
         except OSError:
             pass
-    log_event("INFO", "accounts", f"已删除账号 {row['name']}")
+    log_event("INFO", "accounts", f"已删除账号 {row['name']}", event_code="account_deleted", event_params={"account": row["name"]})
     return {"ok": True}
