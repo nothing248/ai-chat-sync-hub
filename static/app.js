@@ -2922,6 +2922,7 @@
     try {
       const res = await api("/api/webdav/endpoints", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, root_dir, slug, username, allow_write }),
       });
       e.target.reset();
@@ -2982,6 +2983,7 @@
         const enabled = btn.dataset.enabled !== "1";
         await api(`/api/webdav/endpoints/${id}`, {
           method: "PUT",
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ enabled }),
         });
         await Promise.all([loadWebdavEndpoints(), loadAccounts()]);
