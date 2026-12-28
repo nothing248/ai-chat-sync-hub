@@ -1,4 +1,4 @@
-"""Gemini 多账号会话同步引擎（参考 ~/workspace/self/gemini-export/export.py）"""
+"""Gemini 多账号会话同步引擎（httpx CookieJar 提取 SNlM0e + 分页抓取）"""
 from __future__ import annotations
 
 import asyncio

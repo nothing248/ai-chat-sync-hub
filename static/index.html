@@ -178,7 +178,7 @@
             <h2>新增账号</h2>
           </div>
           <form id="form-add-account" class="inline-form">
-            <input type="text" id="acc-name" placeholder="账号名称（必填，如 nothing80042）" required />
+            <input type="text" id="acc-name" placeholder="账号名称（必填，如 my-account）" required />
             <input type="text" id="acc-email" placeholder="邮箱标识（选填，如 user@gmail.com）" />
             <button type="submit" class="btn btn-primary">添加账号</button>
           </form>
@@ -592,7 +592,7 @@ uv run --with browser-cookie3 python export_gemini_cookies.py --browser auto --o
                   <li><code>https://api.telegram.org</code>（仅在你主动配置并开启 Telegram 通知开关时触发）。</li>
                 </ol>
               </li>
-              <li><strong>默认内网/本机监听</strong>：宿主机默认绑定 Tailscale IP（<code>100.116.77.98:8787</code>），Docker Compose 默认绑定 <code>127.0.0.1:8787</code>，不直接暴露公网。</li>
+              <li><strong>默认本机监听</strong>：宿主机与 Docker Compose 均默认绑定 <code>127.0.0.1:8787</code>，如需局域网或内网访问可显式配置 <code>GSD_HOST</code> / <code>GSD_BIND_ADDR</code>，不直接暴露公网。</li>
             </ul>
           </div>
         </div>

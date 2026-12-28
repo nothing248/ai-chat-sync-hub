@@ -13,7 +13,7 @@ gemini-sync-dashboard/
 │   ├── db.py                # SQLite 建表与 settings/logs 工具（WAL 模式）
 │   ├── logging_util.py      # 双写日志：data/dashboard.log + SQLite logs 表
 │   ├── notify.py            # Telegram 推送与 ~/.config/notify/ 读写（600 权限）
-│   ├── sync_engine.py       # 参考 gemini-export/export.py 的同步引擎
+│   ├── sync_engine.py       # 同步引擎（CookieJar 提取 SNlM0e + 分页抓取）
 │   ├── scheduler.py         # 轻量 asyncio 每日定时任务循环
 │   └── api/
 │       ├── overview.py      # GET /api/overview
@@ -32,7 +32,7 @@ gemini-sync-dashboard/
 ## 开发约束
 
 - **包管理**：一律使用 `uv`（`uv sync` / `uv run`），禁止 `pip` 直装。
-- **网络绑定**：默认绑定 `100.116.77.98:8787`（Tailscale），不要改成 `0.0.0.0`。
+- **网络绑定**：默认绑定 `127.0.0.1:8787`（本机回环），不要默认改成 `0.0.0.0`。
 - **隐私安全**：
   - Cookie 文件保存后必须 `chmod 0o600`。
   - 严禁在 API 响应、日志或前端回显任何 Cookie 值或完整 Telegram Token。
@@ -51,12 +51,12 @@ uv sync
 uv run gemini-sync-dashboard
 
 # 健康检查
-curl -sf http://100.116.77.98:8787/api/health
+curl -sf http://127.0.0.1:8787/api/health
 ```
 
 ## 验证清单
 
-1. `http://100.116.77.98:8787` 首页与 `/api/overview` 可正常访问。
-2. 上传 JSON 列表格式 Cookie（如 `~/.config/gemini-export/cookies.json`）后，确认文件权限为 `600`、API 不回显 Cookie 值、`POST /api/accounts/{id}/check` 能检测 `SNlM0e` token。
+1. `http://127.0.0.1:8787` 首页与 `/api/overview` 可正常访问（未登录返回 `401`）。
+2. 上传 JSON 列表格式 Cookie（如本地导出的 `cookies.json`）后，确认文件权限为 `600`、API 不回显 Cookie 值、`POST /api/accounts/{id}/check` 能检测 `SNlM0e` token。
 3. 触发同步后，确认 `sync_runs` 有记录、Markdown 文件落盘至 `<存储根>/<账号>/<日期>_<标题>_<cid后8位>.md`，`/api/conversations` 可查到内容。
 4. `POST /api/notify/test` 能成功发送 Telegram 测试消息。

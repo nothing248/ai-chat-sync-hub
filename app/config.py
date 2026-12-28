@@ -16,7 +16,7 @@ NOTIFY_DIR = Path.home() / ".config" / "notify"
 TELEGRAM_TOKEN_FILE = NOTIFY_DIR / "telegram-token"
 TELEGRAM_CHAT_ID_FILE = NOTIFY_DIR / "telegram-chat-id"
 
-BIND_HOST = os.environ.get("GSD_HOST", "100.116.77.98")
+BIND_HOST = os.environ.get("GSD_HOST", "127.0.0.1")
 BIND_PORT = int(os.environ.get("GSD_PORT", "8787"))
 
 DEFAULT_SETTINGS = {

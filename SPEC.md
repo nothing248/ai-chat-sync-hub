@@ -5,7 +5,7 @@
 ## 技术约束
 - Python 用 uv 管理（pyproject.toml + uv sync / uv run），不用 pip 直装
 - FastAPI + SQLite，前端单页 HTML/JS 无构建步骤
-- 只绑 Tailscale 地址 100.116.77.98，端口 8787，不暴露公网
+- 默认只绑本机地址 `127.0.0.1`，端口 `8787`，不暴露公网（可通过 `GSD_HOST` 按需调整）
 - cookie 文件 600 权限，页面永不回显 cookie 值
 - 仓库文档双轨：README.md（人）+ AGENTS.md（Agent），自包含
 - Git 提交用 Conventional Commits 前缀
@@ -21,13 +21,13 @@
 8. 空状态三步向导：加账号→传 cookie→首次同步
 
 ## 同步引擎
-- 参考 ~/workspace/self/gemini-export/export.py 的已验证逻辑：httpx CookieJar 提取 SNlM0e、gemini-webapi 客户端、LIST_CONVERSATIONS 分页（flag1 置顶40、flag0 最近100/页游标分页）
+- 使用 httpx CookieJar 提取 SNlM0e、gemini-webapi 客户端、LIST_CONVERSATIONS 分页（flag1 置顶40、flag0 最近100/页游标分页）
 - 台账记 cid+timestamp，timestamp 变新则重抓覆盖；单账号失败隔离
 - 会话存 Markdown：<存储根>/<账号>/<日期>_<标题>_<cid后8位>.md，含 cid/timestamp 头
 - 同步完成/cookie失效/失败按推送开关发 Telegram
 
 ## 验收标准
-- uv run 启动后 http://100.116.77.98:8787 可访问，七个页面功能可用
-- 用现有账号 nothing80042 的 cookie（~/.config/gemini-export/cookies.json）导入后能检测有效、能触发同步并在会话浏览看到结果
+- uv run 启动后 http://127.0.0.1:8787 可访问，七个页面功能可用
+- 用示例账号 `example-account` 的本地 Cookie JSON（如 `./cookies.json`）导入后能检测有效、能触发同步并在会话浏览看到结果
 - 测试推送能收到
 - README/AGENTS 完整，git 仓库初始化并提交
