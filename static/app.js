@@ -4,13 +4,13 @@
     accounts: "账号管理",
     sync: "同步管理",
     conversations: "会话浏览",
-    storage: "存储设置",
-    trash: "回收站与名单",
-    notify: "推送设置",
+    storage: "存储与备份",
+    trash: "回收站",
+    notify: "消息推送",
     "cookie-guide": "使用引导",
-    logs: "日志查看",
-    search: "全局跨平台搜索",
-    cli: "SSH 主机管理",
+    logs: "运行日志",
+    search: "全局搜索",
+    cli: "SSH 主机",
     privacy: "隐私说明",
   };
 
@@ -1388,6 +1388,30 @@
 
   document.querySelectorAll(".ws-tab").forEach((btn) => {
     btn.addEventListener("click", () => switchPage(btn.dataset.page));
+  });
+
+  const accountMenuBtn = document.getElementById("btn-account-menu");
+  const accountDropdown = document.getElementById("topbar-account-dropdown");
+  accountMenuBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!accountDropdown) return;
+    const willOpen = accountDropdown.classList.contains("hidden");
+    accountDropdown.classList.toggle("hidden", !willOpen);
+    accountMenuBtn.setAttribute("aria-expanded", String(willOpen));
+  });
+  document.addEventListener("click", (e) => {
+    if (accountDropdown && !accountDropdown.classList.contains("hidden")) {
+      if (!e.target.closest(".topbar-account-wrap")) {
+        accountDropdown.classList.add("hidden");
+        accountMenuBtn?.setAttribute("aria-expanded", "false");
+      }
+    }
+  });
+  accountDropdown?.addEventListener("click", (e) => {
+    if (e.target.closest("[data-goto]")) {
+      accountDropdown.classList.add("hidden");
+      accountMenuBtn?.setAttribute("aria-expanded", "false");
+    }
   });
 
   document.body.addEventListener("click", (e) => {
