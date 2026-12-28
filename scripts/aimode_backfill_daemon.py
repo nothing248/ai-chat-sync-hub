@@ -145,6 +145,14 @@ async def run_daemon(account_id: int, batch_size: int, delay: float, cooldown_mi
         "last_title": "",
         "started_at": _utc_now(),
         "message": f"守护进程已恢复（PID {os.getpid()}），继续等待冷却 {int(resume_wait_sec)}s 后自动续传" if resume_wait_sec > 0 else f"守护进程已启动（PID {os.getpid()}），每批 {batch_size} 条、间隔 {delay}s、冷却 {cooldown_min} 分钟",
+        "message_code": "backfill_resumed" if resume_wait_sec > 0 else "backfill_started",
+        "message_params": {
+            "pid": os.getpid(),
+            "wait_sec": int(resume_wait_sec),
+            "batch_size": batch_size,
+            "delay": delay,
+            "cooldown_min": cooldown_min,
+        },
     }
     _write_state(state)
     print(f"[{_utc_now()}] START daemon pid={os.getpid()} account={account_id} total={total} complete={complete} incomplete={incomplete} resume_wait={int(resume_wait_sec)}s", flush=True)
@@ -159,7 +167,14 @@ async def run_daemon(account_id: int, batch_size: int, delay: float, cooldown_mi
                     "SELECT * FROM accounts WHERE id = ? AND platform = 'ai_mode'", (account_id,)
                 ).fetchone()
             if not acc or not acc["cookie_path"] or not Path(acc["cookie_path"]).exists():
-                state.update({"status": "error", "message": "AI Mode 账号或 Cookie 文件不存在"})
+                state.update(
+                    {
+                        "status": "error",
+                        "message": "AI Mode 账号或 Cookie 文件不存在",
+                        "message_code": "backfill_account_missing",
+                        "message_params": {},
+                    }
+                )
                 _write_state(state)
                 break
 
@@ -200,6 +215,8 @@ async def run_daemon(account_id: int, batch_size: int, delay: float, cooldown_mi
                         "running": False,
                         "status": "completed",
                         "message": f"全部 {total} 条 AI Mode 会话已完整同步（100%）",
+                        "message_code": "backfill_all_complete",
+                        "message_params": {"total": total},
                     }
                 )
                 _write_state(state)
@@ -209,6 +226,8 @@ async def run_daemon(account_id: int, batch_size: int, delay: float, cooldown_mi
             state["batch_num"] += 1
             state["status"] = "running"
             state["message"] = f"第 {state['batch_num']} 批开始：待回填 {len(need_cids)} 条"
+            state["message_code"] = "backfill_batch_start"
+            state["message_params"] = {"batch": state["batch_num"], "pending": len(need_cids)}
             _write_state(state)
 
             _, jar = load_cookie_data_and_jar(acc["cookie_path"])
@@ -373,6 +392,8 @@ async def run_daemon(account_id: int, batch_size: int, delay: float, cooldown_mi
                         "incomplete_count": incomplete,
                         "completeness_rate": rate,
                         "message": f"全部 {total} 条 AI Mode 会话已完整同步（100%）",
+                        "message_code": "backfill_all_complete",
+                        "message_params": {"total": total},
                     }
                 )
                 _write_state(state)
@@ -390,6 +411,13 @@ async def run_daemon(account_id: int, batch_size: int, delay: float, cooldown_mi
                     "incomplete_count": incomplete,
                     "completeness_rate": rate,
                     "message": f"第 {state['batch_num']} 批完成（+{batch_filled}，原因={reason}），冷却 {cooldown_min} 分钟后自动续传",
+                    "message_code": "backfill_batch_cooling",
+                    "message_params": {
+                        "batch": state["batch_num"],
+                        "filled": batch_filled,
+                        "reason": reason,
+                        "cooldown_min": cooldown_min,
+                    },
                 }
             )
             _write_state(state)
@@ -408,6 +436,12 @@ async def run_daemon(account_id: int, batch_size: int, delay: float, cooldown_mi
                 state["auto_resume"] = False
                 state["cooldown_until"] = ""
                 state["message"] = f"已收到停止信号（当前完整 {state['complete_count']}/{state['total_conversations']}，{state['completeness_rate']}%）"
+                state["message_code"] = "backfill_stopped"
+                state["message_params"] = {
+                    "complete": state["complete_count"],
+                    "total": state["total_conversations"],
+                    "rate": state["completeness_rate"],
+                }
             elif _should_exit and state.get("status") in ("cooling", "running", "starting"):
                 # 服务重启导致的 SIGTERM：保留 cooling/auto_resume 以便下次启动自动恢复
                 state["auto_resume"] = True
@@ -415,6 +449,12 @@ async def run_daemon(account_id: int, batch_size: int, delay: float, cooldown_mi
                     state["status"] = "cooling"
                     state["cooldown_until"] = (datetime.now(timezone.utc) + timedelta(minutes=min(5, cooldown_min))).strftime("%Y-%m-%d %H:%M:%S UTC")
                 state["message"] = f"服务重启暂停，待恢复冷却至 {state['cooldown_until']} 后自动续传（当前 {state['complete_count']}/{state['total_conversations']}）"
+                state["message_code"] = "backfill_restart_paused"
+                state["message_params"] = {
+                    "until": state["cooldown_until"],
+                    "complete": state["complete_count"],
+                    "total": state["total_conversations"],
+                }
         elif state.get("status") == "completed":
             state["auto_resume"] = False
         _write_state(state)

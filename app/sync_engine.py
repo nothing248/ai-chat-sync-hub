@@ -32,6 +32,8 @@ sync_state: dict[str, Any] = {
     "current_total": 0,
     "started_at": "",
     "last_message": "空闲",
+    "last_message_code": "idle",
+    "last_message_params": {},
     "stop_requested": False,
 }
 
@@ -101,7 +103,14 @@ async def check_cookie_validity(cookie_path: str) -> dict[str, Any]:
     try:
         _, jar = load_cookie_data_and_jar(cookie_path)
     except Exception as exc:
-        return {"valid": False, "status": "missing", "message": str(exc), "token": ""}
+        return {
+            "valid": False,
+            "status": "missing",
+            "message": str(exc),
+            "message_code": "cookie_read_error",
+            "message_params": {"error": str(exc)},
+            "token": "",
+        }
 
     try:
         async with httpx.AsyncClient(cookies=jar, timeout=30, follow_redirects=True) as hc:
@@ -112,12 +121,16 @@ async def check_cookie_validity(cookie_path: str) -> dict[str, Any]:
                 "valid": False,
                 "status": "invalid",
                 "message": f"未检测到 SNlM0e token（HTTP {r.status_code}，可能已失效或访客模式）",
+                "message_code": "cookie_no_snlm0e",
+                "message_params": {"status": r.status_code},
                 "token": "",
             }
         return {
             "valid": True,
             "status": "valid",
             "message": f"Cookie 有效（HTTP {r.status_code}，已检测到 SNlM0e）",
+            "message_code": "cookie_valid_snlm0e",
+            "message_params": {"status": r.status_code},
             "token": m.group(1),
         }
     except Exception as exc:
@@ -125,6 +138,8 @@ async def check_cookie_validity(cookie_path: str) -> dict[str, Any]:
             "valid": False,
             "status": "error",
             "message": f"检测请求异常: {exc}",
+            "message_code": "cookie_check_error",
+            "message_params": {"error": str(exc)},
             "token": "",
         }
 
@@ -140,9 +155,21 @@ async def check_and_record_account_cookie(account_id: int) -> dict[str, Any]:
     from app.platforms import is_cli_platform
 
     if is_cli_platform(platform):
-        res = {"valid": True, "status": "valid", "message": "Agent CLI 平台无需 Cookie（使用本地发现或 SSH 拉取）"}
+        res = {
+            "valid": True,
+            "status": "valid",
+            "message": "Agent CLI 平台无需 Cookie（使用本地发现或 SSH 拉取）",
+            "message_code": "cookie_cli_not_needed",
+            "message_params": {},
+        }
     elif not row["cookie_path"] or not Path(row["cookie_path"]).exists():
-        res = {"valid": False, "status": "missing", "message": "尚未上传 cookie 文件"}
+        res = {
+            "valid": False,
+            "status": "missing",
+            "message": "尚未上传 cookie 文件",
+            "message_code": "cookie_missing",
+            "message_params": {},
+        }
     elif platform == "ai_mode":
         from app.platforms.ai_mode import probe_google_login
 
@@ -852,6 +879,8 @@ async def run_sync_job(
                     "running": False,
                     "current_account": "",
                     "last_message": "空闲",
+                    "last_message_code": "idle",
+                    "last_message_params": {},
                     "stop_requested": False,
                 }
             )

@@ -100,6 +100,8 @@ def _read_backfill_status(account_id: int | None = None) -> dict:
         "completeness_rate": rate,
         "updated_at": state.get("updated_at", ""),
         "message": state.get("message", "空闲" if incomplete > 0 else "全部完整"),
+        "message_code": state.get("message_code") or ("idle" if incomplete > 0 else "backfill_all_complete"),
+        "message_params": state.get("message_params") or {"total": total},
     }
 
 
@@ -138,7 +140,14 @@ def get_aimode_backfill_status(account_id: int | None = None):
 def trigger_aimode_backfill(payload: BackfillRequest):
     cur = _read_backfill_status(account_id=payload.account_id)
     if cur["running"]:
-        return {"ok": True, "already_running": True, "message": "回填守护进程已在运行中", "state": cur}
+        return {
+            "ok": True,
+            "already_running": True,
+            "message": "回填守护进程已在运行中",
+            "message_code": "backfill_already_running",
+            "message_params": {},
+            "state": cur,
+        }
 
     target_id = payload.account_id
     if not target_id:
@@ -181,6 +190,13 @@ def trigger_aimode_backfill(payload: BackfillRequest):
         "ok": True,
         "pid": proc.pid,
         "message": f"已启动独立回填守护进程（PID {proc.pid}，每批 {payload.batch_size} 条、间隔 {payload.delay_seconds}s、冷却 {payload.cooldown_minutes} 分钟）",
+        "message_code": "backfill_started",
+        "message_params": {
+            "pid": proc.pid,
+            "batch_size": payload.batch_size,
+            "delay": payload.delay_seconds,
+            "cooldown_min": payload.cooldown_minutes,
+        },
     }
 
 
@@ -188,9 +204,19 @@ def trigger_aimode_backfill(payload: BackfillRequest):
 def stop_aimode_backfill():
     cur = _read_backfill_status()
     if not cur["running"]:
-        return {"ok": True, "message": "当前无运行中的回填守护进程"}
+        return {
+            "ok": True,
+            "message": "当前无运行中的回填守护进程",
+            "message_code": "backfill_not_running",
+            "message_params": {},
+        }
     BACKFILL_STOP_FILE.write_text("stop\n", encoding="utf-8")
-    return {"ok": True, "message": "已发送停止信号，守护进程将在当前请求结束后退出"}
+    return {
+        "ok": True,
+        "message": "已发送停止信号，守护进程将在当前请求结束后退出",
+        "message_code": "backfill_stop_sent",
+        "message_params": {},
+    }
 
 
 @router.get("")

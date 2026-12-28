@@ -447,6 +447,30 @@
       "cli.host_btn_save": "保存修改",
       "cli.host_btn_add": "添加主机",
       "cli.host_confirm_del": "确定删除该远程主机配置？",
+      "logs.history_note": "说明：历史已写入数据库与日志文件的记录保留原始语言文本，不会回溯翻译。",
+      "msg.idle": "空闲",
+      "msg.cookie_valid_snlm0e": "Cookie 有效（HTTP {status}，已检测到 SNlM0e）",
+      "msg.cookie_no_snlm0e": "未检测到 SNlM0e token（HTTP {status}，可能已失效或访客模式）",
+      "msg.cookie_check_error": "检测请求异常：{error}",
+      "msg.cookie_read_error": "读取 Cookie 失败：{error}",
+      "msg.cookie_missing": "尚未上传 cookie 文件",
+      "msg.cookie_cli_not_needed": "Agent CLI 平台无需 Cookie（使用本地发现或 SSH 拉取）",
+      "msg.sync_already_running": "当前已有同步任务正在运行",
+      "msg.sync_started": "已启动后台同步任务（{target}）",
+      "msg.sync_no_running_task": "当前无运行中的同步任务",
+      "msg.sync_stop_sent": "已发送停止信号",
+      "msg.backfill_already_running": "回填守护进程已在运行中",
+      "msg.backfill_started": "守护进程已启动（PID {pid}），每批 {batch_size} 条、间隔 {delay}s、冷却 {cooldown_min} 分钟",
+      "msg.backfill_resumed": "守护进程已恢复（PID {pid}），继续等待冷却 {wait_sec}s 后自动续传",
+      "msg.backfill_not_running": "当前无运行中的回填守护进程",
+      "msg.backfill_stop_sent": "已发送停止信号，守护进程将在当前请求结束后退出",
+      "msg.backfill_account_missing": "AI Mode 账号或 Cookie 文件不存在",
+      "msg.backfill_all_complete": "全部 {total} 条 AI Mode 会话已完整同步（100%）",
+      "msg.backfill_batch_start": "第 {batch} 批开始：待回填 {pending} 条",
+      "msg.backfill_batch_cooling": "第 {batch} 批完成（+{filled}，原因={reason}），冷却 {cooldown_min} 分钟后自动续传",
+      "msg.backfill_stopped": "已收到停止信号（当前完整 {complete}/{total}，{rate}%）",
+      "msg.backfill_restart_paused": "服务重启暂停，待恢复冷却至 {until} 后自动续传（当前 {complete}/{total}）",
+      "msg.backup_restored": "恢复完成（{cookies} 个 Cookie，{exports} 个导出文件，回滚快照：{snapshot}）",
     },
     "en-US": {
       "brand.sub": "Multi-Platform Sync Hub",
@@ -886,6 +910,30 @@
       "cli.host_btn_save": "Save",
       "cli.host_btn_add": "Add Host",
       "cli.host_confirm_del": "Delete this remote host configuration?",
+      "logs.history_note": "Note: Historical log entries already persisted in the database/log file retain their original text and are not retroactively translated.",
+      "msg.idle": "Idle",
+      "msg.cookie_valid_snlm0e": "Cookie valid (HTTP {status}, SNlM0e detected)",
+      "msg.cookie_no_snlm0e": "SNlM0e token not detected (HTTP {status}; expired or guest mode)",
+      "msg.cookie_check_error": "Check request error: {error}",
+      "msg.cookie_read_error": "Failed to read cookies: {error}",
+      "msg.cookie_missing": "Cookie file has not been uploaded",
+      "msg.cookie_cli_not_needed": "Agent CLI platforms do not require cookies (local discovery or SSH pull)",
+      "msg.sync_already_running": "A sync job is already running",
+      "msg.sync_started": "Background sync started ({target})",
+      "msg.sync_no_running_task": "No sync job is currently running",
+      "msg.sync_stop_sent": "Stop signal sent",
+      "msg.backfill_already_running": "Backfill daemon is already running",
+      "msg.backfill_started": "Backfill daemon started (PID {pid}, batch {batch_size}, delay {delay}s, cooldown {cooldown_min}m)",
+      "msg.backfill_resumed": "Backfill daemon resumed (PID {pid}), cooling down {wait_sec}s before resuming",
+      "msg.backfill_not_running": "No backfill daemon is currently running",
+      "msg.backfill_stop_sent": "Stop signal sent; daemon will exit after the current request",
+      "msg.backfill_account_missing": "AI Mode account or cookie file not found",
+      "msg.backfill_all_complete": "All {total} AI Mode conversations are fully synced (100%)",
+      "msg.backfill_batch_start": "Batch {batch} started: {pending} pending",
+      "msg.backfill_batch_cooling": "Batch {batch} done (+{filled}, reason={reason}); cooling down {cooldown_min}m",
+      "msg.backfill_stopped": "Stop signal received ({complete}/{total} complete, {rate}%)",
+      "msg.backfill_restart_paused": "Paused for service restart; resumes after {until} ({complete}/{total} complete)",
+      "msg.backup_restored": "Restore complete ({cookies} cookies, {exports} export files, rollback snapshot: {snapshot})",
     },
   };
 
@@ -919,7 +967,11 @@
       const key = el.getAttribute("data-i18n-placeholder");
       if (key) el.setAttribute("placeholder", t(key, el.getAttribute("placeholder") || ""));
     });
-    document.documentElement.lang = getLang();
+    const lang = getLang();
+    document.documentElement.lang = lang;
+    root.querySelectorAll('input[type="date"], input[type="time"], input[type="datetime-local"]').forEach((el) => {
+      el.setAttribute("lang", lang);
+    });
     const btn = document.getElementById("btn-topbar-lang");
     if (btn) {
       btn.textContent = t("topbar.lang_short", getLang() === "zh-CN" ? "EN" : "中");

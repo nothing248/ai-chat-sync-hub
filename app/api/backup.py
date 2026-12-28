@@ -192,4 +192,11 @@ async def restore_full_backup(file: UploadFile = File(...)):
         "restored_cookies": restored_cookies,
         "restored_exports": restored_exports,
         "rollback_snapshot": str(snapshot_dir),
+        "rollback_snapshot_name": snapshot_dir.name,
+        "message_code": "backup_restored",
+        "message_params": {
+            "cookies": restored_cookies,
+            "exports": restored_exports,
+            "snapshot": snapshot_dir.name,
+        },
     }

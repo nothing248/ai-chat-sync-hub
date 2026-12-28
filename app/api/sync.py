@@ -82,7 +82,14 @@ def get_status(platform: str | None = None):
 @router.post("/trigger")
 async def trigger_sync(payload: TriggerRequest):
     if sync_state["running"]:
-        raise HTTPException(status_code=409, detail="当前已有同步任务正在运行")
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "sync_already_running",
+                "message": "当前已有同步任务正在运行",
+                "params": {},
+            },
+        )
 
     platform = payload.platform if is_valid_platform(payload.platform) else None
     if payload.account_id is not None:
@@ -105,16 +112,31 @@ async def trigger_sync(payload: TriggerRequest):
             max_items=payload.max_items,
         )
     )
-    return {"ok": True, "message": f"已启动后台同步任务（{target_label}）"}
+    return {
+        "ok": True,
+        "message": f"已启动后台同步任务（{target_label}）",
+        "message_code": "sync_started",
+        "message_params": {"target": target_label},
+    }
 
 
 @router.post("/stop")
 def stop_sync():
     if not sync_state["running"]:
-        return {"ok": True, "message": "当前无运行中的同步任务"}
+        return {
+            "ok": True,
+            "message": "当前无运行中的同步任务",
+            "message_code": "sync_no_running_task",
+            "message_params": {},
+        }
     sync_state["stop_requested"] = True
     log_event("WARNING", "sync", "已发出停止同步请求，将在当前会话完成后中止")
-    return {"ok": True, "message": "已发送停止信号"}
+    return {
+        "ok": True,
+        "message": "已发送停止信号",
+        "message_code": "sync_stop_sent",
+        "message_params": {},
+    }
 
 
 @router.put("/schedule")

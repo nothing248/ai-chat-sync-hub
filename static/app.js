@@ -68,6 +68,21 @@
     return window.gsdI18n ? window.gsdI18n.t(key, fallback) : (fallback || key);
   }
 
+  function formatBackendMsg(code, params = {}, fallback = "") {
+    if (code) {
+      const key = `msg.${code}`;
+      let tpl = tr(key, "");
+      if (tpl && tpl !== key) {
+        const p = params || {};
+        for (const [k, v] of Object.entries(p)) {
+          tpl = tpl.replaceAll(`{${k}}`, String(v ?? ""));
+        }
+        return tpl;
+      }
+    }
+    return fallback || "";
+  }
+
   function updatePageTitle(page) {
     const fallback = PAGE_TITLES[page] || page;
     const el = document.getElementById("page-title");
@@ -156,7 +171,14 @@
       showAuthOverlay(data.code === "auth_setup_required" ? "setup" : "login");
     }
     if (!res.ok) {
-      throw new Error(data.detail || data.error || tr("common.req_failed", "请求失败 ({s})").replace("{s}", res.status));
+      const d = data.detail;
+      let errMsg = "";
+      if (d && typeof d === "object") {
+        errMsg = formatBackendMsg(d.code || d.message_code, d.params || d.message_params, d.message);
+      } else {
+        errMsg = formatBackendMsg(data.message_code || data.code, data.message_params || data.params, d || data.error);
+      }
+      throw new Error(errMsg || tr("common.req_failed", "请求失败 ({s})").replace("{s}", res.status));
     }
     return data;
   }
@@ -324,8 +346,8 @@
     document.getElementById("backfill-progress-fill").style.width = `${d.completeness_rate || 0}%`;
 
     const extra = d.cooldown_until && d.status === "cooling" ? tr("backfill.eta_tpl", " · 预计续传：{t}").replace("{t}", d.cooldown_until) : "";
-    document.getElementById("backfill-message").textContent =
-      `${d.message || tr("backfill.idle", "空闲")}${extra}`;
+    const bfMsg = formatBackendMsg(d.message_code, d.message_params, d.message || tr("backfill.idle", "空闲"));
+    document.getElementById("backfill-message").textContent = `${bfMsg}${extra}`;
 
     const startBtn = document.getElementById("btn-backfill-start");
     const stopBtn = document.getElementById("btn-backfill-stop");
@@ -704,7 +726,7 @@
       progEl.textContent = st.running && st.current_total > 0 ? `${st.current_progress}/${st.current_total} (${pct}%)` : "";
     }
     const msgEl = document.getElementById("sync-state-msg");
-    if (msgEl) msgEl.textContent = st.last_message || tr("status.idle", "空闲");
+    if (msgEl) msgEl.textContent = formatBackendMsg(st.last_message_code, st.last_message_params, st.last_message || tr("status.idle", "空闲"));
     document.getElementById("btn-sync-stop")?.classList.toggle("hidden", !st.running);
 
     const sched = data.schedule;
@@ -748,7 +770,7 @@
                   <option value="on" ${modeVal === "on" ? "selected" : ""}>${tr("sched.on", "独立开启")}</option>
                   <option value="off" ${modeVal === "off" ? "selected" : ""}>${tr("sched.off", "独立停用")}</option>
                 </select>
-                <input type="time" class="acc-sched-time" data-account-id="${item.account_id}" value="${esc(item.schedule_time || "")}" title="${esc(tr("sched.time_title", "留空则跟随全局时间"))}" />
+                <input type="time" lang="${esc(window.gsdI18n ? window.gsdI18n.getLang() : "zh-CN")}" class="acc-sched-time" data-account-id="${item.account_id}" value="${esc(item.schedule_time || "")}" title="${esc(tr("sched.time_title", "留空则跟随全局时间"))}" />
                 <button type="button" class="btn btn-sm btn-secondary btn-save-acc-sched" data-account-id="${item.account_id}">${tr("sched.save", "保存")}</button>
               </div>
             `;
@@ -1643,7 +1665,7 @@
         btn.disabled = true;
         btn.textContent = tr("accounts.checking", "检测中...");
         const res = await api(`/api/accounts/${id}/check`, { method: "POST" });
-        showToast(res.message, res.valid ? "ok" : "err");
+        showToast(formatBackendMsg(res.message_code, res.message_params, res.message), res.valid ? "ok" : "err");
         await loadAccounts();
       } else if (act === "sync-cli") {
         btn.disabled = true;
@@ -1667,7 +1689,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ account_id: id }),
           });
-          showToast(res.message);
+          showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
           loadSyncStatus().catch(() => {});
         } finally {
           btn.disabled = false;
@@ -1906,7 +1928,7 @@
     fd.append("file", file);
     try {
       const res = await api("/api/backup/restore", { method: "POST", body: fd });
-      showToast(tr("toast.backup_restored").replace("{c}", res.restored_cookies).replace("{e}", res.restored_exports));
+      showToast(formatBackendMsg(res.message_code, res.message_params, tr("toast.backup_restored").replace("{c}", res.restored_cookies).replace("{e}", res.restored_exports)));
       await loadStorage();
       await checkAuthAndBoot().catch(() => {});
     } catch (err) {
