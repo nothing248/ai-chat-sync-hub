@@ -50,39 +50,149 @@
     <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
     <aside id="sidebar" class="sidebar">
       <div class="brand">
-        <div class="brand-logo">AI</div>
-        <div>
+        <div class="brand-logo" title="AI Sync Hub">AI</div>
+        <div class="brand-text">
           <div class="brand-title">AI Sync Hub</div>
           <div class="brand-sub">多平台会话同步看板</div>
         </div>
+        <button id="btn-sidebar-collapse" type="button" class="sidebar-collapse-btn" aria-label="收起侧边栏" aria-expanded="true" title="收起侧边栏">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
       </div>
 
-      <nav class="nav">
-        <button class="nav-item active" data-page="overview">总览</button>
-        <div class="nav-group-label">平台工作区</div>
-        <button class="nav-item nav-platform" data-enter-platform="gemini">Gemini</button>
-        <button class="nav-item nav-platform" data-enter-platform="ai_mode">Google AI Mode</button>
-        <button class="nav-item nav-platform" data-enter-platform="antigravity">Antigravity</button>
-        <button class="nav-item nav-platform" data-enter-platform="pi">Pi Agent</button>
-        <button class="nav-item nav-platform" data-enter-platform="claude_code">Claude Code</button>
-        <button class="nav-item nav-platform" data-enter-platform="grok">Grok CLI</button>
-        <button class="nav-item nav-platform" data-enter-platform="deepseek_dsh">DeepSeek DSH</button>
-        <button class="nav-item nav-platform" data-enter-platform="hermes">Hermes Agent</button>
-        <div class="nav-group-label">全局</div>
-        <button class="nav-item" data-page="cli">Agent CLI 导入</button>
-        <button class="nav-item" data-page="search">全局搜索</button>
-        <div class="nav-group-label">系统设置</div>
-        <button class="nav-item" data-page="storage">存储设置</button>
-        <button class="nav-item" data-page="trash">回收站与名单</button>
-        <button class="nav-item" data-page="notify">推送设置</button>
-        <button class="nav-item" data-page="cookie-guide">Cookie 引导</button>
-        <button class="nav-item" data-page="logs">日志查看</button>
-        <button class="nav-item" data-page="privacy">隐私说明</button>
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item active" data-page="overview" title="总览">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>
+          </span>
+          <span class="nav-label">总览</span>
+        </button>
+
+        <div class="nav-group" data-nav-group="platforms">
+          <button type="button" class="nav-group-toggle" data-group-toggle="platforms" aria-expanded="true">
+            <span class="nav-group-label-text">平台工作区</span>
+            <span class="nav-group-count">8</span>
+            <span class="nav-group-chevron" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </span>
+          </button>
+          <div class="nav-group-items">
+            <button class="nav-item nav-platform" data-enter-platform="gemini" title="Gemini">
+              <span class="nav-platform-dot" style="background:#2563eb;" aria-hidden="true">G</span>
+              <span class="nav-label">Gemini</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="ai_mode" title="Google AI Mode">
+              <span class="nav-platform-dot" style="background:#059669;" aria-hidden="true">A</span>
+              <span class="nav-label">Google AI Mode</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="antigravity" title="Antigravity">
+              <span class="nav-platform-dot" style="background:#7c3aed;" aria-hidden="true">AG</span>
+              <span class="nav-label">Antigravity</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="pi" title="Pi Agent">
+              <span class="nav-platform-dot" style="background:#0891b2;" aria-hidden="true">Pi</span>
+              <span class="nav-label">Pi Agent</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="claude_code" title="Claude Code">
+              <span class="nav-platform-dot" style="background:#d97706;" aria-hidden="true">C</span>
+              <span class="nav-label">Claude Code</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="grok" title="Grok CLI">
+              <span class="nav-platform-dot" style="background:#475569;" aria-hidden="true">X</span>
+              <span class="nav-label">Grok CLI</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="deepseek_dsh" title="DeepSeek DSH">
+              <span class="nav-platform-dot" style="background:#0284c7;" aria-hidden="true">D</span>
+              <span class="nav-label">DeepSeek DSH</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="hermes" title="Hermes Agent">
+              <span class="nav-platform-dot" style="background:#db2777;" aria-hidden="true">H</span>
+              <span class="nav-label">Hermes Agent</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="nav-group" data-nav-group="global">
+          <button type="button" class="nav-group-toggle" data-group-toggle="global" aria-expanded="true">
+            <span class="nav-group-label-text">全局</span>
+            <span class="nav-group-count">2</span>
+            <span class="nav-group-chevron" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </span>
+          </button>
+          <div class="nav-group-items">
+            <button class="nav-item" data-page="cli" title="Agent CLI 导入">
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+              </span>
+              <span class="nav-label">Agent CLI 导入</span>
+            </button>
+            <button class="nav-item" data-page="search" title="全局搜索">
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              </span>
+              <span class="nav-label">全局搜索</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="nav-group collapsed" data-nav-group="settings">
+          <button type="button" class="nav-group-toggle" data-group-toggle="settings" aria-expanded="false">
+            <span class="nav-group-label-text">系统设置</span>
+            <span class="nav-group-count">6</span>
+            <span class="nav-group-chevron" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </span>
+          </button>
+          <div class="nav-group-items">
+            <button class="nav-item" data-page="storage" title="存储设置">
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+              </span>
+              <span class="nav-label">存储设置</span>
+            </button>
+            <button class="nav-item" data-page="trash" title="回收站与名单">
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>
+              </span>
+              <span class="nav-label">回收站与名单</span>
+            </button>
+            <button class="nav-item" data-page="notify" title="推送设置">
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+              </span>
+              <span class="nav-label">推送设置</span>
+            </button>
+            <button class="nav-item" data-page="cookie-guide" title="Cookie 引导">
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+              </span>
+              <span class="nav-label">Cookie 引导</span>
+            </button>
+            <button class="nav-item" data-page="logs" title="日志查看">
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+              </span>
+              <span class="nav-label">日志查看</span>
+            </button>
+            <button class="nav-item" data-page="privacy" title="隐私说明">
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+              </span>
+              <span class="nav-label">隐私说明</span>
+            </button>
+          </div>
+        </div>
       </nav>
 
       <div class="sidebar-footer">
-        <div id="sidebar-sync-indicator" class="status-pill idle">空闲</div>
-        <button id="btn-logout" class="btn btn-sm btn-secondary hidden">退出登录</button>
+        <div id="sidebar-sync-indicator" class="status-pill idle" title="同步状态：空闲">空闲</div>
+        <button id="btn-logout" class="btn btn-sm btn-secondary hidden" title="退出登录">
+          <svg class="logout-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+          <span class="logout-text">退出登录</span>
+        </button>
         <div class="sidebar-meta">本地部署 · 数据不出机器<br /><span id="app-version-label">版本 v-</span></div>
       </div>
     </aside>

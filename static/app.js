@@ -242,6 +242,91 @@
     switchPage(tab);
   }
 
+  const SIDEBAR_COLLAPSED_KEY = "gsd_sidebar_collapsed";
+  const NAV_GROUPS_KEY = "gsd_nav_groups";
+  const DEFAULT_NAV_GROUPS_COLLAPSED = {
+    platforms: false,
+    global: false,
+    settings: true,
+  };
+
+  function readSidebarCollapsed() {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function applySidebarCollapsed(collapsed, persist = true) {
+    const sb = document.getElementById("sidebar");
+    const btn = document.getElementById("btn-sidebar-collapse");
+    if (sb) sb.classList.toggle("collapsed", !!collapsed);
+    if (btn) {
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      btn.setAttribute("aria-label", collapsed ? "展开侧边栏" : "收起侧边栏");
+      btn.title = collapsed ? "展开侧边栏" : "收起侧边栏";
+    }
+    if (persist) {
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "1" : "0");
+      } catch (_) {
+        // ignore storage errors
+      }
+    }
+  }
+
+  function readNavGroupsState() {
+    try {
+      const raw = localStorage.getItem(NAV_GROUPS_KEY);
+      if (!raw) return { ...DEFAULT_NAV_GROUPS_COLLAPSED };
+      const parsed = JSON.parse(raw);
+      return {
+        ...DEFAULT_NAV_GROUPS_COLLAPSED,
+        ...(parsed && typeof parsed === "object" ? parsed : {}),
+      };
+    } catch (_) {
+      return { ...DEFAULT_NAV_GROUPS_COLLAPSED };
+    }
+  }
+
+  let navGroupsCollapsed = readNavGroupsState();
+
+  function saveNavGroupsState() {
+    try {
+      localStorage.setItem(NAV_GROUPS_KEY, JSON.stringify(navGroupsCollapsed));
+    } catch (_) {
+      // ignore storage errors
+    }
+  }
+
+  function applyNavGroupState(groupName, collapsed) {
+    const groupEl = document.querySelector(`.nav-group[data-nav-group="${groupName}"]`);
+    const toggleBtn = document.querySelector(`[data-group-toggle="${groupName}"]`);
+    if (groupEl) groupEl.classList.toggle("collapsed", !!collapsed);
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  }
+
+  function initSidebarState() {
+    applySidebarCollapsed(readSidebarCollapsed(), false);
+    Object.entries(navGroupsCollapsed).forEach(([groupName, collapsed]) => {
+      applyNavGroupState(groupName, !!collapsed);
+    });
+  }
+
+  function ensureActiveNavGroupExpanded() {
+    const activeBtn = document.querySelector(".nav-item.active");
+    if (!activeBtn) return;
+    const groupEl = activeBtn.closest(".nav-group");
+    if (!groupEl) return;
+    const groupName = groupEl.dataset.navGroup;
+    if (groupName && navGroupsCollapsed[groupName]) {
+      navGroupsCollapsed[groupName] = false;
+      applyNavGroupState(groupName, false);
+      saveNavGroupsState();
+    }
+  }
+
   function closeMobileSidebar() {
     const sb = document.getElementById("sidebar");
     const bd = document.getElementById("sidebar-backdrop");
@@ -268,6 +353,7 @@
         btn.classList.toggle("active", btn.dataset.page === page);
       }
     });
+    ensureActiveNavGroupExpanded();
     document.querySelectorAll(".page").forEach((sec) => {
       sec.classList.toggle("active", sec.id === `page-${page}`);
     });
@@ -460,7 +546,9 @@
     const data = await api("/api/sync/status");
     const st = data.state;
     const pill = document.getElementById("sidebar-sync-indicator");
-    pill.textContent = st.running ? `同步中 ${st.current_account || ""}` : "空闲";
+    const pillText = st.running ? `同步中 ${st.current_account || ""}` : "空闲";
+    pill.textContent = pillText;
+    pill.title = `同步状态：${pillText}`;
     pill.className = `status-pill ${st.running ? "running" : "idle"}`;
 
     document.getElementById("sync-state-running").textContent = st.running
@@ -1079,6 +1167,22 @@
     } catch (err) {
       showToast(err.message, "err");
     }
+  });
+
+  initSidebarState();
+  document.getElementById("btn-sidebar-collapse")?.addEventListener("click", () => {
+    const sb = document.getElementById("sidebar");
+    applySidebarCollapsed(!sb?.classList.contains("collapsed"), true);
+  });
+  document.querySelectorAll("[data-group-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const groupName = btn.dataset.groupToggle;
+      if (!groupName) return;
+      const next = !navGroupsCollapsed[groupName];
+      navGroupsCollapsed[groupName] = next;
+      applyNavGroupState(groupName, next);
+      saveNavGroupsState();
+    });
   });
 
   document.getElementById("btn-mobile-menu")?.addEventListener("click", () => {
