@@ -365,22 +365,40 @@ async def _call_deepwiki_tool(client: httpx.AsyncClient, tool_name: str, argumen
     return ""
 
 
+def _count_structure_pages(structure: str) -> int:
+    """Count page entries listed by DeepWiki read_wiki_structure."""
+    return sum(1 for line in (structure or "").splitlines() if line.strip().startswith("- "))
+
+
+def _count_content_pages(contents: str) -> int:
+    """Count '# Page:' sections returned by DeepWiki read_wiki_contents."""
+    return len(re.findall(r"^#\s*Page:\s*.+$", contents or "", flags=re.M))
+
+
 async def fetch_deepwiki_summary(full_name: str, token: str | None = None) -> tuple[str, str]:
-    """Fetch repository wiki summary from DeepWiki MCP; fallback to GitHub README."""
+    """Fetch full repository wiki from DeepWiki MCP without truncation; fallback to GitHub README."""
+    timeout = httpx.Timeout(connect=15.0, read=120.0, write=30.0, pool=30.0)
     try:
-        async with httpx.AsyncClient(timeout=35) as hc:
+        async with httpx.AsyncClient(timeout=timeout) as hc:
             structure = await _call_deepwiki_tool(hc, "read_wiki_structure", {"repoName": full_name})
             summary = ""
             if structure and "not found" not in structure.lower() and "no documentation" not in structure.lower():
                 try:
                     contents = await _call_deepwiki_tool(hc, "read_wiki_contents", {"repoName": full_name})
                     if contents:
-                        summary = contents[:40000]
-                except Exception:
+                        summary = contents
+                except Exception as exc:
+                    log_event(
+                        "WARNING",
+                        "github",
+                        f"DeepWiki MCP read_wiki_contents fallback for {full_name}: {exc}",
+                        event_code="gh_deepwiki_fallback",
+                        event_params={"repo": full_name, "error": str(exc)[:180]},
+                    )
                     summary = ""
                 if summary:
-                    return f"### Wiki Structure\n\n{structure[:6000]}\n\n### DeepWiki Summary\n\n{summary}", "deepwiki"
-                return f"### Wiki Structure\n\n{structure[:8000]}", "deepwiki_structure"
+                    return f"### Wiki Structure\n\n{structure}\n\n### DeepWiki Summary\n\n{summary}", "deepwiki"
+                return f"### Wiki Structure\n\n{structure}", "deepwiki_structure"
     except Exception as exc:
         log_event(
             "WARNING",
@@ -390,16 +408,16 @@ async def fetch_deepwiki_summary(full_name: str, token: str | None = None) -> tu
             event_params={"repo": full_name, "error": str(exc)[:180]},
         )
 
-    # Graceful fallback: GitHub README raw markdown
+    # Graceful fallback: GitHub README raw markdown (full, untruncated)
     if token:
         try:
-            async with httpx.AsyncClient(timeout=20) as hc:
+            async with httpx.AsyncClient(timeout=30) as hc:
                 r = await hc.get(
                     f"{GITHUB_API_BASE}/repos/{full_name}/readme",
                     headers={**_github_headers(token), "Accept": "application/vnd.github.raw+json"},
                 )
                 if r.status_code == 200 and r.text.strip():
-                    return r.text.strip()[:30000], "github_readme"
+                    return r.text.strip(), "github_readme"
         except Exception:
             pass
     return "", "metadata_only"
@@ -570,7 +588,21 @@ async def sync_github_account(
                     same_ts = abs(float(prev_ts) - remote_ts) <= 1e-6
                 elif prev_ts == pushed_at:
                     same_ts = True
-                if same_ts:
+                prev_meta: dict[str, Any] = {}
+                try:
+                    raw_meta = prev.get("extra_meta")
+                    if isinstance(raw_meta, str) and raw_meta.strip():
+                        parsed_meta = json.loads(raw_meta)
+                        if isinstance(parsed_meta, dict):
+                            prev_meta = parsed_meta
+                except Exception:
+                    prev_meta = {}
+                # 若旧记录是之前截断版 DeepWiki 摘要（未标记 deepwiki_full=true），自动重新拉取补全
+                needs_backfill = (
+                    prev_meta.get("summary_source") in ("deepwiki", "deepwiki_structure")
+                    and prev_meta.get("deepwiki_full") is not True
+                )
+                if same_ts and not needs_backfill:
                     unchanged += 1
                     continue
             to_fetch.append((repo, prev, cid, pushed_at, remote_ts, conv_date))
@@ -676,6 +708,12 @@ async def sync_github_account(
                 try:
                     wiki_md, wiki_source = await fetch_deepwiki_summary(full_name, token=token)
                     deepwiki_indexed = wiki_source in ("deepwiki", "deepwiki_structure")
+                    wiki_pages_expected = _count_structure_pages(wiki_md.split("### DeepWiki Summary")[0]) if deepwiki_indexed else 0
+                    wiki_pages_actual = _count_content_pages(wiki_md) if wiki_source == "deepwiki" else 0
+                    deepwiki_full = (
+                        wiki_source == "deepwiki"
+                        and (wiki_pages_expected == 0 or wiki_pages_actual >= wiki_pages_expected)
+                    )
                     now_ts = _utc_now()
                     md = _render_repo_markdown(
                         repo,
@@ -695,6 +733,10 @@ async def sync_github_account(
                         "url": repo.get("html_url") or "",
                         "deepwiki_url": deepwiki_url,
                         "deepwiki_indexed": deepwiki_indexed,
+                        "deepwiki_full": deepwiki_full,
+                        "wiki_pages_expected": wiki_pages_expected,
+                        "wiki_pages_actual": wiki_pages_actual,
+                        "content_chars": len(wiki_md),
                         "stars": repo.get("stargazers_count") or 0,
                         "forks": repo.get("forks_count") or 0,
                         "language": repo.get("language") or "",
