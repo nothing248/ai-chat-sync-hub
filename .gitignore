@@ -12,3 +12,4 @@ storage/
 *.log
 .env
 cookies*.json
+.agent-sessions.json
