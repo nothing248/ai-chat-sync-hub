@@ -305,8 +305,6 @@
   const DEFAULT_NAV_GROUPS_COLLAPSED = {
     web_platforms: false,
     agent_platforms: false,
-    settings: true,
-    help: true,
   };
 
   function readSidebarCollapsed() {
@@ -1390,28 +1388,30 @@
     btn.addEventListener("click", () => switchPage(btn.dataset.page));
   });
 
-  const accountMenuBtn = document.getElementById("btn-account-menu");
-  const accountDropdown = document.getElementById("topbar-account-dropdown");
-  accountMenuBtn?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (!accountDropdown) return;
-    const willOpen = accountDropdown.classList.contains("hidden");
-    accountDropdown.classList.toggle("hidden", !willOpen);
-    accountMenuBtn.setAttribute("aria-expanded", String(willOpen));
+  function closeAllTopbarMenus() {
+    document.querySelectorAll(".topbar-dropdown").forEach((dd) => dd.classList.add("hidden"));
+    document.querySelectorAll("[data-topbar-menu]").forEach((btn) => btn.setAttribute("aria-expanded", "false"));
+  }
+  document.querySelectorAll("[data-topbar-menu]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const target = document.getElementById(btn.dataset.topbarMenu);
+      if (!target) return;
+      const willOpen = target.classList.contains("hidden");
+      closeAllTopbarMenus();
+      if (willOpen) {
+        target.classList.remove("hidden");
+        btn.setAttribute("aria-expanded", "true");
+      }
+    });
   });
   document.addEventListener("click", (e) => {
-    if (accountDropdown && !accountDropdown.classList.contains("hidden")) {
-      if (!e.target.closest(".topbar-account-wrap")) {
-        accountDropdown.classList.add("hidden");
-        accountMenuBtn?.setAttribute("aria-expanded", "false");
-      }
-    }
+    if (!e.target.closest(".topbar-menu-wrap")) closeAllTopbarMenus();
   });
-  accountDropdown?.addEventListener("click", (e) => {
-    if (e.target.closest("[data-goto]")) {
-      accountDropdown.classList.add("hidden");
-      accountMenuBtn?.setAttribute("aria-expanded", "false");
-    }
+  document.querySelectorAll(".topbar-dropdown").forEach((dd) => {
+    dd.addEventListener("click", (e) => {
+      if (e.target.closest("[data-goto]")) closeAllTopbarMenus();
+    });
   });
 
   document.body.addEventListener("click", (e) => {
