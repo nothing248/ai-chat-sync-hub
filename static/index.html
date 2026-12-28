@@ -256,6 +256,21 @@
 
         <div class="card">
           <div class="card-header">
+            <h2>导入 Google Takeout 历史备份</h2>
+            <span class="muted small">解析 My Activity/Gemini Apps/MyActivity.json 并按 cid 自动去重</span>
+          </div>
+          <form id="form-takeout-import" class="inline-form">
+            <select id="takeout-account-select" required>
+              <option value="">选择目标账号</option>
+            </select>
+            <input type="file" id="takeout-zip-input" accept=".zip,application/zip" required />
+            <button type="submit" id="btn-takeout-import" class="btn btn-primary">上传并导入</button>
+          </form>
+          <div id="takeout-result" class="muted small hidden" style="margin-top:10px; line-height:1.7;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
             <h2>同步历史</h2>
           </div>
           <div class="table-wrap">

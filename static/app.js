@@ -221,14 +221,17 @@
     cachedAccounts = data.accounts || [];
     const syncSel = document.getElementById("sync-account-select");
     const convSel = document.getElementById("conv-filter-account");
+    const takeoutSel = document.getElementById("takeout-account-select");
     const prevSync = syncSel.value;
     const prevConv = convSel.value;
-    syncSel.innerHTML =
-      '<option value="">全部启用账号</option>' +
-      cachedAccounts.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
-    convSel.innerHTML =
-      '<option value="">全部账号</option>' +
-      cachedAccounts.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+    const prevTakeout = takeoutSel ? takeoutSel.value : "";
+    const accOpts = cachedAccounts.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+    syncSel.innerHTML = '<option value="">全部启用账号</option>' + accOpts;
+    convSel.innerHTML = '<option value="">全部账号</option>' + accOpts;
+    if (takeoutSel) {
+      takeoutSel.innerHTML = '<option value="">选择目标账号</option>' + accOpts;
+      takeoutSel.value = prevTakeout || (cachedAccounts[0] ? String(cachedAccounts[0].id) : "");
+    }
     syncSel.value = prevSync;
     convSel.value = prevConv;
   }
@@ -659,6 +662,44 @@
       showToast(res.message);
     } catch (err) {
       showToast(err.message, "err");
+    }
+  });
+
+  // 导入 Google Takeout ZIP
+  document.getElementById("form-takeout-import").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const accountId = document.getElementById("takeout-account-select").value;
+    const file = document.getElementById("takeout-zip-input").files?.[0];
+    const btn = document.getElementById("btn-takeout-import");
+    const resEl = document.getElementById("takeout-result");
+    if (!accountId || !file) {
+      showToast("请选择目标账号和 Takeout ZIP 文件", "err");
+      return;
+    }
+    const fd = new FormData();
+    fd.append("account_id", accountId);
+    fd.append("file", file);
+    btn.disabled = true;
+    btn.textContent = "解析导入中...";
+    resEl.classList.remove("hidden");
+    resEl.textContent = "正在上传并解析 MyActivity.json，文件较大时请稍候...";
+    try {
+      const data = await api("/api/takeout/import", { method: "POST", body: fd });
+      resEl.innerHTML =
+        `✅ 导入完成（账号：<strong>${esc(data.account_name)}</strong>，解析文件：<code>${esc(data.json_entry)}</code>）<br/>` +
+        `Takeout 会话总数：<strong>${data.takeout_sessions}</strong> · 新增入库：<strong>${data.added_count}</strong> · 跳过（已存在）：<strong>${data.skipped_count}</strong>` +
+        (data.failed_count ? ` · 失败：<strong>${data.failed_count}</strong>` : "") +
+        `<br/>Takeout 时间范围：${esc(data.time_range_min || "-")} ~ ${esc(data.time_range_max || "-")}` +
+        (data.added_count ? `<br/>本次新增范围：${esc(data.added_time_range_min || "-")} ~ ${esc(data.added_time_range_max || "-")}` : "");
+      showToast(`Takeout 导入完成：新增 ${data.added_count} 条，跳过 ${data.skipped_count} 条`);
+      document.getElementById("takeout-zip-input").value = "";
+      await loadSyncPage();
+    } catch (err) {
+      resEl.textContent = `❌ 导入失败：${err.message}`;
+      showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "上传并导入";
     }
   });
 
