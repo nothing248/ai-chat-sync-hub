@@ -720,10 +720,13 @@
         const actionsHtml = cliMode
           ? `<button class="btn btn-sm btn-primary" data-act="sync-cli" data-id="${a.id}">${a.source_mode === "ssh" ? tr("accounts.btn.sync_cli_ssh", "SSH拉取同步") : tr("accounts.btn.sync_cli_local", "本地发现同步")}</button>
              <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">${tr("accounts.btn.delete", "删除")}</button>`
-          : `${ghMode || wdMode ? "" : `<button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">${tr("accounts.btn.upload", "传 Cookie")}</button>`}
+          : (wdMode
+            ? `<button class="btn btn-sm btn-primary" data-act="scan-webdav" data-id="${a.id}">${tr("webdav.btn.rescan", "重新扫描")}</button>
+             <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">${tr("accounts.btn.delete", "删除")}</button>`
+            : `${ghMode ? "" : `<button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">${tr("accounts.btn.upload", "传 Cookie")}</button>`}
              <button class="btn btn-sm btn-secondary" data-act="check" data-id="${a.id}">${tr("accounts.btn.check", "检测")}</button>
              <button class="btn btn-sm btn-primary" data-act="sync" data-id="${a.id}">${tr("accounts.btn.sync", "同步")}</button>
-             <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">${tr("accounts.btn.delete", "删除")}</button>`;
+             <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">${tr("accounts.btn.delete", "删除")}</button>`);
         const cliSourceBadge = cliMode
           ? (a.source_mode === "ssh" && a.remote_host
               ? `<div class="muted small">SSH: ${esc(a.remote_host.username)}@${esc(a.remote_host.host)}:${esc(a.remote_host.port)}${a.remote_host.has_key ? tr("accounts.key_tag", " · 密钥") : ""}</div>`
@@ -1783,6 +1786,20 @@
         const res = await api(`/api/accounts/${id}/check`, { method: "POST" });
         showToast(formatBackendMsg(res.message_code, res.message_params, res.message), res.valid ? "ok" : "err");
         await loadAccounts();
+      } else if (act === "scan-webdav") {
+        btn.disabled = true;
+        const origText = btn.textContent;
+        btn.textContent = tr("accounts.syncing", "同步中...");
+        try {
+          const res = await api(`/api/webdav/accounts/${id}/scan`, { method: "POST" });
+          showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
+          await loadWebdavEndpoints().catch(() => {});
+          await loadAccounts().catch(() => {});
+          await loadOverview().catch(() => {});
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
       } else if (act === "sync-cli") {
         btn.disabled = true;
         const origText = btn.textContent;

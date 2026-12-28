@@ -151,6 +151,25 @@ def scan_all_endpoints():
     }
 
 
+@router.post("/accounts/{account_id}/scan")
+def scan_by_account(account_id: int):
+    res = scan_webdav_account(account_id, trigger_type="manual")
+    total = int(res.get("total") or res.get("total_found") or 0)
+    added = int(res.get("added") or 0)
+    updated = int(res.get("updated") or 0)
+    return {
+        "ok": True,
+        "total": total,
+        "total_found": total,
+        "added": added,
+        "updated": updated,
+        "unchanged": int(res.get("unchanged") or 0),
+        "removed": int(res.get("removed") or 0),
+        "message_code": "webdav_scan_all_done",
+        "message_params": {"total": total, "added": added, "updated": updated},
+    }
+
+
 @router.get("/endpoints")
 def list_endpoints(request: Request):
     with get_conn() as conn:
