@@ -524,6 +524,18 @@ body {
   align-items: center;
 }
 
+.conv-list-footer {
+  padding: 12px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.conv-list-footer.clickable {
+  cursor: pointer;
+  color: var(--primary);
+}
+
 .markdown-body {
   overflow-y: auto;
   flex: 1;

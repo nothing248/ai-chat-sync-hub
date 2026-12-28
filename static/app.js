@@ -14,6 +14,14 @@
   let activeConvId = null;
   let cachedAccounts = [];
 
+  const CONV_PAGE_SIZE = 100;
+  let convOffset = 0;
+  let convTotal = 0;
+  let convLoaded = 0;
+  let convHasMore = false;
+  let convLoading = false;
+  let convRequestSeq = 0;
+
   function esc(str) {
     return String(str ?? "")
       .replace(/&/g, "&amp;")
@@ -274,8 +282,53 @@
       .join("");
   }
 
-  // 4. 会话浏览
-  async function loadConversations() {
+  // 4. 会话浏览（offset 分页 + 滚动到底自动加载更多）
+  function updateConvFooter() {
+    const listEl = document.getElementById("conv-list");
+    const oldFooter = document.getElementById("conv-list-footer");
+    if (oldFooter) oldFooter.remove();
+    if (convTotal === 0) return;
+
+    const footer = document.createElement("div");
+    footer.id = "conv-list-footer";
+    footer.className = "conv-list-footer";
+    if (convLoading) {
+      footer.textContent = "加载中...";
+    } else if (convHasMore) {
+      footer.classList.add("clickable");
+      footer.textContent = `已加载 ${convLoaded} / ${convTotal} 条，下滑自动加载更多（或点击加载）`;
+      footer.addEventListener("click", () => loadConversations({ reset: false }));
+    } else {
+      footer.textContent = `已加载全部 ${convTotal} 条`;
+    }
+    listEl.appendChild(footer);
+  }
+
+  function updateConvTotalLabel() {
+    const label = document.getElementById("conv-total-label");
+    label.textContent = convTotal > 0 ? `已加载 ${convLoaded} / 共 ${convTotal} 条` : "共 0 条";
+  }
+
+  async function loadConversations({ reset = true } = {}) {
+    if (reset) {
+      convOffset = 0;
+      convTotal = 0;
+      convLoaded = 0;
+      convHasMore = false;
+      convLoading = false;
+    } else if (!convHasMore || convLoading) {
+      return;
+    }
+
+    const reqSeq = ++convRequestSeq;
+    convLoading = true;
+    const listEl = document.getElementById("conv-list");
+    if (reset) {
+      listEl.scrollTop = 0;
+    } else {
+      updateConvFooter();
+    }
+
     const params = new URLSearchParams();
     const accId = document.getElementById("conv-filter-account").value;
     const date = document.getElementById("conv-filter-date").value;
@@ -285,29 +338,60 @@
     if (date) params.set("date", date);
     if (chg) params.set("change_status", chg);
     if (kw) params.set("keyword", kw);
-    params.set("limit", "100");
+    params.set("limit", String(CONV_PAGE_SIZE));
+    params.set("offset", String(convOffset));
 
-    const data = await api(`/api/conversations?${params.toString()}`);
-    document.getElementById("conv-total-label").textContent = `共 ${data.total} 条`;
-    const listEl = document.getElementById("conv-list");
-    if (!data.items.length) {
-      listEl.innerHTML = '<div class="empty-cell">没有匹配的会话</div>';
-      return;
+    try {
+      const data = await api(`/api/conversations?${params.toString()}`);
+      if (reqSeq !== convRequestSeq) return;
+
+      const items = data.items || [];
+      convTotal = Number(data.total || 0);
+      convHasMore = Boolean(data.has_more ?? (convOffset + items.length < convTotal));
+
+      if (reset) {
+        if (!items.length) {
+          listEl.innerHTML = '<div class="empty-cell">没有匹配的会话</div>';
+          convLoaded = 0;
+          convOffset = 0;
+          updateConvTotalLabel();
+          return;
+        }
+        listEl.innerHTML = "";
+        convLoaded = 0;
+      }
+
+      const oldFooter = document.getElementById("conv-list-footer");
+      if (oldFooter) oldFooter.remove();
+
+      const html = items
+        .map(
+          (c) => `
+          <div class="conv-item ${c.id === activeConvId ? "active" : ""}" data-conv-id="${c.id}">
+            <div class="conv-item-title">${c.is_pinned ? "📌 " : ""}${esc(c.title || "无标题会话")}</div>
+            <div class="conv-item-meta">
+              <span>${esc(c.account_name)}</span>
+              <span>${esc(c.conv_date)}</span>
+              ${badgeForStatus(c.change_status)}
+              <span>${c.turn_count} 轮</span>
+            </div>
+          </div>`
+        )
+        .join("");
+      listEl.insertAdjacentHTML("beforeend", html);
+
+      convLoaded += items.length;
+      convOffset = convLoaded;
+      updateConvTotalLabel();
+    } catch (err) {
+      if (reqSeq !== convRequestSeq) return;
+      showToast(err.message, "err");
+    } finally {
+      if (reqSeq === convRequestSeq) {
+        convLoading = false;
+        updateConvFooter();
+      }
     }
-    listEl.innerHTML = data.items
-      .map(
-        (c) => `
-        <div class="conv-item ${c.id === activeConvId ? "active" : ""}" data-conv-id="${c.id}">
-          <div class="conv-item-title">${c.is_pinned ? "📌 " : ""}${esc(c.title || "无标题会话")}</div>
-          <div class="conv-item-meta">
-            <span>${esc(c.account_name)}</span>
-            <span>${esc(c.conv_date)}</span>
-            ${badgeForStatus(c.change_status)}
-            <span>${c.turn_count} 轮</span>
-          </div>
-        </div>`
-      )
-      .join("");
   }
 
   async function viewConversation(id) {
@@ -549,15 +633,30 @@
   });
 
   // 会话筛选与查看
-  document.getElementById("btn-conv-search").addEventListener("click", () => loadConversations());
+  document.getElementById("btn-conv-search").addEventListener("click", () => loadConversations({ reset: true }));
+  document.getElementById("conv-filter-keyword").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      loadConversations({ reset: true });
+    }
+  });
+  ["conv-filter-account", "conv-filter-date", "conv-filter-change"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", () => loadConversations({ reset: true }));
+  });
   document.getElementById("btn-conv-reset").addEventListener("click", () => {
     document.getElementById("conv-filter-account").value = "";
     document.getElementById("conv-filter-date").value = "";
     document.getElementById("conv-filter-change").value = "";
     document.getElementById("conv-filter-keyword").value = "";
-    loadConversations();
+    loadConversations({ reset: true });
   });
-  document.getElementById("conv-list").addEventListener("click", (e) => {
+  const convListEl = document.getElementById("conv-list");
+  convListEl.addEventListener("scroll", () => {
+    if (convHasMore && !convLoading && convListEl.scrollTop + convListEl.clientHeight >= convListEl.scrollHeight - 60) {
+      loadConversations({ reset: false });
+    }
+  });
+  convListEl.addEventListener("click", (e) => {
     const item = e.target.closest("[data-conv-id]");
     if (item) viewConversation(Number(item.dataset.convId)).catch((err) => showToast(err.message, "err"));
   });

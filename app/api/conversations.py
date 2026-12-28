@@ -59,9 +59,13 @@ def list_conversations(
             [*params, safe_limit, safe_offset],
         ).fetchall()
 
+    items = [dict(r) for r in rows]
     return {
         "total": total,
-        "items": [dict(r) for r in rows],
+        "limit": safe_limit,
+        "offset": safe_offset,
+        "has_more": (safe_offset + len(items)) < total,
+        "items": items,
     }
 
 
