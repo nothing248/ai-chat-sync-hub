@@ -1,72 +1,94 @@
 # Gemini 多账号会话同步看板
 
-基于 FastAPI + SQLite + 原生单页 HTML/JS 的多 Gemini 账号会话同步管理看板。
+> **本地部署 · 用户自备 Cookie · 数据不出你的机器**
 
-> **定位声明**：**本地部署 · 用户自备 Cookie · 数据不出用户机器**。无云端托管、无遥测统计、无任何第三方回传。
+一个轻量、开箱即用的多 Gemini 账号会话备份与管理网页看板。基于 **FastAPI + SQLite + 原生单页 HTML/JS**（无前端构建步骤），帮助你将多个 Google Gemini 账号的历史对话增量同步到本地 Markdown 文件，并支持浏览、搜索、排序、定时同步、备份恢复与 Telegram 告警。
 
-## 功能特性
+![Version](https://img.shields.io/badge/version-0.2.0-blue) ![License](https://img.shields.io/badge/license-MIT-green)
 
-1. **总览**：账号数、会话总数、今日新增/变更、异常数、最近同步结果，以及新用户空状态三步向导（加账号 → 传 Cookie → 首次同步）。
-2. **账号管理**：新增账号（名称 + 邮箱标识）、上传/更新 JSON 列表格式 Cookie（自动校验并设为 `600` 权限，页面永不回显 Cookie 值）、检测 Cookie 有效性（请求 `gemini.google.com/app` 检查 `SNlM0e` token）、启用/停用、删除。
-3. **同步管理**：手动触发单账号或全部启用账号同步（后台任务，支持中止）、每日定时同步计划、实时进度、同步历史。
-4. **会话浏览**：支持 `offset` 分页与滚动自动加载更多（解决大列表截断），支持按账号/日期/变更状态/关键词筛选，支持按日期/标题/轮次升序或降序排序（后端白名单防 SQL 注入），安全渲染 Markdown 内容。
-5. **存储设置**：配置存储根目录、目录结构预览、文件数与占用空间统计、一键打包导出 ZIP 下载。
-6. **推送设置**：Telegram Bot Token 与 Chat ID 配置（保存至 `~/.config/notify/`，`600` 权限）、测试推送、通知开关（同步汇总 / Cookie 失效 / 失败告警）。
-7. **Cookie 获取引导**：看板内嵌图文向导页（浏览器扩展导出 / 本地 Python 脚本导出），支持一键下载本地导出脚本 `export_gemini_cookies.py`。
-8. **本地认证**：单用户密码保护 + 首次设置向导（标准库 `scrypt` 哈希 + `HttpOnly` 会话 Cookie），未登录访问任何业务 API 均返回 `401`。
-9. **隐私说明**：看板内置隐私与数据本地化声明页，明确说明存储位置、文件权限、出站网络边界及数据清除方式。
-10. **日志查看**：按级别（INFO/WARNING/ERROR）与关键词筛选运行日志。
+---
 
-## 方式一：Docker 一键部署（推荐）
+## 核心功能
+
+- **多账号管理**：集中管理多个 Gemini 账号，支持启用/停用、上传 JSON Cookie（自动设 `600` 权限且永不回显）、在线检测 `SNlM0e` 登录态有效性。
+- **增量同步引擎**：自动分页拉取置顶与历史对话，基于 `cid + timestamp` 台账仅重抓新增或变更会话；内置指数退避自动重试与错误分类（Cookie 失效、网络超时、限流、解析异常等）。
+- **会话浏览**：支持 `offset` 分页与滚动自动加载更多，按账号/日期/变更状态/关键词筛选，按**日期 / 标题 / 轮次**升序或降序排序，安全渲染 Markdown 正文。
+- **定时计划与告警**：支持每日定时自动同步，可选配置 Telegram Bot 接收「同步汇总 / Cookie 失效 / 失败告警」通知。
+- **全部数据备份与恢复**：一键导出包含数据库、Cookie 与全部 Markdown 的 ZIP 备份包；支持导入恢复（防路径穿越校验，恢复前自动创建本地回滚快照）。
+- **开箱即用新手引导**：内置空状态三步向导、Cookie 获取图文教程页（含本地 Python 导出脚本下载）、首次访问本地管理员密码设置向导。
+- **安全与隐私**：默认仅绑定 `127.0.0.1:8787`，单用户 `scrypt` 密码哈希保护，未登录访问任何业务 API 均返回 `401`。
+
+---
+
+## Docker 快速开始（推荐）
 
 ```bash
+git clone <仓库地址>
+cd gemini-sync-dashboard
 cp .env.example .env
-# 默认仅绑定 127.0.0.1:8787；如需局域网/Tailscale 访问请修改 .env 中 GSD_BIND_ADDR
 docker compose up -d --build
 ```
 
-访问：`http://127.0.0.1:8787`（首次打开会进入管理员密码设置向导）。
+启动后访问：**`http://127.0.0.1:8787`**
 
-无 `docker compose` 插件时可直接用 `docker` 命令：
+首次打开会自动进入「设置管理员密码」向导，随后按界面提示：
+1. 添加账号
+2. 在「Cookie 引导」页按图文导出并上传 `cookies.json`
+3. 点击「立即同步全部」
 
-```bash
-docker build -t gemini-sync-dashboard .
-docker run -d --name gemini-sync-dashboard \
-  -p 127.0.0.1:8787:8787 \
-  -v "$(pwd)/data:/app/data" \
-  gemini-sync-dashboard
-```
+> 没有 `docker compose` 插件时，可直接使用：
+> ```bash
+> docker build -t gemini-sync-dashboard .
+> docker run -d --name gemini-sync-dashboard \
+>   -p 127.0.0.1:8787:8787 \
+>   -v "$(pwd)/data:/app/data" \
+>   gemini-sync-dashboard
+> ```
 
-## 方式二：uv 本地运行
+### 使用 `uv` 本地运行（免 Docker）
 
 环境要求：Python >= 3.11、[uv](https://docs.astral.sh/uv/)
 
 ```bash
-# 安装依赖
 uv sync
-
-# 启动服务（默认绑定 100.116.77.98:8787）
 uv run gemini-sync-dashboard
 ```
 
-访问地址：`http://100.116.77.98:8787`
+默认监听：`http://127.0.0.1:8787`（可通过 `GSD_HOST`、`GSD_PORT`、`GSD_DATA_DIR`、`GSD_STORAGE_ROOT` 按需调整）。
 
-## 环境变量（可选）
+---
 
-| 变量名 | 默认值 | 说明 |
-| --- | --- | --- |
-| `GSD_HOST` | `100.116.77.98` | 服务监听地址（Docker 内为 `0.0.0.0`，通过 compose 端口绑定控制暴露范围） |
-| `GSD_PORT` | `8787` | 监听端口 |
-| `GSD_DATA_DIR` | `./data` | 数据库、Cookie、日志目录 |
-| `GSD_STORAGE_ROOT` | `./data/exports` | 默认 Markdown 会话导出根目录 |
-| `GSD_AUTH_DISABLED` | `false` | 仅限本地调试排查；生产/局域网请保持 `false` |
+## 隐私定位：数据不出你的机器
 
-## 隐私与安全声明（数据不出机器）
+本项目坚持**纯本地化**原则：
 
-- **本地存储**：所有账号信息、会话台账（SQLite `data/dashboard.db`）、Markdown 导出文件（`data/exports/`）、Cookie 文件（`data/cookies/`，目录 `700` / 文件 `600`）和日志全部保存在你的本机磁盘。
-- **不回显凭证**：API、日志与前端界面永不回显任何 Cookie 值，Telegram Token 仅显示脱敏字符。
-- **密码保护**：首次访问引导设置单用户本地访问密码，采用随机盐 `scrypt` 哈希存储；未登录调用任何业务 `/api/*` 均返回 `401`。
-- **零第三方上传 / 零遥测**：项目不包含任何统计上报、CDN 外链或开发者服务器通信。仅存在两类由你主动触发的出站请求：
-  1. `https://gemini.google.com/app`（检测 Cookie 与同步你自己的 Gemini 会话）
-  2. `https://api.telegram.org`（仅在你主动配置并开启通知开关时推送提醒）
-- **彻底清除**：删除 `data/` 目录（以及可选的 `~/.config/notify/`）即可清除全部本地数据。
+- **无云端托管、无遥测**：不包含任何统计上报、CDN 外链、埋点脚本或开发者服务器回传。
+- **本地存储与权限隔离**：
+  - Cookie 文件保存在 `data/cookies/`（目录 `700` / 文件 `600`），API 与界面永不回显 Cookie 值。
+  - 会话台账保存在 `data/dashboard.db`，Markdown 文件保存在 `data/exports/`。
+  - 本地密码采用随机盐 `scrypt` 哈希存储，未登录请求业务 API 一律返回 `401`。
+- **仅有的两类出站请求**（均由你主动触发）：
+  1. `https://gemini.google.com/app`（检测 Cookie 有效性并拉取你自己的 Gemini 会话）。
+  2. `https://api.telegram.org`（仅在你主动配置并开启通知开关时推送告警）。
+- **彻底删除**：直接删除本地 `data/` 目录即可清除全部数据。
+
+---
+
+## 开源与付费支持说明
+
+- **核心软件永久开源免费**（MIT License）：个人与团队均可自由下载、本地部署、二次修改，无任何功能锁定。
+- **不做付费云端托管**：为贯彻「数据不出用户机器」的隐私原则，本项目不提供任何需要上传 Cookie 或会话的 SaaS 托管服务。
+- **可选付费支持**（按需）：面向非技术用户或有定制需求的团队，可提供远程部署协助、跨平台环境排查、定制导出格式（如 Obsidian/Notion）与私有化功能开发等技术支持（可通过仓库 Issue 联系）。
+
+---
+
+## 文档导航
+
+- [用户使用指南（面向非开发者）](docs/user-guide.md) — 安装、首次配置、FAQ、故障排查
+- [多平台部署说明](docs/platforms.md) — Linux / macOS / Windows 部署差异与验证清单
+- [更新日志](CHANGELOG.md) — 版本历史与变更说明
+- [开发者与 Agent 指南](AGENTS.md) — 项目结构与开发约定
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。
