@@ -162,6 +162,13 @@
               <button type="button" class="topbar-dropdown-item" data-goto="trash" data-i18n="nav.trash">回收站</button>
               <button type="button" class="topbar-dropdown-item" data-goto="notify" data-i18n="nav.notify">消息推送</button>
               <button type="button" class="topbar-dropdown-item" data-goto="logs" data-i18n="nav.logs">运行日志</button>
+              <div class="topbar-dropdown-lang">
+                <label for="lang-select" class="small muted" data-i18n="lang.label">显示语言</label>
+                <select id="lang-select" aria-label="显示语言">
+                  <option value="zh-CN">简体中文</option>
+                  <option value="en-US">English</option>
+                </select>
+              </div>
             </div>
           </div>
           <div class="topbar-menu-wrap">
@@ -555,20 +562,6 @@
 
       <!-- 5. 存储设置 -->
       <section id="page-storage" class="page">
-        <div class="card">
-          <div class="card-header">
-            <h2 data-i18n="lang.card.title">界面语言</h2>
-            <span class="muted small" data-i18n="lang.card.desc">即时切换看板显示语言（保存于本地浏览器）</span>
-          </div>
-          <div class="inline-form">
-            <label for="lang-select" class="small muted" data-i18n="lang.label">显示语言</label>
-            <select id="lang-select" aria-label="显示语言">
-              <option value="zh-CN">简体中文 (zh-CN)</option>
-              <option value="en-US">English (en-US)</option>
-            </select>
-          </div>
-        </div>
-
         <div class="card">
           <div class="card-header">
             <h2 data-i18n="storage.title">存储根目录配置</h2>
