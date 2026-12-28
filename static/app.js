@@ -1304,12 +1304,17 @@
     resEl.textContent = "正在上传并解析 MyActivity.json，文件较大时请稍候...";
     try {
       const data = await api("/api/takeout/import", { method: "POST", body: fd });
+      const compInfo = data.completeness_rate_after !== undefined
+        ? `<br/>导入后完整率：<strong>${data.complete_after}/${data.total_after} (${data.completeness_rate_after}%)</strong>`
+        : "";
+      const updInfo = data.updated_count ? ` · 补全回复：<strong>${data.updated_count}</strong>` : "";
       resEl.innerHTML =
         `✅ 导入完成（账号：<strong>${esc(data.account_name)}</strong>，解析文件：<code>${esc(data.json_entry)}</code>）<br/>` +
-        `Takeout 会话总数：<strong>${data.takeout_sessions}</strong> · 新增入库：<strong>${data.added_count}</strong> · 跳过（已存在）：<strong>${data.skipped_count}</strong>` +
+        `Takeout 会话总数：<strong>${data.takeout_sessions}</strong>${updInfo} · 新增入库：<strong>${data.added_count}</strong> · 跳过（已完整/已存在）：<strong>${data.skipped_count}</strong>` +
         (data.failed_count ? ` · 失败：<strong>${data.failed_count}</strong>` : "") +
         `<br/>Takeout 时间范围：${esc(data.time_range_min || "-")} ~ ${esc(data.time_range_max || "-")}` +
-        (data.added_count ? `<br/>本次新增范围：${esc(data.added_time_range_min || "-")} ~ ${esc(data.added_time_range_max || "-")}` : "");
+        (data.added_count && data.added_time_range_min ? `<br/>本次新增范围：${esc(data.added_time_range_min)} ~ ${esc(data.added_time_range_max)}` : "") +
+        compInfo;
       showToast(`Takeout 导入完成：新增 ${data.added_count} 条，跳过 ${data.skipped_count} 条`);
       document.getElementById("takeout-zip-input").value = "";
       await loadSyncPage();

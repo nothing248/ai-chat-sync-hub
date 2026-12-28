@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import collections
+import hashlib
 import html
 import json
 import re
@@ -146,12 +147,394 @@ def _write_takeout_markdown(
 
 
 def _find_aimode_json_entry(zf: zipfile.ZipFile) -> str | None:
-    """预留：查找 Takeout ZIP 中的 AI Mode / Search AI Mode 活动 JSON"""
+    """查找 Takeout ZIP 中的 AI Mode 活动 JSON"""
     for n in zf.namelist():
         norm = n.replace("\\", "/").lower()
-        if norm.endswith("myactivity.json") and ("ai mode" in norm or "aimode" in norm):
+        if not n.endswith("/") and norm.endswith("myactivity.json") and ("ai mode" in norm or "aimode" in norm):
             return n
     return None
+
+
+def _html_to_clean_md(raw_html: str) -> str:
+    s = re.sub(r"<style[^>]*>.*?</style>", "", raw_html or "", flags=re.S | re.I)
+    s = re.sub(r"<script[^>]*>.*?</script>", "", s, flags=re.S | re.I)
+    s = re.sub(r"<svg[^>]*>.*?</svg>", "", s, flags=re.S | re.I)
+    s = re.sub(
+        r"<h[1-6][^>]*>(.*?)</h[1-6]>",
+        lambda m: f"\n\n### {re.sub(r'<[^>]+>', '', m.group(1)).strip()}\n\n",
+        s,
+        flags=re.S | re.I,
+    )
+    s = re.sub(r"<strong[^>]*>(.*?)</strong>", r"**\1**", s, flags=re.S | re.I)
+    s = re.sub(r"<b[^>]*>(.*?)</b>", r"**\1**", s, flags=re.S | re.I)
+    s = re.sub(r"<code[^>]*>(.*?)</code>", r"`\1`", s, flags=re.S | re.I)
+    s = re.sub(r"<li[^>]*>", "\n- ", s, flags=re.I)
+    s = re.sub(r"</li>", "", s, flags=re.I)
+    s = re.sub(r"<br\s*/?>", "\n", s, flags=re.I)
+    s = re.sub(r"</p>|</div>|</tr>", "\n", s, flags=re.I)
+    s = re.sub(r"<[^>]+>", "", s)
+    s = html.unescape(s)
+    # 清理反转义后残留的 Takeout 自定义标签（<Heading>、<Section>、<InlineEntity> 等）
+    s = re.sub(r"<Heading>\s*(.*?)\s*</Heading>", r"\n\n### \1\n\n", s, flags=re.S | re.I)
+    s = re.sub(r"</?(?:Section|InlineEntity|Entity|Citation|Cite|List|ListItem|Paragraph|Bold|Italic|Code|Link|Image|Card|Source|Metadata|Sources)\b[^>]*>", "", s, flags=re.I)
+    s = re.sub(r"(?m)^\s*\*\*Your\s+prompt:\*\*\s*$", "", s, flags=re.I)
+    s = re.sub(r"(?m)^\s*Your\s+prompt:\s*$", "", s, flags=re.I)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+
+def _parse_aimode_takeout_item(entry: dict[str, Any]) -> tuple[str, str, list[tuple[str, str]]]:
+    """解析单条 Takeout AI Mode 记录的 safeHtmlItem -> (user_prompt, model_md, sources)"""
+    from app.platforms.ai_mode import _extract_sources_from_html
+
+    raw_title = re.sub(r"^(?:Searched for|Prompted)\s+", "", str(entry.get("title", "")), flags=re.I).strip()
+    sh = entry.get("safeHtmlItem") or []
+    if not sh or not isinstance(sh[0], dict):
+        return raw_title, "", []
+    frag = str(sh[0].get("html", ""))
+    # 拆出 Your prompt 与 Search's response
+    resp_split = re.split(
+        r"<p[^>]*>\s*<strong>\s*Search(?:&#39;|'|’)?s\s+response:\s*</strong>\s*(?:<br\s*/?>)?",
+        frag,
+        maxsplit=1,
+        flags=re.I,
+    )
+    if len(resp_split) == 2:
+        prompt_html, resp_html = resp_split
+        prompt_clean = re.sub(
+            r"^\s*(?:\*\*)?Your\s+prompt:(?:\*\*)?\s*",
+            "",
+            _html_to_clean_md(prompt_html),
+            flags=re.I,
+        ).strip() or raw_title
+        sources = _extract_sources_from_html(resp_html)
+        model_md = _html_to_clean_md(resp_html)
+        return prompt_clean, model_md, sources
+    sources = _extract_sources_from_html(frag)
+    return raw_title, _html_to_clean_md(frag), sources
+
+
+def _read_existing_aimode_created_ts(file_path: str) -> float:
+    if not file_path:
+        return 0.0
+    p = Path(file_path)
+    if not p.exists():
+        return 0.0
+    try:
+        head = p.read_text(encoding="utf-8", errors="ignore")[:600]
+        m = re.search(r"- created_at:\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC)", head)
+        if m:
+            dt = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S UTC").replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+    except Exception:
+        pass
+    return 0.0
+
+
+def _write_aimode_takeout_markdown(
+    storage_root: Path,
+    account_name: str,
+    cid_full: str,
+    mtid: str,
+    title: str,
+    created_ts: float,
+    updated_ts: float,
+    turns: list[tuple[str, str, list[tuple[str, str]]]],
+) -> tuple[str, int, str, int]:
+    conv_date = _format_conv_date(updated_ts or created_ts)
+    account_dir = storage_root / "ai_mode" / sanitize_account_dir(account_name)
+    account_dir.mkdir(parents=True, exist_ok=True)
+    tail = (mtid or cid_full)[-8:]
+    safe_title = sanitize_filename(title, fallback=tail)
+    filepath = account_dir / f"{conv_date}_{safe_title}_{tail}.md"
+
+    def _iso(ts: float) -> str:
+        return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC") if ts > 0 else ""
+
+    lines = [
+        f"# {title}",
+        "",
+        "- platform: ai_mode",
+        f"- cid: {cid_full}",
+        f"- mtid: {mtid}" if mtid else f"- mtid: {cid_full}",
+        f"- timestamp: {updated_ts}",
+        f"- created_at: {_iso(created_ts)}",
+        f"- updated_at: {_iso(updated_ts)}",
+        f"- account: {account_name}",
+        f"- has_followup: {len([t for t in turns if t[0] == 'user']) > 1}",
+        "- source: takeout",
+    ]
+    if mtid:
+        lines.append(f"- url: https://www.google.com/search?udm=50&mtid={mtid}&csuir=1")
+    lines += ["", "---", ""]
+
+    turn_count = 0
+    total_sources = 0
+    for role, text, turn_sources in turns:
+        lines += [f"## {role}", "", text, ""]
+        turn_count += 1
+        if role == "model" and turn_sources:
+            lines += ["### 引用来源", ""]
+            for st, su in turn_sources:
+                lines.append(f"- [{st}]({su})")
+            lines.append("")
+            total_sources += len(turn_sources)
+
+    filepath.write_text("\n".join(lines), encoding="utf-8")
+    return str(filepath), turn_count, conv_date, total_sources
+
+
+def _import_aimode_takeout(
+    data: list[dict[str, Any]],
+    entry_name: str,
+    account_id: int,
+    account_name: str,
+    started_at: str,
+) -> dict[str, Any]:
+    """按 mstk 分组解析 AI Mode Takeout，与现有会话对齐补全回复，新增会话入库；不覆盖已完整会话。"""
+    from app.db import get_blocklisted_cids
+    from app.platforms.ai_mode import _save_aimode_ledger
+
+    # 1. 按 mstk 分组
+    groups: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    unlinked = 0
+    all_times: list[str] = []
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("time"):
+            all_times.append(str(entry["time"]))
+        tu = str(entry.get("titleUrl", ""))
+        m = re.search(r"[?&]mstk=([^&\s]+)", tu)
+        if not m:
+            unlinked += 1
+            continue
+        groups[m.group(1)].append(entry)
+
+    if not groups:
+        raise ValueError("AI Mode MyActivity.json 中未找到带 mstk 的会话记录")
+
+    # 2. 构建现有 AI Mode 会话索引（created_ts 秒级 + title/remote_timestamp 兜底）
+    blocklisted = get_blocklisted_cids("ai_mode", account_id)
+    with get_conn() as conn:
+        db_rows = conn.execute(
+            "SELECT id, cid, title, remote_timestamp, file_path, extra_meta FROM conversations WHERE account_id = ? AND platform = 'ai_mode'",
+            (account_id,),
+        ).fetchall()
+
+    by_created_sec: dict[int, list[dict[str, Any]]] = collections.defaultdict(list)
+    by_cid: dict[str, dict[str, Any]] = {}
+    for r in db_rows:
+        d = dict(r)
+        try:
+            meta = json.loads(d.get("extra_meta") or "{}")
+        except Exception:
+            meta = {}
+        d["_meta"] = meta
+        d["_created_ts"] = _read_existing_aimode_created_ts(d.get("file_path") or "") or float(d["remote_timestamp"] or 0.0)
+        by_cid[d["cid"]] = d
+        sec = int(d["_created_ts"])
+        if sec > 0:
+            by_created_sec[sec].append(d)
+
+    settings = get_all_settings()
+    storage_root = Path(settings.get("storage_root") or str(DEFAULT_STORAGE_ROOT))
+    storage_root.mkdir(parents=True, exist_ok=True)
+
+    updated_count = 0
+    skipped_complete_count = 0
+    added_count = 0
+    failed_count = 0
+    matched_db_ids: set[int] = set()
+    ts_now = now_str()
+
+    for mstk, items in groups.items():
+        items.sort(key=lambda x: str(x.get("time", "")))
+        created_ts = _parse_iso_timestamp(str(items[0].get("time", "")))
+        updated_ts = _parse_iso_timestamp(str(items[-1].get("time", ""))) or created_ts
+
+        # 构建多轮 (role, text, turn_sources)
+        turns: list[tuple[str, str, list[tuple[str, str]]]] = []
+        first_prompt = ""
+        for it in items:
+            u_txt, m_txt, srcs = _parse_aimode_takeout_item(it)
+            if u_txt:
+                if not first_prompt:
+                    first_prompt = u_txt
+                turns.append(("user", u_txt, []))
+            if m_txt:
+                turns.append(("model", m_txt, srcs))
+
+        has_model = any(r == "model" for r, _, _ in turns)
+        if not turns or not has_model:
+            continue
+
+        # 对齐已有会话：优先 created_ts (±2s) 精确匹配；再兜底 deterministic cid
+        det_cid = f"aim_to_{hashlib.sha1(mstk.encode('utf-8')).hexdigest()[:16]}"
+        matched = by_cid.get(det_cid)
+        if not matched and created_ts > 0:
+            sec0 = int(created_ts)
+            cands = []
+            for offset in (0, -1, 1, -2, 2):
+                cands.extend(by_created_sec.get(sec0 + offset, []))
+            # 过滤已匹配过的
+            cands = [c for c in cands if c["id"] not in matched_db_ids]
+            if len(cands) == 1:
+                matched = cands[0]
+            elif len(cands) > 1:
+                fp_low = first_prompt.lower()[:20]
+                best = next((c for c in cands if fp_low and fp_low[:8] in (c["title"] or "").lower()), cands[0])
+                matched = best
+
+        if matched:
+            matched_db_ids.add(matched["id"])
+            meta = matched["_meta"]
+            if meta.get("has_model_reply"):
+                # 严格遵守：重复导入不覆盖已完整会话
+                skipped_complete_count += 1
+                continue
+            try:
+                title = matched["title"] or (first_prompt[:50] or matched["cid"])
+                mtid = meta.get("mtid") or ""
+                file_path, turn_count, conv_date, sources_count = _write_aimode_takeout_markdown(
+                    storage_root, account_name, matched["cid"], mtid, title, created_ts, updated_ts, turns
+                )
+                if matched.get("file_path") and matched["file_path"] != file_path:
+                    try:
+                        Path(matched["file_path"]).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                new_meta = json.dumps(
+                    {
+                        **meta,
+                        "has_followup": len([t for t in turns if t[0] == "user"]) > 1,
+                        "has_model_reply": True,
+                        "citations_clean": True,
+                        "citations_granularity": "turn",
+                        "sources_count": sources_count,
+                        "reply_source": "takeout",
+                    },
+                    ensure_ascii=False,
+                )
+                with get_conn() as conn:
+                    conn.execute(
+                        """
+                        UPDATE conversations
+                        SET file_path=?, turn_count=?, change_status='updated', extra_meta=?, last_synced_at=?
+                        WHERE id=?
+                        """,
+                        (file_path, turn_count, new_meta, ts_now, matched["id"]),
+                    )
+                meta["has_model_reply"] = True
+                updated_count += 1
+            except Exception as exc:
+                failed_count += 1
+                log_event("ERROR", "takeout", f"AI Mode 补全会话失败 {matched['cid']}: {exc}")
+        else:
+            if det_cid.lower() in blocklisted:
+                skipped_complete_count += 1
+                continue
+            try:
+                title = re.sub(r"\s+", " ", first_prompt).strip()[:60] or det_cid[-8:]
+                file_path, turn_count, conv_date, sources_count = _write_aimode_takeout_markdown(
+                    storage_root, account_name, det_cid, "", title, created_ts, updated_ts, turns
+                )
+                new_meta = json.dumps(
+                    {
+                        "has_followup": len([t for t in turns if t[0] == "user"]) > 1,
+                        "has_model_reply": True,
+                        "citations_clean": True,
+                        "citations_granularity": "turn",
+                        "sources_count": sources_count,
+                        "reply_source": "takeout",
+                    },
+                    ensure_ascii=False,
+                )
+                with get_conn() as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO conversations (
+                            platform, account_id, cid, title, is_pinned, remote_timestamp,
+                            conv_date, file_path, turn_count, change_status, extra_meta,
+                            first_synced_at, last_synced_at
+                        ) VALUES ('ai_mode', ?, ?, ?, 0, ?, ?, ?, ?, 'new', ?, ?, ?)
+                        ON CONFLICT(account_id, cid) DO NOTHING
+                        """,
+                        (account_id, det_cid, title, updated_ts, conv_date, file_path, turn_count, new_meta, ts_now, ts_now),
+                    )
+                added_count += 1
+            except Exception as exc:
+                failed_count += 1
+                log_event("ERROR", "takeout", f"AI Mode 新增会话失败 {det_cid}: {exc}")
+
+    _save_aimode_ledger(storage_root, account_name, account_id)
+
+    with get_conn() as conn:
+        total_after = conn.execute(
+            "SELECT COUNT(*) FROM conversations WHERE account_id = ? AND platform = 'ai_mode' AND (deleted_at IS NULL OR deleted_at = '')",
+            (account_id,),
+        ).fetchone()[0]
+        complete_after = conn.execute(
+            "SELECT COUNT(*) FROM conversations WHERE account_id = ? AND platform = 'ai_mode' AND (deleted_at IS NULL OR deleted_at = '') AND extra_meta LIKE '%\"has_model_reply\": true%'",
+            (account_id,),
+        ).fetchone()[0]
+    rate_after = round((complete_after / total_after) * 100, 1) if total_after > 0 else 100.0
+
+    finished_at = now_str()
+    run_status = "success" if failed_count == 0 else "partial"
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO sync_runs (
+                platform, account_id, account_name, trigger_type, status, started_at, finished_at,
+                total_found, added_count, updated_count, unchanged_count, failed_count,
+                error_category, error_message
+            ) VALUES ('ai_mode', ?, ?, 'takeout', ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+            """,
+            (
+                account_id,
+                account_name,
+                run_status,
+                started_at,
+                finished_at,
+                len(groups),
+                added_count,
+                updated_count,
+                skipped_complete_count,
+                failed_count,
+                f"{failed_count} 个失败" if failed_count else "",
+            ),
+        )
+
+    all_times.sort()
+    result = {
+        "ok": True,
+        "platform": "ai_mode",
+        "account_id": account_id,
+        "account_name": account_name,
+        "json_entry": entry_name,
+        "total_records": len(data),
+        "takeout_sessions": len(groups),
+        "added_count": added_count,
+        "updated_count": updated_count,
+        "skipped_count": skipped_complete_count,
+        "failed_count": failed_count,
+        "unlinked_records": unlinked,
+        "time_range_min": all_times[0] if all_times else "",
+        "time_range_max": all_times[-1] if all_times else "",
+        "total_after": total_after,
+        "complete_after": complete_after,
+        "completeness_rate_after": rate_after,
+    }
+    log_event(
+        "INFO",
+        "takeout",
+        (
+            f"AI Mode Takeout 导入完成: 会话 {len(groups)}, 补全 {updated_count}, 新增 {added_count}, "
+            f"跳过(已完整) {skipped_complete_count}, 失败 {failed_count}, 完整率 {complete_after}/{total_after} ({rate_after}%)"
+        ),
+    )
+    return result
 
 
 def import_takeout_zip_file(zip_path: Path, account_id: int, platform: str = "gemini") -> dict[str, Any]:
@@ -175,8 +558,15 @@ def import_takeout_zip_file(zip_path: Path, account_id: int, platform: str = "ge
             entry_name = _find_aimode_json_entry(zf)
             if not entry_name:
                 raise ValueError(
-                    "已预留 Google AI Mode Takeout 导入入口，但当前 ZIP 中未检测到 AI Mode 类别的 MyActivity.json（请使用 AI Mode 在线增量同步）"
+                    "ZIP 中未找到 My Activity/AI Mode/MyActivity.json"
                 )
+            try:
+                data = json.loads(zf.read(entry_name).decode("utf-8"))
+            except Exception as exc:
+                raise ValueError(f"解析 {entry_name} 失败: {exc}") from exc
+            if not isinstance(data, list):
+                raise ValueError("AI Mode MyActivity.json 内容不是列表格式")
+            return _import_aimode_takeout(data, entry_name, account_id, account_name, started_at)
         else:
             entry_name = _find_activity_json_entry(zf)
         if not entry_name:
