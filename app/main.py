@@ -5,11 +5,12 @@ import asyncio
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import accounts, conversations, logs, notify_api, overview, storage, sync
+from app.api import accounts, auth, conversations, logs, notify_api, overview, storage, sync
+from app.auth import SESSION_COOKIE_NAME, is_auth_enabled, is_password_configured, verify_session
 from app.config import BIND_HOST, BIND_PORT, STATIC_DIR, ensure_dirs
 from app.db import init_db
 from app.logging_util import log_event, setup_logging
@@ -38,6 +39,34 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Gemini 多账号会话同步看板", version="0.1.0", lifespan=lifespan)
 
+PUBLIC_API_PATHS = {
+    "/api/health",
+    "/api/auth/status",
+    "/api/auth/setup",
+    "/api/auth/login",
+    "/api/auth/logout",
+}
+
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/") and path not in PUBLIC_API_PATHS and is_auth_enabled():
+        if not is_password_configured():
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "尚未设置管理员密码，请先完成首次设置向导", "code": "auth_setup_required"},
+            )
+        token = request.cookies.get(SESSION_COOKIE_NAME)
+        if not verify_session(token):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "未登录或会话已过期，请先登录", "code": "auth_required"},
+            )
+    return await call_next(request)
+
+
+app.include_router(auth.router)
 app.include_router(overview.router)
 app.include_router(accounts.router)
 app.include_router(sync.router)

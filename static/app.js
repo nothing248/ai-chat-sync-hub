@@ -22,6 +22,37 @@
   let convLoading = false;
   let convRequestSeq = 0;
   let convSortOrder = "desc";
+  let isAuthenticated = false;
+  let authEnabled = true;
+
+  function showAuthOverlay(mode) {
+    const overlay = document.getElementById("auth-overlay");
+    const setupForm = document.getElementById("form-auth-setup");
+    const loginForm = document.getElementById("form-auth-login");
+    overlay.classList.remove("hidden");
+    setupForm.classList.toggle("hidden", mode !== "setup");
+    loginForm.classList.toggle("hidden", mode !== "login");
+    document.getElementById("auth-setup-error").classList.add("hidden");
+    document.getElementById("auth-login-error").classList.add("hidden");
+  }
+
+  function hideAuthOverlay() {
+    document.getElementById("auth-overlay").classList.add("hidden");
+    document.getElementById("btn-logout").classList.toggle("hidden", !authEnabled);
+  }
+
+  async function checkAuthAndBoot() {
+    const st = await api("/api/auth/status", { skipAuthRedirect: true });
+    authEnabled = !!st.auth_enabled;
+    isAuthenticated = !!st.authenticated;
+    if (!st.auth_enabled || st.authenticated) {
+      hideAuthOverlay();
+      loadOverview().catch((err) => showToast(err.message, "err"));
+      loadSyncStatus().catch(() => {});
+      return;
+    }
+    showAuthOverlay(st.configured ? "login" : "setup");
+  }
 
   function esc(str) {
     return String(str ?? "")
@@ -40,12 +71,17 @@
   }
 
   async function api(url, opts = {}) {
-    const res = await fetch(url, opts);
+    const { skipAuthRedirect, ...fetchOpts } = opts;
+    const res = await fetch(url, fetchOpts);
     let data = {};
     try {
       data = await res.json();
     } catch (_) {
       // ignore non-json
+    }
+    if (res.status === 401 && !skipAuthRedirect && !url.startsWith("/api/auth/")) {
+      isAuthenticated = false;
+      showAuthOverlay(data.code === "auth_setup_required" ? "setup" : "login");
     }
     if (!res.ok) {
       throw new Error(data.detail || data.error || `请求失败 (${res.status})`);
@@ -729,12 +765,74 @@
   // 日志
   document.getElementById("btn-log-refresh").addEventListener("click", () => loadLogs());
 
+  // 认证表单
+  document.getElementById("form-auth-setup").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pwd = document.getElementById("auth-setup-password").value;
+    const confirmPwd = document.getElementById("auth-setup-confirm").value;
+    const errEl = document.getElementById("auth-setup-error");
+    if (pwd !== confirmPwd) {
+      errEl.textContent = "两次输入的密码不一致";
+      errEl.classList.remove("hidden");
+      return;
+    }
+    try {
+      await api("/api/auth/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: pwd }),
+      });
+      isAuthenticated = true;
+      document.getElementById("form-auth-setup").reset();
+      hideAuthOverlay();
+      showToast("管理员密码已设置");
+      refreshCurrentPage();
+      loadSyncStatus().catch(() => {});
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+    }
+  });
+
+  document.getElementById("form-auth-login").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pwd = document.getElementById("auth-login-password").value;
+    const errEl = document.getElementById("auth-login-error");
+    try {
+      await api("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: pwd }),
+      });
+      isAuthenticated = true;
+      document.getElementById("form-auth-login").reset();
+      hideAuthOverlay();
+      showToast("登录成功");
+      refreshCurrentPage();
+      loadSyncStatus().catch(() => {});
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+    }
+  });
+
+  document.getElementById("btn-logout").addEventListener("click", async () => {
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+    } catch (_) {
+      // ignore
+    }
+    isAuthenticated = false;
+    showAuthOverlay("login");
+  });
+
   // 定时轮询同步状态（轻量）
   setInterval(() => {
-    loadSyncStatus().catch(() => {});
+    if (isAuthenticated) {
+      loadSyncStatus().catch(() => {});
+    }
   }, 4000);
 
   // 初始化
-  loadOverview().catch((err) => showToast(err.message, "err"));
-  loadSyncStatus().catch(() => {});
+  checkAuthAndBoot().catch((err) => showToast(err.message, "err"));
 })();
