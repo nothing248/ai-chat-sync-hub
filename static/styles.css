@@ -21,8 +21,9 @@
 html,
 body {
   margin: 0;
+  width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -31,22 +32,26 @@ body {
 
 .layout {
   display: flex;
+  align-items: stretch;
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
 }
 
 .sidebar {
   width: 232px;
+  flex: 0 0 232px;
+  align-self: flex-start;
   background: var(--sidebar-bg);
   color: var(--sidebar-text);
   display: flex;
   flex-direction: column;
   padding: 16px 12px;
-  flex-shrink: 0;
   position: sticky;
   top: 0;
   height: 100vh;
   overflow: hidden;
-  transition: width 0.2s ease, padding 0.2s ease;
+  transition: width 0.2s ease, flex-basis 0.2s ease, padding 0.2s ease;
 }
 
 .brand {
@@ -286,6 +291,7 @@ body {
 /* 桌面端图标折叠模式 */
 .sidebar.collapsed {
   width: 64px;
+  flex: 0 0 64px;
   padding: 14px 8px;
 }
 
@@ -379,11 +385,12 @@ body {
 }
 
 .content {
-  flex: 1;
-  padding: 20px 26px 56px;
+  flex: 1 1 0%;
   min-width: 0;
   max-width: 100%;
-  overflow-x: hidden;
+  padding: 20px 24px 64px;
+  overflow-x: clip;
+  box-sizing: border-box;
 }
 
 .topbar {
@@ -437,6 +444,8 @@ body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 16px;
+  width: 100%;
+  max-width: 100%;
 }
 
 .stat-card {
@@ -444,6 +453,9 @@ body {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 16px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .stat-label {
@@ -1098,6 +1110,8 @@ body {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 16px;
+  width: 100%;
+  max-width: 100%;
 }
 
 .platform-card {
@@ -1106,6 +1120,10 @@ body {
   border-radius: 12px;
   padding: 16px 18px;
   cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
   transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s;
 }
 
@@ -1118,8 +1136,20 @@ body {
 .platform-card-top {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-bottom: 12px;
+  min-width: 0;
+}
+
+.platform-card-top .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.platform-card-top .small {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .platform-icon {
@@ -1138,6 +1168,7 @@ body {
 .platform-card-title {
   font-size: 16px;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .platform-card-metrics {
@@ -1146,11 +1177,21 @@ body {
   gap: 8px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
+  min-width: 0;
+}
+
+.platform-card-metrics > div {
+  min-width: 0;
 }
 
 .metric-num {
   font-size: 18px;
   font-weight: 700;
+}
+
+.metric-lbl {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .metric-lbl {
@@ -1253,6 +1294,10 @@ body {
   color: #fff;
 }
 
+@media (max-width: 1180px) {
+  .platform-cards-grid { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 1024px) {
   .stats-grid, .guide-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wizard-steps, .two-col, .conv-split, .platform-cards-grid { grid-template-columns: 1fr; }
@@ -1305,7 +1350,13 @@ body {
 
 @media (max-width: 768px) {
   html, body {
-    overflow-x: hidden;
+    overflow-x: clip;
+  }
+
+  .layout {
+    display: block;
+    width: 100%;
+    max-width: 100%;
   }
 
   .guide-list {
@@ -1429,8 +1480,9 @@ body {
   }
 
   .content {
-    padding: 12px 12px calc(36px + env(safe-area-inset-bottom, 0px));
+    padding: 12px 12px calc(48px + env(safe-area-inset-bottom, 0px));
     width: 100%;
+    max-width: 100%;
   }
 
   .topbar {
