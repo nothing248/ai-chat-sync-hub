@@ -42,7 +42,26 @@ GSD_HOST=127.0.0.1 uv run gemini-sync-dashboard
 
 **注意事项**：
 - Cookie 文件自动设置权限 `600`，`data/cookies/` 目录权限为 `700`。
-- 如需开机自启，可使用 `systemd` user service（开启 `loginctl enable-linger $USER`）。
+- 如需开机自启与崩溃自动重启，可使用仓库提供的 systemd user 服务模板 [deploy/gemini-sync-dashboard.service](../deploy/gemini-sync-dashboard.service)：
+
+```bash
+# 1. 复制模板到用户 systemd 目录并修改 WorkingDirectory / GSD_HOST
+mkdir -p ~/.config/systemd/user
+cp deploy/gemini-sync-dashboard.service ~/.config/systemd/user/
+
+# 2. 开启 linger（确保登出后服务保持运行）
+loginctl enable-linger "$USER"
+
+# 3. 重载并开机自启 + 立即启动
+systemctl --user daemon-reload
+systemctl --user enable --now gemini-sync-dashboard.service
+
+# 4. 日常运维与状态检查
+systemctl --user status gemini-sync-dashboard.service
+systemctl --user is-enabled gemini-sync-dashboard.service
+systemctl --user restart gemini-sync-dashboard.service
+journalctl --user -u gemini-sync-dashboard.service -n 50 --no-pager
+```
 
 ---
 
