@@ -498,6 +498,7 @@
       } else if (currentPage === "trash") await loadTrashPage();
       else if (currentPage === "notify") await loadNotify();
       else if (currentPage === "logs") await loadLogs();
+      else if (currentPage === "cookie-guide") await loadGuideDoc();
       else if (currentPage === "privacy") await loadPrivacyDoc();
     } catch (err) {
       showToast(err.message, "err");
@@ -2524,38 +2525,65 @@
     if (activeDpInput) renderDatePicker();
   });
 
-  // 隐私页按当前语言动态 fetch 渲染 privacy.zh.md / privacy.en.md
-  const privacyDocCache = {};
+  // 隐私页与引导页按当前语言动态 fetch 渲染独立 Markdown 文件
+  const staticDocCache = {};
   function renderSimpleDocMarkdown(md) {
     const inlineFmt = (s) =>
       esc(s)
+        .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
         .replace(/`([^`]+)`/g, "<code>$1</code>")
         .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
     const out = [];
     let inUl = false;
     let inOl = false;
+    let inCode = false;
+    let codeBuf = [];
     const closeLists = () => {
       if (inOl) { out.push("</ol>"); inOl = false; }
       if (inUl) { out.push("</ul>"); inUl = false; }
     };
     for (const raw of lines) {
       const trimmed = raw.trim();
+      if (trimmed.startsWith("```")) {
+        closeLists();
+        if (!inCode) {
+          inCode = true;
+          codeBuf = [];
+        } else {
+          out.push(`<pre class="code-block"><code>${esc(codeBuf.join("\n"))}</code></pre>`);
+          inCode = false;
+        }
+        continue;
+      }
+      if (inCode) {
+        codeBuf.push(raw);
+        continue;
+      }
       if (!trimmed) {
         closeLists();
         continue;
       }
-      if (/^##\s+/.test(trimmed)) {
+      const h2 = /^##\s+(.*?)(?:\s+\{#([a-zA-Z0-9_-]+)\})?$/.exec(trimmed);
+      if (h2) {
         closeLists();
-        out.push(`<h3>${inlineFmt(trimmed.replace(/^##\s+/, ""))}</h3>`);
+        const idAttr = h2[2] ? ` id="${esc(h2[2])}"` : "";
+        out.push(`<h2${idAttr} style="margin-top:20px;">${inlineFmt(h2[1])}</h2>`);
+      } else if (/^###\s+/.test(trimmed)) {
+        closeLists();
+        out.push(`<h3 style="margin-top:14px;">${inlineFmt(trimmed.replace(/^###\s+/, ""))}</h3>`);
       } else if (/^>\s+/.test(trimmed)) {
         closeLists();
         out.push(`<div class="callout-warn">${inlineFmt(trimmed.replace(/^>\s+/, ""))}</div>`);
-      } else if (/^\s+\d+\.\s+/.test(raw)) {
-        if (!inOl) { out.push('<ol style="margin:6px 0 0; padding-left:20px;">'); inOl = true; }
+      } else if (/^\d+\.\s+/.test(trimmed)) {
+        if (inUl && /^\s+\d+\.\s+/.test(raw)) {
+          // 嵌套在 ul 内的有序项
+        } else if (inUl) {
+          out.push("</ul>"); inUl = false;
+        }
+        if (!inOl) { out.push('<ol class="guide-list">'); inOl = true; }
         out.push(`<li>${inlineFmt(trimmed.replace(/^\d+\.\s+/, ""))}</li>`);
       } else if (/^-\s+/.test(trimmed)) {
-        if (inOl) { out.push("</ol>"); inOl = false; }
         if (!inUl) { out.push('<ul class="guide-list">'); inUl = true; }
         out.push(`<li>${inlineFmt(trimmed.replace(/^-\s+/, ""))}</li>`);
       } else {
@@ -2563,24 +2591,32 @@
         out.push(`<p class="privacy-lead">${inlineFmt(trimmed)}</p>`);
       }
     }
+    if (inCode) {
+      out.push(`<pre class="code-block"><code>${esc(codeBuf.join("\n"))}</code></pre>`);
+    }
     closeLists();
     return out.join("\n");
   }
 
-  async function loadPrivacyDoc() {
-    const el = document.getElementById("privacy-md-body");
+  async function loadLocalizedDoc(docName, targetId) {
+    const el = document.getElementById(targetId);
     if (!el) return;
     const langCode = window.gsdI18n && window.gsdI18n.getLang() === "en-US" ? "en" : "zh";
-    if (!privacyDocCache[langCode]) {
-      const res = await fetch(`/static/privacy.${langCode}.md`, { cache: "no-cache" });
-      if (!res.ok) throw new Error(`Failed to load privacy.${langCode}.md (${res.status})`);
-      privacyDocCache[langCode] = await res.text();
+    const key = `${docName}.${langCode}`;
+    if (!staticDocCache[key]) {
+      const res = await fetch(`/static/${key}.md`, { cache: "no-cache" });
+      if (!res.ok) throw new Error(`Failed to load ${key}.md (${res.status})`);
+      staticDocCache[key] = await res.text();
     }
-    el.innerHTML = renderSimpleDocMarkdown(privacyDocCache[langCode]);
+    el.innerHTML = renderSimpleDocMarkdown(staticDocCache[key]);
   }
+
+  const loadPrivacyDoc = () => loadLocalizedDoc("privacy", "privacy-md-body");
+  const loadGuideDoc = () => loadLocalizedDoc("guide", "guide-md-body");
 
   window.addEventListener("gsd:locale-change", () => {
     if (currentPage === "privacy") loadPrivacyDoc().catch(() => {});
+    if (currentPage === "cookie-guide") loadGuideDoc().catch(() => {});
   });
 
   // 初始化

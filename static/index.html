@@ -783,7 +783,7 @@
         </div>
       </section>
 
-      <!-- Cookie 与数据导出引导 -->
+      <!-- Cookie 与数据导出引导（正文按语言从 /static/guide.{zh|en}.md 动态加载） -->
       <section id="page-cookie-guide" class="page">
         <div class="card">
           <div class="card-header">
@@ -793,190 +793,15 @@
               <button class="btn btn-secondary" data-goto="accounts" data-i18n="guide.goto_accounts">前往账号管理</button>
             </div>
           </div>
-          <p class="muted">本看板采用<strong>用户自备 Cookie、本地部署运行</strong>模式，所有 Cookie 仅保存于本机 <code>data/cookies/</code>（权限 <code>600</code>），绝不上传到任何第三方服务器。同步网页会话前，可按下方三类教程完成凭证导出或历史包导出。</p>
-          <div class="guide-jump-bar" role="navigation" aria-label="引导教程快捷跳转">
+          <div class="guide-jump-bar" role="navigation">
             <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-cookie" data-i18n="guide.jump.cookie">1. Cookie 获取（Gemini / AI Mode / ChatGPT）</button>
             <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-takeout" data-i18n="guide.jump.takeout">2. Google Takeout 导出（Gemini / AI Mode）</button>
             <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-chatgpt-export" data-i18n="guide.jump.chatgpt">3. ChatGPT 官方导出（Data Export）</button>
             <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-claude-export" data-i18n="guide.jump.claude">4. Claude Web 官方导出</button>
           </div>
         </div>
-
-        <!-- 1. Cookie 获取 -->
-        <div id="guide-cookie" class="card">
-          <div class="card-header">
-            <h2>一、如何获取网页 Cookie（支持 Gemini / AI Mode / ChatGPT）</h2>
-          </div>
-          <div class="guide-grid">
-            <div class="guide-step-card">
-              <div class="guide-illustration">
-                <svg viewBox="0 0 220 96" xmlns="http://www.w3.org/2000/svg">
-                  <rect x="10" y="10" width="200" height="76" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
-                  <rect x="10" y="10" width="200" height="18" rx="8" fill="#dbeafe"/>
-                  <circle cx="24" cy="19" r="3" fill="#ef4444"/><circle cx="34" cy="19" r="3" fill="#f59e0b"/><circle cx="44" cy="19" r="3" fill="#22c55e"/>
-                  <rect x="56" y="14" width="142" height="10" rx="5" fill="#fff"/>
-                  <text x="62" y="22" font-size="6.5" fill="#334155">gemini.google.com | chatgpt.com</text>
-                  <circle cx="84" cy="54" r="14" fill="#2563eb" opacity="0.16"/>
-                  <text x="84" y="59" text-anchor="middle" font-size="13" font-weight="bold" fill="#2563eb">G</text>
-                  <circle cx="136" cy="54" r="14" fill="#10a37f" opacity="0.16"/>
-                  <text x="136" y="59" text-anchor="middle" font-size="13" font-weight="bold" fill="#10a37f">◎</text>
-                  <text x="110" y="79" text-anchor="middle" font-size="7.5" fill="#475569">分别登录对应平台网页版</text>
-                </svg>
-              </div>
-              <div class="guide-step-title">第 1 步：登录目标平台</div>
-              <p class="muted small">Gemini / AI Mode 打开 <code>https://gemini.google.com/app</code>；ChatGPT 打开 <code>https://chatgpt.com</code>，确认能看到历史对话。</p>
-            </div>
-
-            <div class="guide-step-card">
-              <div class="guide-illustration">
-                <svg viewBox="0 0 220 96" xmlns="http://www.w3.org/2000/svg">
-                  <rect x="10" y="10" width="200" height="76" rx="8" fill="#f0fdf4" stroke="#86efac"/>
-                  <rect x="28" y="24" width="70" height="48" rx="6" fill="#fff" stroke="#4ade80"/>
-                  <text x="63" y="46" text-anchor="middle" font-size="9" font-weight="bold" fill="#166534">方式 A</text>
-                  <text x="63" y="59" text-anchor="middle" font-size="8" fill="#475569">浏览器扩展</text>
-                  <rect x="122" y="24" width="70" height="48" rx="6" fill="#fff" stroke="#4ade80"/>
-                  <text x="157" y="46" text-anchor="middle" font-size="9" font-weight="bold" fill="#166534">方式 B</text>
-                  <text x="157" y="59" text-anchor="middle" font-size="8" fill="#475569">Python 脚本</text>
-                </svg>
-              </div>
-              <div class="guide-step-title">第 2 步：选择导出方式</div>
-              <p class="muted small">推荐使用 <strong>Cookie-Editor</strong> 扩展导出 JSON，或下载上方本地 Python 脚本（支持 <code>--platform gemini/chatgpt</code>）。</p>
-            </div>
-
-            <div class="guide-step-card">
-              <div class="guide-illustration">
-                <svg viewBox="0 0 220 96" xmlns="http://www.w3.org/2000/svg">
-                  <rect x="10" y="10" width="200" height="76" rx="8" fill="#fefce8" stroke="#fde047"/>
-                  <rect x="65" y="20" width="90" height="56" rx="6" fill="#fff" stroke="#eab308"/>
-                  <text x="110" y="41" text-anchor="middle" font-size="9" font-weight="bold" fill="#854d0e">[ { ... } ]</text>
-                  <text x="110" y="55" text-anchor="middle" font-size="7" fill="#713f12">name / value / domain</text>
-                  <rect x="78" y="61" width="64" height="10" rx="4" fill="#fef08a"/>
-                  <text x="110" y="69" text-anchor="middle" font-size="7" fill="#854d0e">cookies.json</text>
-                </svg>
-              </div>
-              <div class="guide-step-title">第 3 步：核对目标域名</div>
-              <p class="muted small">Gemini / AI Mode 需含 <code>.google.com</code> 域；ChatGPT 需含 <code>.chatgpt.com</code> 域（至少含 <code>__Secure-next-auth.session-token</code>）。</p>
-            </div>
-
-            <div class="guide-step-card">
-              <div class="guide-illustration">
-                <svg viewBox="0 0 220 96" xmlns="http://www.w3.org/2000/svg">
-                  <rect x="10" y="10" width="200" height="76" rx="8" fill="#eef2ff" stroke="#a5b4fc"/>
-                  <rect x="28" y="28" width="164" height="40" rx="6" fill="#fff" stroke="#818cf8"/>
-                  <circle cx="52" cy="48" r="10" fill="#dcfce7"/>
-                  <text x="52" y="52" text-anchor="middle" font-size="11" fill="#16a34a">✓</text>
-                  <text x="72" y="44" font-size="9" font-weight="bold" fill="#1e293b">登录态检测通过</text>
-                  <text x="72" y="58" font-size="7.5" fill="#64748b">文件权限已自动锁定为 600</text>
-                </svg>
-              </div>
-              <div class="guide-step-title">第 4 步：上传并检测</div>
-              <p class="muted small">在对应平台「账号」页点击「传 Cookie」，上传完成后点击「检测」，显示绿色「有效」即可开始同步。</p>
-            </div>
-          </div>
-
-          <div class="two-col" style="margin-top:16px;">
-            <div>
-              <h3>方式 A：浏览器扩展导出（推荐）</h3>
-              <ol class="guide-list">
-                <li>在 Chrome / Edge 安装开源扩展 <strong>Cookie-Editor</strong>。</li>
-                <li>分别打开已登录的目标标签页：
-                  <ul>
-                    <li>Gemini / AI Mode：<code>https://gemini.google.com/app</code>（AI Mode 可直接复用 Gemini Cookie）</li>
-                    <li>ChatGPT：<code>https://chatgpt.com</code></li>
-                  </ul>
-                </li>
-                <li>点击 Cookie-Editor 图标 → <strong>Export</strong> → 选择 <strong>JSON</strong>，保存为 <code>cookies.json</code>。</li>
-                <li>前往对应平台工作区的「账号」页上传该文件并点击「检测」。</li>
-              </ol>
-              <div class="callout-warn">ChatGPT 提示：若服务端同步遇 Cloudflare 验证拦截（HTTP 403），可重新导出含 <code>cf_clearance</code> 的 Cookie，或直接使用下方「ChatGPT 官方导出」离线导入。</div>
-            </div>
-
-            <div>
-              <h3>方式 B：本地 Python 脚本导出</h3>
-              <p class="muted small">全程本机运行，自动将文件权限设为 <code>600</code>：</p>
-              <pre class="code-block"><code># 导出 Gemini / AI Mode Cookie（.google.com 域）
-uv run --with browser-cookie3 python export_gemini_cookies.py --platform gemini --browser chrome --output gemini-cookies.json
-
-# 导出 ChatGPT Cookie（.chatgpt.com / .openai.com 域）
-uv run --with browser-cookie3 python export_gemini_cookies.py --platform chatgpt --browser chrome --output chatgpt-cookies.json</code></pre>
-              <div class="callout-warn">安全提醒：Cookie 等同于账号登录凭证，请勿发送给他人、截图外传或提交到 Git 仓库。</div>
-            </div>
-          </div>
-
-          <h3 style="margin-top:16px;">JSON 文件格式示例（脱敏占位符）</h3>
-          <pre class="code-block"><code>[
-  {
-    "name": "__Secure-1PSID",
-    "value": "&lt;你的 Google Cookie 值&gt;",
-    "domain": ".google.com",
-    "path": "/",
-    "secure": true
-  },
-  {
-    "name": "__Secure-next-auth.session-token",
-    "value": "&lt;你的 ChatGPT Cookie 值&gt;",
-    "domain": ".chatgpt.com",
-    "path": "/",
-    "secure": true
-  }
-]</code></pre>
-        </div>
-
-        <!-- 2. Google Takeout 导出教程 -->
-        <div id="guide-takeout" class="card">
-          <div class="card-header">
-            <h2>二、Google Takeout 导出教程（Gemini / AI Mode 类别选择）</h2>
-            <button type="button" class="btn btn-sm btn-secondary" data-enter-guide-sync="gemini">前往 Gemini 同步页</button>
-          </div>
-          <p class="muted small">适合补全网页接口未返回的早期历史记录，或回填 Google AI Mode 缺失的模型完整回复。导入时会自动去重，不覆盖已完整的会话。</p>
-          <ol class="guide-list">
-            <li>打开 <a href="https://takeout.google.com" target="_blank" rel="noopener noreferrer">https://takeout.google.com</a> 并登录对应 Google 账号。</li>
-            <li>在「选择要包含的数据」顶部点击 <strong>「取消全选」</strong>（避免导出几十 GB 无关数据）。</li>
-            <li>向下滚动找到 <strong>「我的活动记录」（My Activity）</strong> 并勾选。</li>
-            <li>点击该项下方的 <strong>「包含所有活动数据」</strong> 按钮，在弹窗中点击「取消全选」，按需勾选：
-              <ul>
-                <li>Gemini 对话：勾选 <strong>Gemini 应用（Gemini Apps）</strong></li>
-                <li>AI Mode 对话：勾选 <strong>AI Mode</strong>（部分账号显示在搜索 / AI Mode 类别下）</li>
-              </ul>
-            </li>
-            <li>点击 <strong>「多种格式」</strong> 按钮，将活动记录格式从 HTML 改为 <strong>JSON</strong>（关键步骤，否则看板无法解析），点击确定。</li>
-            <li>滑到页面底部点击 <strong>「下一步」</strong> → 选择「通过电子邮件发送下载链接」→ 文件类型选 <strong>.zip</strong> → 点击 <strong>「创建导出任务」</strong>。</li>
-            <li>收到邮件后下载 <code>takeout-*.zip</code>，进入看板对应平台（Gemini 或 Google AI Mode）的 <strong>「同步」</strong> 页 → 在「导入 Google Takeout 历史备份」卡片中选择目标账号并上传 <code>.zip</code>。</li>
-          </ol>
-          <div class="callout-warn">提示：ZIP 内路径应包含 <code>My Activity/Gemini Apps/MyActivity.json</code> 或 <code>My Activity/AI Mode/MyActivity.json</code>；切勿将格式选为 HTML。</div>
-        </div>
-
-        <!-- 3. ChatGPT 官方导出教程 -->
-        <div id="guide-chatgpt-export" class="card">
-          <div class="card-header">
-            <h2>三、ChatGPT 官方导出教程（设置 → 数据控制 → 导出）</h2>
-            <button type="button" class="btn btn-sm btn-secondary" data-enter-guide-sync="chatgpt">前往 ChatGPT 同步页</button>
-          </div>
-          <p class="muted small">零风控、100% 离线完整导入全部历史会话（含分支过滤、代码块与引用来源提取），强烈推荐用于首次全量归档或 Cloudflare 拦截时的主力同步方式。</p>
-          <ol class="guide-list">
-            <li>打开 <a href="https://chatgpt.com" target="_blank" rel="noopener noreferrer">https://chatgpt.com</a> 并登录你的账号。</li>
-            <li>点击左下角头像（移动端点击菜单中的头像）→ 进入 <strong>「设置」（Settings）</strong>。</li>
-            <li>选择左侧/菜单中的 <strong>「数据控制」（Data controls）</strong>。</li>
-            <li>点击「导出数据」（Export data）右侧的 <strong>「导出」（Export）</strong> → 在弹窗中点击 <strong>「确认导出」（Confirm export）</strong>。</li>
-            <li>前往账号绑定邮箱查收来自 OpenAI 的邮件，点击邮件中的下载链接（链接通常 24 小时有效），得到 <code>.zip</code> 压缩包。</li>
-            <li>进入看板 <strong>ChatGPT 工作区 → 同步</strong> → 在「导入 ChatGPT 官方导出（Data Export）」卡片中选择目标账号，直接上传下载的 <code>.zip</code>（或解压后的 <code>conversations.json</code>，支持 <code>conversations-000.json</code> 分片）。</li>
-          </ol>
-          <div class="callout-warn">提示：重复导入会自动按会话 ID 与 <code>update_time</code> 跳过未变更会话、仅更新有新回复的对话，且会保留防拉回删除名单。</div>
-        </div>
-
-        <!-- 4. Claude Web 官方导出教程 -->
-        <div id="guide-claude-export" class="card">
-          <div class="card-header">
-            <h2>四、Claude Web 官方导出教程（设置 → 隐私 → 导出数据）</h2>
-            <button type="button" class="btn btn-sm btn-secondary" data-enter-guide-sync="claude_web">前往 Claude Web 同步页</button>
-          </div>
-          <p class="muted small">零风控、100% 离线完整导入全部 Claude 网页版对话（含文本 Artifacts），推荐作为主力导入方式；在线增量同步使用含 <code>sessionKey</code> 的 <code>claude.ai</code> Cookie。</p>
-          <ol class="guide-list">
-            <li>打开 <a href="https://claude.ai" target="_blank" rel="noopener noreferrer">https://claude.ai</a> 并登录你的账号。</li>
-            <li>点击左下角头像进入 <strong>「设置」（Settings）</strong> → <strong>「隐私」（Privacy）</strong>。</li>
-            <li>点击 <strong>「导出数据」（Export Data）</strong>，查收 Anthropic 发送的邮件并下载 <code>.zip</code> 压缩包（内含 <code>conversations.json</code>）。</li>
-            <li>进入看板 <strong>Claude Web 工作区 → 同步</strong> → 上传 <code>.zip</code> 或解压后的 <code>conversations.json</code>（按 <code>uuid</code> 与 <code>updated_at</code> 自动增量去重）。</li>
-          </ol>
+        <div class="card">
+          <div id="guide-md-body" class="markdown-body guide-md-body" data-i18n="common.loading">加载中...</div>
         </div>
       </section>
 
