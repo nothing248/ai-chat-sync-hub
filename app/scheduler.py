@@ -37,7 +37,12 @@ def get_due_scheduled_account_ids(today: str, hhmm: str) -> list[tuple[int, str,
 
 
 async def scheduler_loop(stop_event: asyncio.Event) -> None:
-    log_event("INFO", "scheduler", "定时同步与 Cookie 保活调度器已启动（支持按账号独立定时，使用服务器本地时间）")
+    log_event(
+        "INFO",
+        "scheduler",
+        "定时同步与 Cookie 保活调度器已启动（支持按账号独立定时，使用服务器本地时间）",
+        event_code="scheduler_started",
+    )
     while not stop_event.is_set():
         try:
             settings = get_all_settings()
@@ -54,7 +59,13 @@ async def scheduler_loop(stop_event: asyncio.Event) -> None:
                             "UPDATE accounts SET last_scheduled_date = ? WHERE id = ?",
                             (today, target_id),
                         )
-                    log_event("INFO", "scheduler", f"账号 {target_name} 到达定时计划 {eff_time}，触发单账号同步")
+                    log_event(
+                        "INFO",
+                        "scheduler",
+                        f"账号 {target_name} 到达定时计划 {eff_time}，触发单账号同步",
+                        event_code="scheduler_triggered",
+                        event_params={"account": target_name, "time": eff_time},
+                    )
                     asyncio.create_task(run_sync_job(account_id=target_id, trigger_type="scheduled"))
 
             # 轻量 Cookie 保活心跳（持久化 last_keepalive_ts，避免服务重启后高频轰炸 RotateCookies）
@@ -71,10 +82,16 @@ async def scheduler_loop(stop_event: asyncio.Event) -> None:
 
                 asyncio.create_task(run_keepalive_once())
         except Exception as exc:
-            log_event("ERROR", "scheduler", f"调度器异常: {exc}")
+            log_event(
+                "ERROR",
+                "scheduler",
+                f"调度器异常: {exc}",
+                event_code="scheduler_error",
+                event_params={"error": str(exc)},
+            )
 
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=20.0)
         except asyncio.TimeoutError:
             pass
-    log_event("INFO", "scheduler", "定时同步调度器已停止")
+    log_event("INFO", "scheduler", "定时同步调度器已停止", event_code="scheduler_stopped")

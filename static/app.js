@@ -68,19 +68,31 @@
     return window.gsdI18n ? window.gsdI18n.t(key, fallback) : (fallback || key);
   }
 
-  function formatBackendMsg(code, params = {}, fallback = "") {
+  function formatBackendMsg(code, params = {}, fallback = "", isErr = false) {
     if (code) {
-      const key = `msg.${code}`;
-      let tpl = tr(key, "");
-      if (tpl && tpl !== key) {
-        const p = params || {};
-        for (const [k, v] of Object.entries(p)) {
-          tpl = tpl.replaceAll(`{${k}}`, String(v ?? ""));
+      for (const prefix of ["msg.", "log."]) {
+        const key = `${prefix}${code}`;
+        let tpl = tr(key, "");
+        if (tpl && tpl !== key) {
+          const p = params || {};
+          for (const [k, v] of Object.entries(p)) {
+            tpl = tpl.replaceAll(`{${k}}`, String(v ?? ""));
+          }
+          return tpl;
         }
-        return tpl;
       }
     }
-    return fallback || "";
+    const fb = String(fallback || "");
+    if (window.gsdI18n && window.gsdI18n.getLang() === "en-US" && /[\u4e00-\u9fff]/.test(fb)) {
+      if (fb.includes("已有同步任务")) return tr("msg.sync_already_running", "A sync job is already running");
+      if (fb.includes("无运行中") && fb.includes("同步")) return tr("msg.sync_no_running_task", "No sync job is currently running");
+      if (fb.includes("停止")) return tr("msg.sync_stop_sent", "Stop signal sent");
+      if (fb.includes("测试") && fb.includes("成功")) return tr("msg.notify_test_ok", "Test notification sent");
+      if (fb.includes("空闲")) return tr("msg.idle", "Idle");
+      if (fb.includes("完整")) return tr("backfill.btn_done", "All complete");
+      return isErr ? tr("msg.action_failed", "Operation failed; check Logs for details") : tr("msg.action_done", "Operation completed");
+    }
+    return fb;
   }
 
   function updatePageTitle(page) {
@@ -147,8 +159,11 @@
 
   let toastTimer = null;
   function showToast(msg, type = "ok") {
+    const safeMsg = (window.gsdI18n && window.gsdI18n.getLang() === "en-US" && /[\u4e00-\u9fff]/.test(String(msg || "")))
+      ? formatBackendMsg("", {}, msg, type === "err")
+      : msg;
     const el = document.getElementById("toast");
-    el.textContent = msg;
+    el.textContent = safeMsg;
     el.className = `toast ${type}`;
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
@@ -1583,7 +1598,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ account_id: null }),
       });
-      showToast(res.message);
+      showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
       loadSyncStatus().catch(() => {});
     } catch (err) {
       showToast(err.message, "err");
@@ -1601,7 +1616,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ platform: currentPlatform }),
       });
-      showToast(res.message);
+      showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
       loadSyncStatus().catch(() => {});
     } catch (err) {
       showToast(err.message, "err");
@@ -1692,7 +1707,7 @@
         btn.textContent = tr("accounts.syncing", "同步中...");
         try {
           const res = await api(`/api/accounts/${id}/sync-cli`, { method: "POST" });
-          showToast(res.message || tr("toast.pull_done"), res.status === "partial" ? "err" : "ok");
+          showToast(formatBackendMsg(res.message_code, res.message_params, res.message || tr("toast.pull_done"), res.status === "partial"), res.status === "partial" ? "err" : "ok");
           await loadAccounts();
         } finally {
           btn.disabled = false;
@@ -1757,7 +1772,7 @@
           platform: val ? null : currentPlatform,
         }),
       });
-      showToast(res.message);
+      showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
       await loadSyncPage();
     } catch (err) {
       showToast(err.message, "err");
@@ -2001,7 +2016,7 @@
   document.getElementById("btn-notify-test").addEventListener("click", async () => {
     try {
       const res = await api("/api/notify/test", { method: "POST" });
-      showToast(res.message);
+      showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
     } catch (err) {
       showToast(err.message, "err");
     }
@@ -2078,7 +2093,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ batch_size: 25, delay_seconds: 2.5, cooldown_minutes: 25 }),
       });
-      showToast(res.message);
+      showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
       await loadBackfillStatus();
     } catch (err) {
       showToast(err.message, "err");
@@ -2087,7 +2102,7 @@
   document.getElementById("btn-backfill-stop")?.addEventListener("click", async () => {
     try {
       const res = await api("/api/platforms/ai_mode/backfill/stop", { method: "POST" });
-      showToast(res.message);
+      showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
       await loadBackfillStatus();
     } catch (err) {
       showToast(err.message, "err");
@@ -2228,7 +2243,7 @@
             btn.disabled = true;
             try {
               const res = await api(`/api/cli/hosts/${btn.dataset.hostId}/sync`, { method: "POST" });
-              showToast(res.message || tr("toast.ssh_pull_done"));
+              showToast(formatBackendMsg(res.message_code, res.message_params, res.message || tr("toast.ssh_pull_done")));
               await loadCliCenter();
             } catch (err) {
               showToast(err.message, "err");
