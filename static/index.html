@@ -137,10 +137,6 @@
           </div>
         </div>
       </nav>
-
-      <div class="sidebar-footer">
-        <div class="sidebar-meta">本地部署 · 数据不出机器<br /><span id="app-version-label">版本 v-</span></div>
-      </div>
     </aside>
 
     <main class="content">
@@ -196,11 +192,15 @@
           <div id="workspace-platform-badge" class="platform-badge">Gemini</div>
           <span id="workspace-platform-desc" class="muted small"></span>
         </div>
-        <div class="workspace-tabs">
-          <button class="ws-tab active" data-page="accounts">账号</button>
-          <button class="ws-tab" data-page="sync">同步</button>
-          <button class="ws-tab" data-page="conversations">会话浏览</button>
-          <button id="btn-ws-sync-platform" type="button" class="btn btn-sm btn-primary" style="margin-left:auto; white-space:nowrap;">同步本平台</button>
+        <div class="workspace-bar">
+          <div class="workspace-tabs" role="tablist" aria-label="平台工作区页签">
+            <button class="ws-tab active" role="tab" data-page="accounts">账号</button>
+            <button class="ws-tab" role="tab" data-page="sync">同步</button>
+            <button class="ws-tab" role="tab" data-page="conversations">会话浏览</button>
+          </div>
+          <div class="workspace-actions">
+            <button id="btn-ws-sync-platform" type="button" class="btn btn-sm btn-primary">同步本平台</button>
+          </div>
         </div>
       </div>
 
