@@ -63,9 +63,9 @@ GSD_HOST=127.0.0.1 uv run gemini-sync-dashboard
 2. **添加 Gemini 账号**
    - 点击左侧「账号管理」→ 输入账号名称（例如 `my-gemini`）和邮箱标识（选填）→ 点击「添加账号」。
 3. **导出并上传 Cookie**
-   - 点击左侧「Cookie 引导」查看图文教程。
-   - 最简单的方法：在 Chrome/Edge 安装 **Cookie-Editor** 开源扩展 → 打开 `https://gemini.google.com/app` → 点扩展图标 → **Export** → 选择 **JSON** → 保存为 `cookies.json`。
-   - 回到「账号管理」→ 点击对应账号的「传 Cookie」→ 上传 `cookies.json` → 点击「检测」。
+   - 点击左侧「Cookie 与导出引导」查看图文教程，或参阅 [docs/export-and-cookie-guide.md](export-and-cookie-guide.md)（含 **Gemini / AI Mode / ChatGPT** Cookie 获取、**Google Takeout** 类别与 JSON 格式选择、**ChatGPT 官方导出**完整步骤）。
+   - 最简单的方法：在 Chrome/Edge 安装 **Cookie-Editor** 开源扩展 → 打开目标站点（`https://gemini.google.com/app` 或 `https://chatgpt.com`）→ 点扩展图标 → **Export** → 选择 **JSON** → 保存为 `cookies.json`。
+   - 回到对应平台工作区的「账号」页 → 点击「传 Cookie」→ 上传 `cookies.json` → 点击「检测」。
    - 看到绿色「**有效**」即表示 Cookie 正常。
 4. **首次同步**
    - 点击右上角「立即同步全部」或左侧「同步管理」→「触发同步」。

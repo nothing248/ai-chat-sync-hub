@@ -7,11 +7,11 @@ from fastapi.responses import PlainTextResponse
 router = APIRouter(prefix="/api/guide", tags=["guide"])
 
 EXPORT_SCRIPT = '''#!/usr/bin/env python3
-"""本地导出 Gemini 登录 Cookie 为 JSON 列表格式（全程本地运行，不上传任何数据）。
+"""本地导出 Gemini / AI Mode / ChatGPT 登录 Cookie 为 JSON 列表格式（全程本地运行，不上传任何数据）。
 
 用法：
-    pip install browser-cookie3   # 或 uv run --with browser-cookie3 python export_gemini_cookies.py
-    python export_gemini_cookies.py --browser chrome --output gemini-cookies.json
+    uv run --with browser-cookie3 python export_gemini_cookies.py --platform gemini --browser chrome --output gemini-cookies.json
+    uv run --with browser-cookie3 python export_gemini_cookies.py --platform chatgpt --browser chrome --output chatgpt-cookies.json
 """
 from __future__ import annotations
 
@@ -23,7 +23,13 @@ from pathlib import Path
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="导出本机浏览器中的 Gemini Cookie")
+    parser = argparse.ArgumentParser(description="导出本机浏览器中的 Gemini / ChatGPT Cookie")
+    parser.add_argument(
+        "--platform",
+        choices=["gemini", "chatgpt"],
+        default="gemini",
+        help="目标平台：gemini（同时适用于 AI Mode）或 chatgpt（默认 gemini）",
+    )
     parser.add_argument(
         "--browser",
         choices=["chrome", "chromium", "edge", "firefox", "brave", "auto"],
@@ -32,8 +38,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--output",
-        default="gemini-cookies.json",
-        help="输出 JSON 文件路径（默认 gemini-cookies.json）",
+        default="",
+        help="输出 JSON 文件路径（默认按平台自动命名）",
     )
     args = parser.parse_args()
 
@@ -41,7 +47,7 @@ def main() -> None:
         import browser_cookie3
     except ImportError:
         print("缺少依赖 browser-cookie3，请先执行：", file=sys.stderr)
-        print("  uv run --with browser-cookie3 python export_gemini_cookies.py", file=sys.stderr)
+        print("  uv run --with browser-cookie3 python export_gemini_cookies.py --platform " + args.platform, file=sys.stderr)
         sys.exit(1)
 
     loaders = {
@@ -53,11 +59,26 @@ def main() -> None:
         "auto": browser_cookie3.load,
     }
 
-    jar = loaders[args.browser](domain_name="google.com")
+    if args.platform == "chatgpt":
+        target_domain = "chatgpt.com"
+        login_url = "https://chatgpt.com"
+        default_out = "chatgpt-cookies.json"
+        def _match(d: str) -> bool:
+            dl = d.lower()
+            return dl.endswith("chatgpt.com") or dl == "chatgpt.com" or dl.endswith("openai.com")
+    else:
+        target_domain = "google.com"
+        login_url = "https://gemini.google.com/app"
+        default_out = "gemini-cookies.json"
+        def _match(d: str) -> bool:
+            dl = d.lower()
+            return dl.endswith("google.com") or dl == "gemini.google.com"
+
+    jar = loaders[args.browser](domain_name=target_domain)
     cookies = []
     for c in jar:
         domain = c.domain or ""
-        if domain.endswith("google.com") or domain == "gemini.google.com":
+        if _match(domain):
             cookies.append(
                 {
                     "name": c.name,
@@ -69,16 +90,16 @@ def main() -> None:
             )
 
     if not cookies:
-        print("未找到 google.com 相关 Cookie，请确认已在浏览器中登录 https://gemini.google.com/app", file=sys.stderr)
+        print(f"未找到 {target_domain} 相关 Cookie，请确认已在浏览器中登录 {login_url}", file=sys.stderr)
         sys.exit(1)
 
-    out_path = Path(args.output).expanduser().resolve()
+    out_path = Path(args.output or default_out).expanduser().resolve()
     out_path.write_text(json.dumps(cookies, ensure_ascii=False, indent=2), encoding="utf-8")
     try:
         os.chmod(out_path, 0o600)
     except OSError:
         pass
-    print(f"已导出 {len(cookies)} 条 Cookie 到: {out_path}（权限已设为 600）")
+    print(f"已导出 {len(cookies)} 条 [{args.platform}] Cookie 到: {out_path}（权限已设为 600）")
     print("请勿将此文件发送给他人或上传到公共仓库。")
 
 

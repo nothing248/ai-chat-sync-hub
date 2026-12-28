@@ -7,7 +7,7 @@
     storage: "存储设置",
     trash: "回收站与名单",
     notify: "推送设置",
-    "cookie-guide": "Cookie 获取引导",
+    "cookie-guide": "Cookie 与导出引导",
     logs: "日志查看",
     search: "全局跨平台搜索",
     cli: "Agent CLI 导入",
@@ -211,18 +211,22 @@
       const tTitle = document.getElementById("takeout-card-title");
       const tDesc = document.getElementById("takeout-card-desc");
       const tInput = document.getElementById("takeout-zip-input");
+      const tGuide = document.getElementById("btn-takeout-guide");
       if (currentPlatform === "chatgpt") {
         if (tTitle) tTitle.textContent = "导入 ChatGPT 官方导出（Data Export）";
         if (tDesc) tDesc.textContent = "上传 .zip 导出包或 conversations.json（支持分片，按会话 ID 与更新时间增量去重）";
         if (tInput) tInput.setAttribute("accept", ".zip,.json,application/zip,application/json");
+        if (tGuide) tGuide.setAttribute("data-guide-anchor", "guide-chatgpt-export");
       } else if (currentPlatform === "ai_mode") {
         if (tTitle) tTitle.textContent = "导入 Google Takeout 历史备份";
         if (tDesc) tDesc.textContent = "解析 My Activity/AI Mode/MyActivity.json 并与现有会话对齐补全回复";
         if (tInput) tInput.setAttribute("accept", ".zip,application/zip");
+        if (tGuide) tGuide.setAttribute("data-guide-anchor", "guide-takeout");
       } else {
         if (tTitle) tTitle.textContent = "导入 Google Takeout 历史备份";
         if (tDesc) tDesc.textContent = "解析 My Activity/Gemini Apps/MyActivity.json 并按 cid 自动去重";
         if (tInput) tInput.setAttribute("accept", ".zip,application/zip");
+        if (tGuide) tGuide.setAttribute("data-guide-anchor", "guide-takeout");
       }
     }
   }
@@ -1230,13 +1234,32 @@
   });
 
   document.body.addEventListener("click", (e) => {
+    const enterGuideSync = e.target.closest("[data-enter-guide-sync]");
+    if (enterGuideSync) {
+      enterPlatform(enterGuideSync.dataset.enterGuideSync, "sync");
+      return;
+    }
+    const scrollBtn = e.target.closest("[data-scroll-target]");
+    if (scrollBtn) {
+      const target = document.getElementById(scrollBtn.dataset.scrollTarget);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     const enterCard = e.target.closest("[data-enter-platform]");
     if (enterCard && !enterCard.classList.contains("nav-item")) {
       enterPlatform(enterCard.dataset.enterPlatform, "accounts");
       return;
     }
     const goto = e.target.closest("[data-goto]");
-    if (goto) switchPage(goto.dataset.goto);
+    if (goto) {
+      switchPage(goto.dataset.goto);
+      const anchorId = goto.dataset.guideAnchor;
+      if (anchorId) {
+        setTimeout(() => {
+          document.getElementById(anchorId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 60);
+      }
+    }
   });
 
   document.getElementById("btn-global-search").addEventListener("click", () => loadGlobalSearch({ reset: true }));
