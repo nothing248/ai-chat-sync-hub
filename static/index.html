@@ -416,20 +416,26 @@
 
           <div class="card">
             <div class="card-header">
-              <h2>每日定时计划</h2>
+              <h2>每日定时计划（全局默认）</h2>
             </div>
             <form id="form-schedule" class="stack-form">
               <label class="switch-row">
                 <input type="checkbox" id="schedule-enabled" />
-                <span>启用每日自动同步</span>
+                <span>全局默认启用每日自动同步</span>
               </label>
               <label class="field">
-                <span>执行时间（服务器本地时间 24 小时制）</span>
+                <span>全局默认执行时间（服务器本地时间 24 小时制）</span>
                 <input type="time" id="schedule-time" value="03:00" required />
               </label>
               <div class="muted small" id="schedule-last-date"></div>
-              <button type="submit" class="btn btn-primary">保存计划</button>
+              <button type="submit" class="btn btn-primary">保存全局默认</button>
             </form>
+            <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+              <div class="small" style="font-weight:600; margin-bottom:8px;">当前平台账号独立定时计划</div>
+              <div id="account-schedules-list" class="stack-form">
+                <div class="muted small">暂无账号</div>
+              </div>
+            </div>
           </div>
         </div>
 

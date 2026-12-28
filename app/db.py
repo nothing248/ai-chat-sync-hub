@@ -55,6 +55,9 @@ def init_db() -> None:
                 cookie_message TEXT DEFAULT '',
                 last_sync_at TEXT DEFAULT '',
                 last_sync_status TEXT DEFAULT '',
+                schedule_enabled INTEGER,
+                schedule_time TEXT NOT NULL DEFAULT '',
+                last_scheduled_date TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -159,6 +162,12 @@ def init_db() -> None:
             conn.execute("ALTER TABLE accounts ADD COLUMN source_mode TEXT NOT NULL DEFAULT 'local'")
         if "remote_host_id" not in acc_cols:
             conn.execute("ALTER TABLE accounts ADD COLUMN remote_host_id INTEGER")
+        if "schedule_enabled" not in acc_cols:
+            conn.execute("ALTER TABLE accounts ADD COLUMN schedule_enabled INTEGER")
+        if "schedule_time" not in acc_cols:
+            conn.execute("ALTER TABLE accounts ADD COLUMN schedule_time TEXT NOT NULL DEFAULT ''")
+        if "last_scheduled_date" not in acc_cols:
+            conn.execute("ALTER TABLE accounts ADD COLUMN last_scheduled_date TEXT NOT NULL DEFAULT ''")
 
         conv_cols = {r["name"] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()}
         if "platform" not in conv_cols:

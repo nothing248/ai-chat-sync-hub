@@ -632,7 +632,7 @@
 
   // 3. 同步管理
   async function loadSyncStatus() {
-    const data = await api("/api/sync/status");
+    const data = await api(`/api/sync/status?platform=${encodeURIComponent(currentPlatform)}`);
     const st = data.state;
     const pill = document.getElementById("sidebar-sync-indicator");
     const pillText = st.running ? `同步中 ${st.current_account || ""}` : "空闲";
@@ -654,8 +654,68 @@
     document.getElementById("schedule-enabled").checked = !!sched.enabled;
     document.getElementById("schedule-time").value = sched.time || "03:00";
     document.getElementById("schedule-last-date").textContent = sched.last_scheduled_date
-      ? `上次定时触发日期：${sched.last_scheduled_date}`
-      : "尚未触发过定时任务";
+      ? `上次全局触发日期：${sched.last_scheduled_date}`
+      : "尚未触发过全局定时任务";
+
+    const accListEl = document.getElementById("account-schedules-list");
+    if (accListEl) {
+      const list = (data.account_schedules || []).filter(
+        (x) => (x.platform || "gemini") === currentPlatform
+      );
+      if (!list.length) {
+        accListEl.innerHTML = '<div class="muted small">当前平台暂无账号</div>';
+      } else {
+        accListEl.innerHTML = list
+          .map((item) => {
+            const modeVal = item.schedule_enabled === null
+              ? "inherit"
+              : (item.schedule_enabled ? "on" : "off");
+            const effBadge = item.effective_enabled
+              ? `<span class="badge badge-ok">生效 ${esc(item.effective_time)}</span>`
+              : `<span class="badge badge-muted">已停用</span>`;
+            const lastInfo = item.last_scheduled_date ? ` · 上次 ${esc(item.last_scheduled_date)}` : "";
+            return `
+              <div class="inline-form" style="padding:8px 0; border-bottom:1px dashed var(--border);" data-sched-row="${item.account_id}">
+                <div style="min-width:120px; flex:1;">
+                  <div style="font-weight:600;">${esc(item.account_name)}</div>
+                  <div class="muted small">${effBadge}${lastInfo}</div>
+                </div>
+                <select class="acc-sched-mode" data-account-id="${item.account_id}">
+                  <option value="inherit" ${modeVal === "inherit" ? "selected" : ""}>跟随全局</option>
+                  <option value="on" ${modeVal === "on" ? "selected" : ""}>独立开启</option>
+                  <option value="off" ${modeVal === "off" ? "selected" : ""}>独立停用</option>
+                </select>
+                <input type="time" class="acc-sched-time" data-account-id="${item.account_id}" value="${esc(item.schedule_time || "")}" title="留空则跟随全局时间" />
+                <button type="button" class="btn btn-sm btn-secondary btn-save-acc-sched" data-account-id="${item.account_id}">保存</button>
+              </div>
+            `;
+          })
+          .join("");
+        accListEl.querySelectorAll(".btn-save-acc-sched").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const aid = Number(btn.dataset.accountId);
+            const row = accListEl.querySelector(`[data-sched-row="${aid}"]`);
+            const mode = row?.querySelector(".acc-sched-mode")?.value || "inherit";
+            const timeVal = row?.querySelector(".acc-sched-time")?.value || "";
+            const enabled = mode === "inherit" ? null : (mode === "on");
+            btn.disabled = true;
+            try {
+              await api(`/api/sync/accounts/${aid}/schedule`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ enabled, time: timeVal }),
+              });
+              showToast("已保存该账号独立定时计划");
+              await loadSyncStatus();
+            } catch (err) {
+              showToast(err.message, "err");
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+      }
+    }
   }
 
   async function loadSyncPage() {

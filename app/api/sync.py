@@ -26,16 +26,56 @@ class ScheduleUpdate(BaseModel):
     time: str
 
 
+class AccountScheduleUpdate(BaseModel):
+    enabled: bool | None = None
+    time: str = ""
+
+
+def _resolve_effective_schedule(row: dict, global_enabled: bool, global_time: str) -> dict:
+    raw_en = row.get("schedule_enabled")
+    raw_time = (row.get("schedule_time") or "").strip()
+    eff_enabled = global_enabled if raw_en is None else bool(raw_en)
+    eff_time = raw_time or global_time
+    return {
+        "account_id": row["id"],
+        "account_name": row["name"],
+        "platform": row.get("platform") or "gemini",
+        "account_enabled": bool(row.get("enabled", 1)),
+        "schedule_enabled": None if raw_en is None else bool(raw_en),
+        "schedule_time": raw_time,
+        "last_scheduled_date": (row.get("last_scheduled_date") or "").strip(),
+        "effective_enabled": eff_enabled,
+        "effective_time": eff_time,
+        "is_override": (raw_en is not None) or bool(raw_time),
+    }
+
+
 @router.get("/status")
-def get_status():
+def get_status(platform: str | None = None):
     settings = get_all_settings()
+    global_enabled = settings.get("schedule_enabled", "false") == "true"
+    global_time = (settings.get("schedule_time") or "03:00").strip()
+    with get_conn() as conn:
+        if is_valid_platform(platform):
+            rows = conn.execute(
+                "SELECT id, name, platform, enabled, schedule_enabled, schedule_time, last_scheduled_date FROM accounts WHERE platform = ? ORDER BY id ASC",
+                (platform,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, name, platform, enabled, schedule_enabled, schedule_time, last_scheduled_date FROM accounts ORDER BY id ASC"
+            ).fetchall()
+    account_schedules = [
+        _resolve_effective_schedule(dict(r), global_enabled, global_time) for r in rows
+    ]
     return {
         "state": dict(sync_state),
         "schedule": {
-            "enabled": settings.get("schedule_enabled", "false") == "true",
-            "time": settings.get("schedule_time", "03:00"),
+            "enabled": global_enabled,
+            "time": global_time,
             "last_scheduled_date": settings.get("last_scheduled_date", ""),
         },
+        "account_schedules": account_schedules,
     }
 
 
@@ -88,8 +128,35 @@ def update_schedule(payload: ScheduleUpdate):
             "schedule_time": t,
         }
     )
-    log_event("INFO", "scheduler", f"更新定时计划: enabled={payload.enabled}, time={t}")
+    log_event("INFO", "scheduler", f"更新全局默认定时计划: enabled={payload.enabled}, time={t}")
     return {"ok": True, "schedule": {"enabled": payload.enabled, "time": t}}
+
+
+@router.put("/accounts/{account_id}/schedule")
+def update_account_schedule(account_id: int, payload: AccountScheduleUpdate):
+    t = (payload.time or "").strip()
+    if t and not re.match(r"^(?:[01]\d|2[0-3]):[0-5]\d$", t):
+        raise HTTPException(status_code=400, detail="时间格式必须为 HH:MM（24小时制），或留空跟随全局")
+    en_val = None if payload.enabled is None else (1 if payload.enabled else 0)
+    with get_conn() as conn:
+        row = conn.execute("SELECT id, name, platform FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="账号不存在")
+        conn.execute(
+            "UPDATE accounts SET schedule_enabled = ?, schedule_time = ? WHERE id = ?",
+            (en_val, t, account_id),
+        )
+        updated = conn.execute(
+            "SELECT id, name, platform, enabled, schedule_enabled, schedule_time, last_scheduled_date FROM accounts WHERE id = ?",
+            (account_id,),
+        ).fetchone()
+    settings = get_all_settings()
+    global_enabled = settings.get("schedule_enabled", "false") == "true"
+    global_time = (settings.get("schedule_time") or "03:00").strip()
+    resolved = _resolve_effective_schedule(dict(updated), global_enabled, global_time)
+    mode_desc = "跟随全局" if en_val is None else ("独立开启" if en_val == 1 else "独立停用")
+    log_event("INFO", "scheduler", f"更新账号 [{row['platform']}] {row['name']} 独立定时计划: {mode_desc}, time={t or '跟随全局'}")
+    return {"ok": True, "account_schedule": resolved}
 
 
 @router.get("/history")

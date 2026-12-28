@@ -4,29 +4,59 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime
 
-from app.db import get_all_settings, set_settings
+from app.db import get_all_settings, get_conn
 from app.logging_util import log_event
 from app.sync_engine import run_sync_job, sync_state
 
 
+def get_due_scheduled_account_ids(today: str, hhmm: str) -> list[tuple[int, str, str]]:
+    """计算当前分钟到达定时计划的启用账号列表 [(account_id, name, eff_time), ...]"""
+    settings = get_all_settings()
+    global_enabled = settings.get("schedule_enabled", "false") == "true"
+    global_time = (settings.get("schedule_time") or "03:00").strip()
+
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, name, schedule_enabled, schedule_time, last_scheduled_date
+            FROM accounts
+            WHERE enabled = 1
+            ORDER BY id ASC
+            """
+        ).fetchall()
+
+    due: list[tuple[int, str, str]] = []
+    for r in rows:
+        raw_en = r["schedule_enabled"]
+        eff_enabled = global_enabled if raw_en is None else bool(raw_en)
+        eff_time = (r["schedule_time"] or "").strip() or global_time
+        last_date = (r["last_scheduled_date"] or "").strip()
+        if eff_enabled and last_date != today and eff_time == hhmm:
+            due.append((int(r["id"]), r["name"], eff_time))
+    return due
+
+
 async def scheduler_loop(stop_event: asyncio.Event) -> None:
-    log_event("INFO", "scheduler", "定时同步与 Cookie 保活调度器已启动（使用服务器本地时间）")
+    log_event("INFO", "scheduler", "定时同步与 Cookie 保活调度器已启动（支持按账号独立定时，使用服务器本地时间）")
     last_keepalive_ts = 0.0
     while not stop_event.is_set():
         try:
             settings = get_all_settings()
-            enabled = settings.get("schedule_enabled", "false") == "true"
-            schedule_time = (settings.get("schedule_time") or "03:00").strip()
-            last_date = (settings.get("last_scheduled_date") or "").strip()
-
             now = datetime.now()
             today = now.strftime("%Y-%m-%d")
             hhmm = now.strftime("%H:%M")
 
-            if enabled and last_date != today and hhmm == schedule_time and not sync_state["running"]:
-                set_settings({"last_scheduled_date": today})
-                log_event("INFO", "scheduler", f"到达定时计划 {schedule_time}，触发全量同步")
-                asyncio.create_task(run_sync_job(account_id=None, trigger_type="scheduled"))
+            if not sync_state["running"]:
+                due = get_due_scheduled_account_ids(today, hhmm)
+                if due:
+                    target_id, target_name, eff_time = due[0]
+                    with get_conn() as conn:
+                        conn.execute(
+                            "UPDATE accounts SET last_scheduled_date = ? WHERE id = ?",
+                            (today, target_id),
+                        )
+                    log_event("INFO", "scheduler", f"账号 {target_name} 到达定时计划 {eff_time}，触发单账号同步")
+                    asyncio.create_task(run_sync_job(account_id=target_id, trigger_type="scheduled"))
 
             # 轻量 Cookie 保活心跳（按 keepalive_interval_minutes 执行，默认 30 分钟）
             ka_enabled = settings.get("keepalive_enabled", "true") == "true"
