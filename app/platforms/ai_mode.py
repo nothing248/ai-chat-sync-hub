@@ -164,8 +164,94 @@ def _extract_readable_strings(obj: Any, out: list[str], seen: set[str], max_item
             _extract_readable_strings(v, out, seen, max_items)
 
 
+_IGNORED_SOURCE_SUBSTRS = (
+    "google.com/search",
+    "policies.google.com",
+    "support.google.com/websearch",
+    "accounts.google.com",
+    "myactivity.google.com",
+    "encrypted-tbn0.gstatic.com",
+    "www.gstatic.com",
+)
+
+
+def _is_valid_source_url(url: str) -> bool:
+    u = (url or "").strip()
+    if not u.startswith(("http://", "https://")):
+        return False
+    low = u.lower()
+    return not any(bad in low for bad in _IGNORED_SOURCE_SUBSTRS)
+
+
+def _extract_sources_from_html(frag: str) -> list[tuple[str, str]]:
+    """从 /async/folwr HTML 片段中提取引用来源列表 [(title, url), ...]"""
+    sources: list[tuple[str, str]] = []
+    seen_urls: set[str] = set()
+    unescaped = htmllib.unescape(frag or "")
+
+    # 1. 结构化引用来源数组：["title","snippet","https://encrypted-tbn0.gstatic.com/faviconV2...","origin",["site"],"article_url"]
+    pat = re.compile(
+        r'\["([^"]{2,240})","[^"]{0,1200}","https://encrypted-tbn0\.gstatic\.com/faviconV2[^"]*","[^"]*","?\[?"?[^"\]]*"?\]?"?,"?(https?://[^",\]\\]+)'
+    )
+    for m in pat.finditer(unescaped):
+        title = re.sub(r"\s+", " ", m.group(1)).strip()
+        url = m.group(2).replace("\\u003d", "=").replace("\\u0026", "&").strip()
+        if _is_valid_source_url(url) and url not in seen_urls and title:
+            seen_urls.add(url)
+            sources.append((title, url))
+
+    # 2. 补充结构化数组变体：["title","snippet",favicon,origin,["siteName"],"url"
+    pat2 = re.compile(
+        r'\["([^"\\]{2,240})","(?:[^"\\]|\\.)*","https://encrypted-tbn0\.gstatic\.com/faviconV2(?:[^"\\]|\\.)*","(?:[^"\\]|\\.)*",\[(?:"(?:[^"\\]|\\.)*"(?:,)?)*\],"(https?://[^"]+)"'
+    )
+    for m in pat2.finditer(unescaped):
+        title = re.sub(r"\s+", " ", m.group(1)).strip()
+        url = m.group(2).replace("\\u003d", "=").replace("\\u0026", "&").strip()
+        if _is_valid_source_url(url) and url not in seen_urls and title:
+            seen_urls.add(url)
+            sources.append((title, url))
+
+    # 3. 补充正文中显式外链 <a> 标签
+    for href, inner in re.findall(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', frag or "", flags=re.S | re.I):
+        url = htmllib.unescape(href).strip()
+        txt = re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", inner))).strip()
+        if _is_valid_source_url(url) and url not in seen_urls and len(txt) >= 2:
+            seen_urls.add(url)
+            sources.append((txt[:180], url))
+
+    return sources
+
+
+def _strip_inline_citation_cards(lines: list[str]) -> list[str]:
+    """从单轮回复末尾剥离 AI Mode 渲染的来源卡片（站点名/标题/摘要）"""
+    # 常见模式 1：单独一行 +N（如 +1, +2, +5）后面紧跟来源卡片列表
+    cut_idx = len(lines)
+    for i, ln in enumerate(lines):
+        t = ln.strip()
+        if re.match(r"^\+\d{1,2}$", t):
+            tail_non_empty = [x.strip() for x in lines[i + 1 :] if x.strip()]
+            # 若后续存在独立 "-" 分隔符或卡片结构，说明从此处开始都是来源卡片区
+            if tail_non_empty and (tail_non_empty[0] == "-" or "-" in tail_non_empty[:4]):
+                cut_idx = i
+                break
+
+    # 常见模式 2：没有 +N，但文末出现连续的单独 "-" 行（站点名/标题/摘要）
+    if cut_idx == len(lines):
+        dash_positions = [i for i, ln in enumerate(lines) if ln.strip() == "-"]
+        if len(dash_positions) >= 2:
+            first_dash = dash_positions[0]
+            # 确认是从回复后半部分开始的来源卡片
+            if first_dash >= max(3, int(len(lines) * 0.4)):
+                cut_idx = first_dash
+
+    # 回退去掉截断前紧邻的空行
+    while cut_idx > 0 and not lines[cut_idx - 1].strip():
+        cut_idx -= 1
+    return lines[:cut_idx]
+
+
 def _html_fragment_to_md(frag: str) -> str:
-    """将 /async/folwr 返回的单轮回复 HTML 转为干净 Markdown"""
+    """将 /async/folwr 返回的单轮回复 HTML 转为干净 Markdown（剥离来源卡片与角标）"""
     s = re.sub(r"<style[^>]*>.*?</style>", "", frag or "", flags=re.S | re.I)
     s = re.sub(r"<script[^>]*>.*?</script>", "", s, flags=re.S | re.I)
     s = re.sub(r"<!--.*?-->", "", s, flags=re.S)
@@ -192,8 +278,12 @@ def _html_fragment_to_md(frag: str) -> str:
     s = re.sub(r"</p>|</div>|</tr>", "\n", s, flags=re.I)
     s = re.sub(r"<[^>]+>", "", s)
     s = htmllib.unescape(s)
-    # 清理页面高亮标记与复制提示噪音
+    # 清理页面高亮标记与行内引用角标（如 \u2060Reddit·r/googlephotos\xa0+2 或 \u2060Google Help\xa0+1）
     s = s.replace("[Highlight start]", "").replace("[Highlight end]", "")
+    s = re.sub(r"\u2060[^\n]{1,64}?\s+\+\d{1,2}(?=[\s，。！？；：]|$)", "", s)
+    s = re.sub(r"\u2060[^\n·]{1,32}·[^\n\s]{1,32}(?:[\s\xa0]*\+\d{1,2})?", "", s)
+    s = re.sub(r"\u2060(?:Google Help|Reddit|Wikipedia|YouTube|GitHub|Medium|Stack Overflow)(?:[\s\xa0]*\+\d{1,2})?", "", s)
+    s = s.replace("\u2060", "")
     noise_exact = {
         "Shared", "### Shared", "0 files", "Show all", "Show less", "Show allShow less",
         "Manage your favorites", "Copy", "Good response", "Bad response", "More",
@@ -222,21 +312,26 @@ def _html_fragment_to_md(frag: str) -> str:
         if re.match(r"^\d{1,2}:\d{2}\s*(am|pm)$", t, re.I):
             continue
         out_lines.append(t)
+
+    # 剥离尾部来源卡片区块
+    out_lines = _strip_inline_citation_cards(out_lines)
     md = "\n".join(out_lines)
     md = re.sub(r"\n{3,}", "\n\n", md).strip()
     return md
 
 
-def parse_folwr_turns(html_text: str) -> list[tuple[str, str]]:
-    """从 /async/folwr HTML 响应中提取完整多轮 (role, text) 列表"""
+def parse_folwr_turns(html_text: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """从 /async/folwr HTML 响应中提取完整多轮 (role, text) 与文末去重引用来源 [(title, url)]"""
     if not html_text:
-        return []
+        return [], []
     you_matches = list(
         re.finditer(r'<h2[^>]*data-rfsp="1"[^>]*>\s*You said:\s*(.*?)</h2>', html_text, re.S)
     )
     if not you_matches:
-        return []
+        return [], []
     turns: list[tuple[str, str]] = []
+    all_sources: list[tuple[str, str]] = []
+    seen_urls: set[str] = set()
     for i, m in enumerate(you_matches):
         user_q = htmllib.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip()
         if user_q:
@@ -245,34 +340,38 @@ def parse_folwr_turns(html_text: str) -> list[tuple[str, str]]:
         rp = seg.find("AI Mode reply for")
         if rp != -1:
             seg = seg[rp:]
+        for title, url in _extract_sources_from_html(seg):
+            if url not in seen_urls:
+                seen_urls.add(url)
+                all_sources.append((title, url))
         model_md = _html_fragment_to_md(seg)
         if model_md:
             turns.append(("model", model_md))
-    return turns
+    return turns, all_sources
 
 
 async def fetch_thread_full_turns(
     client: httpx.AsyncClient,
     thread: dict[str, Any],
     delay: float = 2.0,
-) -> tuple[list[tuple[str, str]] | None, bool]:
-    """通过 search?udm=50 + /async/folwr 拉取单个 AI Mode 会话的完整多轮问答。
+) -> tuple[list[tuple[str, str]] | None, list[tuple[str, str]], bool]:
+    """通过 search?udm=50 + /async/folwr 拉取单个 AI Mode 会话的完整多轮问答与引用来源。
 
-    返回 (turns_or_none, rate_limited)。日志严禁打印 Cookie 值或含 mstk 的完整 URL。
+    返回 (turns_or_none, sources, rate_limited)。日志严禁打印 Cookie 值或含 mstk 的完整 URL。
     """
     mtid = thread.get("mtid") or ""
     mstk = thread.get("mstk") or ""
     if not mtid or not mstk:
-        return None, False
+        return None, [], False
 
     page_resp = await client.get(
         "https://www.google.com/search",
         params={"udm": "50", "mtid": mtid, "mstk": mstk, "csuir": "1"},
     )
     if page_resp.status_code == 429:
-        return None, True
+        return None, [], True
     if page_resp.status_code != 200:
-        return None, False
+        return None, [], False
 
     html_text = page_resp.text
 
@@ -287,7 +386,7 @@ async def fetch_thread_full_turns(
     srtst = _attr("srtst")
     xsrf = _attr("xsrf-folwr-token")
     if not all([garc, mlro, mlros, ei, xsrf]):
-        return None, False
+        return None, [], False
 
     await asyncio.sleep(max(0.8, delay * 0.6) + random.uniform(0.1, 0.4))
 
@@ -310,14 +409,14 @@ async def fetch_thread_full_turns(
     async_param = f"_fmt:adl,_xsrf:{urllib.parse.quote(xsrf, safe='')}"
     folwr_resp = await client.get(f"https://www.google.com/async/folwr?{qs}&async={async_param}")
     if folwr_resp.status_code == 429:
-        return None, True
+        return None, [], True
     if folwr_resp.status_code != 200:
-        return None, False
+        return None, [], False
 
-    turns = parse_folwr_turns(folwr_resp.text)
+    turns, sources = parse_folwr_turns(folwr_resp.text)
     if not turns or not any(role == "model" for role, _ in turns):
-        return None, False
-    return turns, False
+        return None, [], False
+    return turns, sources, False
 
 
 def _write_aimode_markdown(
@@ -325,6 +424,7 @@ def _write_aimode_markdown(
     account_name: str,
     thread: dict[str, Any],
     turns: list[tuple[str, str]] | None = None,
+    sources: list[tuple[str, str]] | None = None,
 ) -> tuple[str, int, str, bool]:
     from app.sync_engine import sanitize_account_dir, sanitize_filename
 
@@ -360,6 +460,11 @@ def _write_aimode_markdown(
         for role, text in turns:
             lines += [f"## {role}", "", text, ""]
             turn_count += 1
+        if sources:
+            lines += ["## 引用来源", ""]
+            for title, url in sources:
+                lines.append(f"- [{title}]({url})")
+            lines.append("")
     else:
         if thread["first_query"]:
             lines += ["## user", "", thread["first_query"], ""]
@@ -565,10 +670,11 @@ async def sync_aimode_account(
                 sync_state["last_message"] = f"同步 AI Mode {account_name}: {idx}/{len(collected)} - {thread['title'][:24]}"
 
                 turns: list[tuple[str, str]] | None = None
+                sources: list[tuple[str, str]] = []
                 if fetch_details and not rate_limited and thread.get("mstk"):
                     try:
                         await asyncio.sleep(delay + random.uniform(0.2, 0.8))
-                        turns, got_429 = await fetch_thread_full_turns(client, thread, delay=delay)
+                        turns, sources, got_429 = await fetch_thread_full_turns(client, thread, delay=delay)
                         if got_429:
                             rate_limited = True
                             error_category = "rate_limit"
@@ -580,7 +686,7 @@ async def sync_aimode_account(
                 change_status = "updated" if old else "new"
                 try:
                     file_path, turn_count, conv_date, has_model_reply = _write_aimode_markdown(
-                        storage_root, account_name, thread, turns=turns
+                        storage_root, account_name, thread, turns=turns, sources=sources
                     )
                     if old and old.get("file_path") and old["file_path"] != file_path:
                         try:
@@ -593,6 +699,8 @@ async def sync_aimode_account(
                             "mtid": thread["mtid"],
                             "has_followup": thread["has_followup"],
                             "has_model_reply": has_model_reply,
+                            "citations_clean": has_model_reply,
+                            "sources_count": len(sources),
                         },
                         ensure_ascii=False,
                     )
@@ -751,7 +859,7 @@ async def backfill_aimode_replies(
             meta = json.loads(r["extra_meta"] or "{}")
         except Exception:
             pass
-        if not meta.get("has_model_reply"):
+        if not meta.get("has_model_reply") or not meta.get("citations_clean"):
             need_cids[r["cid"]] = dict(r)
 
     if not need_cids:
@@ -811,18 +919,19 @@ async def backfill_aimode_replies(
                 sync_state["current_progress"] = idx
                 sync_state["last_message"] = f"回填 AI Mode {idx}/{len(targets)}: {thread['title'][:24]}"
                 try:
-                    turns, got_429 = await fetch_thread_full_turns(client, thread, delay=delay)
+                    turns, sources, got_429 = await fetch_thread_full_turns(client, thread, delay=delay)
                     if got_429:
                         rate_limited = True
                         log_event("WARNING", "ai_mode", f"回填在第 {idx}/{len(targets)} 条触发 HTTP 429，已安全暂停（已成功 {filled} 条）")
                         break
                     if not turns:
                         failed += 1
+                        print(f"[{idx}/{len(targets)}] SKIP (no turns) {thread['title'][:36]}", flush=True)
                         await asyncio.sleep(delay)
                         continue
                     old_row = need_cids[thread["cid"]]
                     file_path, turn_count, conv_date, has_model_reply = _write_aimode_markdown(
-                        storage_root, account_name, thread, turns=turns
+                        storage_root, account_name, thread, turns=turns, sources=sources
                     )
                     if old_row.get("file_path") and old_row["file_path"] != file_path:
                         try:
@@ -834,6 +943,8 @@ async def backfill_aimode_replies(
                             "mtid": thread["mtid"],
                             "has_followup": thread["has_followup"],
                             "has_model_reply": has_model_reply,
+                            "citations_clean": True,
+                            "sources_count": len(sources),
                         },
                         ensure_ascii=False,
                     )
@@ -858,6 +969,10 @@ async def backfill_aimode_replies(
                             ),
                         )
                     filled += 1
+                    print(
+                        f"[{idx}/{len(targets)}] OK turns={turn_count} sources={len(sources)} filled={filled} failed={failed} | {thread['title'][:36]}",
+                        flush=True,
+                    )
                 except Exception as exc:
                     failed += 1
                     log_event("WARNING", "ai_mode", f"回填会话失败 mtid={thread['mtid']}: {exc}")
