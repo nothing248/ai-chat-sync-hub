@@ -471,6 +471,11 @@
       "msg.backfill_stopped": "已收到停止信号（当前完整 {complete}/{total}，{rate}%）",
       "msg.backfill_restart_paused": "服务重启暂停，待恢复冷却至 {until} 后自动续传（当前 {complete}/{total}）",
       "msg.backup_restored": "恢复完成（{cookies} 个 Cookie，{exports} 个导出文件，回滚快照：{snapshot}）",
+      "takeout.pick_file": "选择文件",
+      "takeout.no_file": "未选择文件",
+      "filter.date_title": "按日期筛选",
+      "storage.stats_zero": "文件数：0 · 占用空间：0 B",
+      "backup.restore_note": "恢复前会自动在本地 <code>data/backup_before_restore_*</code> 生成回滚快照，Cookie 文件自动恢复 <code>600</code> 权限。",
     },
     "en-US": {
       "brand.sub": "Multi-Platform Sync Hub",
@@ -934,6 +939,11 @@
       "msg.backfill_stopped": "Stop signal received ({complete}/{total} complete, {rate}%)",
       "msg.backfill_restart_paused": "Paused for service restart; resumes after {until} ({complete}/{total} complete)",
       "msg.backup_restored": "Restore complete ({cookies} cookies, {exports} export files, rollback snapshot: {snapshot})",
+      "takeout.pick_file": "Choose File",
+      "takeout.no_file": "No file chosen",
+      "filter.date_title": "Filter by date",
+      "storage.stats_zero": "Files: 0 · Size: 0 B",
+      "backup.restore_note": "A local rollback snapshot is created at <code>data/backup_before_restore_*</code> before restoring, and cookie files automatically keep <code>600</code> permissions.",
     },
   };
 
@@ -958,6 +968,10 @@
     root.querySelectorAll("[data-i18n]").forEach((el) => {
       const key = el.getAttribute("data-i18n");
       if (key) el.textContent = t(key, el.textContent);
+    });
+    root.querySelectorAll("[data-i18n-html]").forEach((el) => {
+      const key = el.getAttribute("data-i18n-html");
+      if (key) el.innerHTML = t(key, el.innerHTML);
     });
     root.querySelectorAll("[data-i18n-title]").forEach((el) => {
       const key = el.getAttribute("data-i18n-title");

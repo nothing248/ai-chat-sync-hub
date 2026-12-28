@@ -1000,6 +1000,40 @@ body {
   padding: 12px;
 }
 
+/* 自定义文件选择控件（替代浏览器原生语言文案） */
+.file-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: nowrap;
+}
+
+.file-picker .btn {
+  flex-shrink: 0;
+}
+
+.file-picker-name {
+  min-width: 0;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sr-only-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .row-between {
   display: flex;
   justify-content: space-between;

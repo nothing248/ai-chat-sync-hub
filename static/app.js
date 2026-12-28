@@ -1748,11 +1748,30 @@
   document.getElementById("btn-sync-stop")?.addEventListener("click", async () => {
     try {
       const res = await api("/api/sync/stop", { method: "POST" });
-      showToast(res.message);
+      showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
     } catch (err) {
       showToast(err.message, "err");
     }
   });
+
+  // 自定义文件选择控件（替代原生文件选择器文案）
+  const takeoutFileInput = document.getElementById("takeout-zip-input");
+  const takeoutFileName = document.getElementById("takeout-file-name");
+  function syncTakeoutFileLabel() {
+    if (!takeoutFileName) return;
+    const f = takeoutFileInput?.files?.[0];
+    if (f) {
+      takeoutFileName.removeAttribute("data-i18n");
+      takeoutFileName.textContent = f.name;
+    } else {
+      takeoutFileName.setAttribute("data-i18n", "takeout.no_file");
+      takeoutFileName.textContent = tr("takeout.no_file", "未选择文件");
+    }
+  }
+  document.getElementById("btn-takeout-pick")?.addEventListener("click", () => {
+    takeoutFileInput?.click();
+  });
+  takeoutFileInput?.addEventListener("change", syncTakeoutFileLabel);
 
   // 导入 Google Takeout ZIP
   document.getElementById("form-takeout-import").addEventListener("submit", async (e) => {
@@ -1806,6 +1825,7 @@
         compInfo;
       showToast(tr("toast.import_done").replace("{a}", data.added_count).replace("{s}", data.skipped_count));
       document.getElementById("takeout-zip-input").value = "";
+      syncTakeoutFileLabel();
       await loadSyncPage();
     } catch (err) {
       resEl.textContent = tr("takeout.failed_tpl", "❌ 导入失败：{msg}").replace("{msg}", err.message);
