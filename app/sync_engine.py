@@ -136,8 +136,15 @@ async def check_and_record_account_cookie(account_id: int) -> dict[str, Any]:
         raise ValueError("账号不存在")
 
     checked_at = now_str()
+    platform = row["platform"] if "platform" in row.keys() and row["platform"] else "gemini"
     if not row["cookie_path"] or not Path(row["cookie_path"]).exists():
         res = {"valid": False, "status": "missing", "message": "尚未上传 cookie 文件"}
+    elif platform == "ai_mode":
+        from app.platforms.ai_mode import probe_google_login
+
+        _, jar = load_cookie_data_and_jar(row["cookie_path"])
+        raw = await probe_google_login(jar)
+        res = {"valid": raw["valid"], "status": raw["status"], "message": raw["message"]}
     else:
         raw = await check_cookie_validity(row["cookie_path"])
         res = {"valid": raw["valid"], "status": raw["status"], "message": raw["message"]}
@@ -234,7 +241,7 @@ def _write_markdown(
     hist: Any,
 ) -> tuple[str, int, str]:
     conv_date = _format_conv_date(float(chat.timestamp or 0.0))
-    account_dir = storage_root / sanitize_account_dir(account_name)
+    account_dir = storage_root / "gemini" / sanitize_account_dir(account_name)
     account_dir.mkdir(parents=True, exist_ok=True)
     safe_title = sanitize_filename(chat.title, fallback=chat.cid[-8:])
     cid_tail = (chat.cid or "")[-8:]
@@ -274,11 +281,11 @@ def _write_markdown(
 
 
 def _save_account_ledger(storage_root: Path, account_name: str, account_id: int) -> None:
-    account_dir = storage_root / sanitize_account_dir(account_name)
+    account_dir = storage_root / "gemini" / sanitize_account_dir(account_name)
     account_dir.mkdir(parents=True, exist_ok=True)
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT cid, remote_timestamp, title, file_path, last_synced_at FROM conversations WHERE account_id = ?",
+            "SELECT cid, remote_timestamp, title, file_path, last_synced_at FROM conversations WHERE account_id = ? AND platform = 'gemini'",
             (account_id,),
         ).fetchall()
     ledger = {
@@ -363,8 +370,8 @@ async def sync_single_account(
     with get_conn() as conn:
         cur = conn.execute(
             """
-            INSERT INTO sync_runs (account_id, account_name, trigger_type, status, started_at)
-            VALUES (?, ?, ?, 'running', ?)
+            INSERT INTO sync_runs (platform, account_id, account_name, trigger_type, status, started_at)
+            VALUES ('gemini', ?, ?, ?, 'running', ?)
             """,
             (account_id, account_name, trigger_type, started_at),
         )
@@ -501,10 +508,10 @@ async def sync_single_account(
                     conn.execute(
                         """
                         INSERT INTO conversations (
-                            account_id, cid, title, is_pinned, remote_timestamp,
+                            platform, account_id, cid, title, is_pinned, remote_timestamp,
                             conv_date, file_path, turn_count, change_status,
                             first_synced_at, last_synced_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES ('gemini', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(account_id, cid) DO UPDATE SET
                             title = excluded.title,
                             is_pinned = excluded.is_pinned,
@@ -616,23 +623,31 @@ async def sync_single_account(
 
 async def run_sync_job(
     account_id: int | None = None,
+    platform: str | None = None,
     trigger_type: str = "manual",
     max_items: int | None = None,
 ) -> list[dict[str, Any]]:
-    """执行单账号或全部启用账号同步任务"""
+    """执行单账号、单平台或全部启用账号同步任务（按 platform 分发引擎）"""
     if _sync_run_lock.locked():
         log_event("WARNING", "sync", "已有同步任务在运行中，跳过重复触发")
         return []
 
     async with _sync_run_lock:
-        if account_id is not None:
-            target_ids = [account_id]
-        else:
-            with get_conn() as conn:
+        with get_conn() as conn:
+            if account_id is not None:
                 rows = conn.execute(
-                    "SELECT id FROM accounts WHERE enabled = 1 ORDER BY id ASC"
+                    "SELECT id, platform FROM accounts WHERE id = ?", (account_id,)
                 ).fetchall()
-            target_ids = [r["id"] for r in rows]
+            elif platform:
+                rows = conn.execute(
+                    "SELECT id, platform FROM accounts WHERE enabled = 1 AND platform = ? ORDER BY id ASC",
+                    (platform,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, platform FROM accounts WHERE enabled = 1 ORDER BY id ASC"
+                ).fetchall()
+        targets = [(r["id"], r["platform"] or "gemini") for r in rows]
 
         sync_state.update(
             {
@@ -640,30 +655,35 @@ async def run_sync_job(
                 "trigger_type": trigger_type,
                 "current_account": "",
                 "accounts_done": 0,
-                "accounts_total": len(target_ids),
+                "accounts_total": len(targets),
                 "current_progress": 0,
                 "current_total": 0,
                 "started_at": now_str(),
-                "last_message": "准备同步..." if target_ids else "没有可同步的启用账号",
+                "last_message": "准备同步..." if targets else "没有可同步的启用账号",
                 "stop_requested": False,
             }
         )
 
         results: list[dict[str, Any]] = []
         try:
-            for idx, aid in enumerate(target_ids):
+            for idx, (aid, plat) in enumerate(targets):
                 if sync_state.get("stop_requested"):
                     break
-                res = await sync_single_account(aid, trigger_type=trigger_type, max_items=max_items)
+                if plat == "ai_mode":
+                    from app.platforms.ai_mode import sync_aimode_account
+
+                    res = await sync_aimode_account(aid, trigger_type=trigger_type, max_items=max_items)
+                else:
+                    res = await sync_single_account(aid, trigger_type=trigger_type, max_items=max_items)
                 results.append(res)
                 sync_state["accounts_done"] = idx + 1
 
             if results:
-                lines = [f"[Gemini同步看板] 同步汇总 ({trigger_type})"]
+                lines = [f"[多平台同步看板] 同步汇总 ({trigger_type})"]
                 for r in results:
                     if "status" in r:
                         lines.append(
-                            f"- {r['account_name']}: {r['status']} (新增{r['added']}/变更{r['updated']}/未变{r['unchanged']}/失败{r['failed']})"
+                            f"- [{r.get('platform', 'gemini')}] {r['account_name']}: {r['status']} (新增{r['added']}/变更{r['updated']}/未变{r['unchanged']}/失败{r['failed']})"
                         )
                         if r.get("error_message"):
                             lines.append(f"  原因: {r['error_message'][:120]}")

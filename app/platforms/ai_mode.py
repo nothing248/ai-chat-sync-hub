@@ -1,0 +1,565 @@
+"""Google Search AI Mode 同步引擎（基于 AimThreadsService ListThreads/GetThread）
+
+参考 REPORT.md 实测约束：
+1. ListThreads 在 Cookie 失效时静默返回 HTTP 200 + []，因此同步前必须做独立登录态探活。
+2. 分页游标位于响应顶层 res[5]，回填至 reqpld[4]（[null, page_size, 0, null, page_token]）。
+3. 列表严格按更新时间 item[6] 降序排列，支持 cid + updated 增量同步与提前终止翻页。
+4. GetThread 需携带 mtid/mstk/csuir=1/udm=50 query 参数，且对高频请求敏感（HTTP 429）。
+5. 严格限速与随机抖动，遇 HTTP 429 立即指数退避或安全中止本轮。
+6. 日志严禁输出 Cookie 值或带 mstk 的完整敏感 URL。
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import random
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from app.config import DEFAULT_STORAGE_ROOT
+from app.db import get_all_settings, get_conn, now_str
+from app.logging_util import log_event
+from app.notify import send_telegram_message
+
+AIM_BASE = "https://www.google.com/httpservice/web/AimThreadsService"
+XSSI_PREFIX_RE = re.compile(r"^\)\]\}'\s*")
+DEFAULT_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Referer": "https://www.google.com/search?udm=50",
+    "Accept": "application/json, text/plain, */*",
+}
+
+
+def _strip_xssi_json(text: str) -> Any:
+    cleaned = XSSI_PREFIX_RE.sub("", text or "", count=1)
+    return json.loads(cleaned)
+
+
+def _pair_to_ts(val: Any) -> float:
+    if isinstance(val, list) and len(val) >= 1 and isinstance(val[0], (int, float)):
+        sec = float(val[0])
+        nanos = float(val[1]) if len(val) >= 2 and isinstance(val[1], (int, float)) else 0.0
+        return sec + nanos / 1e9
+    return 0.0
+
+
+def _ts_to_date(ts: float) -> str:
+    if ts > 0:
+        try:
+            return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+        except (OSError, OverflowError, ValueError):
+            pass
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _ts_to_iso(ts: float) -> str:
+    if ts > 0:
+        try:
+            return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        except (OSError, OverflowError, ValueError):
+            pass
+    return ""
+
+
+async def probe_google_login(jar: httpx.Cookies) -> dict[str, Any]:
+    """独立登录态探活：禁止仅凭 ListThreads 返回 [] 判定登录态。
+
+    优先检查 myaccount.google.com（有效则 HTTP 200 且不跳转 /intro）；
+    若网络抖动则降级检查 gemini.google.com/app 是否存在 SNlM0e。
+    """
+    try:
+        async with httpx.AsyncClient(
+            cookies=jar, headers=DEFAULT_HEADERS, timeout=25, follow_redirects=False
+        ) as client:
+            r = await client.get("https://myaccount.google.com/")
+        loc = (r.headers.get("location") or "").lower()
+        if r.status_code == 200:
+            return {"valid": True, "status": "valid", "message": "Google 登录态有效（myaccount 200）"}
+        if r.status_code in (301, 302, 303, 307, 308) and "/intro" in loc:
+            return {
+                "valid": False,
+                "status": "invalid",
+                "message": "Google 登录态已失效（myaccount 重定向至 /intro）",
+            }
+    except Exception:
+        pass
+
+    try:
+        async with httpx.AsyncClient(
+            cookies=jar, headers=DEFAULT_HEADERS, timeout=25, follow_redirects=True
+        ) as client:
+            r = await client.get("https://gemini.google.com/app")
+        if re.search(r'"SNlM0e":\s*"(.*?)"', r.text):
+            return {"valid": True, "status": "valid", "message": "Google 登录态有效（SNlM0e 存在）"}
+        return {
+            "valid": False,
+            "status": "invalid",
+            "message": f"Google 登录态已失效（HTTP {r.status_code}，未检测到 SNlM0e）",
+        }
+    except Exception as exc:
+        return {"valid": False, "status": "error", "message": f"登录态探活异常: {exc}"}
+
+
+def parse_thread_item(item: Any) -> dict[str, Any] | None:
+    """解析 ListThreads 返回的 32 元素线程摘要数组（带 schema 断言保护）"""
+    if not isinstance(item, list) or len(item) < 22:
+        return None
+    ref = item[0]
+    if not isinstance(ref, list) or len(ref) < 2:
+        return None
+    mstk = str(ref[0] or "")
+    mtid = str(ref[1] or "")
+    if not mtid:
+        return None
+    title = str(item[1] or item[21] or "") if len(item) > 21 else str(item[1] or "")
+    created_ts = _pair_to_ts(item[5] if len(item) > 5 else None)
+    updated_ts = _pair_to_ts(item[6] if len(item) > 6 else None) or created_ts
+    latest_followup = str(item[10] or "") if len(item) > 10 and item[10] else ""
+    first_query = str(item[20] or "") if len(item) > 20 and item[20] else ""
+    has_followup = bool(item[31]) if len(item) > 31 else bool(latest_followup)
+    thumb_url = str(item[2] or "") if len(item) > 2 and item[2] else ""
+    return {
+        "mtid": mtid,
+        "mstk": mstk,
+        "cid": f"aim_{mtid}",
+        "title": title.strip() or (first_query.strip()[:50] or mtid),
+        "created_ts": created_ts,
+        "updated_ts": updated_ts,
+        "first_query": first_query.strip(),
+        "latest_followup": latest_followup.strip(),
+        "has_followup": has_followup,
+        "thumb_url": thumb_url,
+    }
+
+
+def _extract_readable_strings(obj: Any, out: list[str], seen: set[str], max_items: int = 120) -> None:
+    """安全提取 GetThread 返回中的可读对话文本（过滤令牌/URL/短哈希）"""
+    if len(out) >= max_items:
+        return
+    if isinstance(obj, str):
+        s = obj.strip()
+        if (
+            len(s) >= 24
+            and not s.startswith(("http://", "https://", "AUtExf", "c0,"))
+            and " " in s
+            or (len(s) >= 16 and re.search(r"[\u4e00-\u9fff]", s))
+        ):
+            if s not in seen and "mstk" not in s.lower() and "mtid" not in s.lower():
+                seen.add(s)
+                out.append(s)
+    elif isinstance(obj, list):
+        for el in obj:
+            _extract_readable_strings(el, out, seen, max_items)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            _extract_readable_strings(v, out, seen, max_items)
+
+
+def _write_aimode_markdown(
+    storage_root: Path,
+    account_name: str,
+    thread: dict[str, Any],
+    detail_texts: list[str] | None = None,
+) -> tuple[str, int, str]:
+    from app.sync_engine import sanitize_account_dir, sanitize_filename
+
+    updated_ts = float(thread["updated_ts"] or 0.0)
+    created_ts = float(thread["created_ts"] or 0.0)
+    conv_date = _ts_to_date(updated_ts or created_ts)
+    account_dir = storage_root / "ai_mode" / sanitize_account_dir(account_name)
+    account_dir.mkdir(parents=True, exist_ok=True)
+    safe_title = sanitize_filename(thread["title"], fallback=thread["mtid"][-8:])
+    filename = f"{conv_date}_{safe_title}_{thread['mtid'][-8:]}.md"
+    filepath = account_dir / filename
+
+    lines = [
+        f"# {thread['title']}",
+        "",
+        f"- platform: ai_mode",
+        f"- cid: {thread['cid']}",
+        f"- mtid: {thread['mtid']}",
+        f"- timestamp: {updated_ts}",
+        f"- created_at: {_ts_to_iso(created_ts)}",
+        f"- updated_at: {_ts_to_iso(updated_ts)}",
+        f"- account: {account_name}",
+        f"- has_followup: {bool(thread['has_followup'])}",
+        "",
+        "---",
+        "",
+    ]
+
+    turn_count = 0
+    if thread["first_query"]:
+        lines += ["## user（首轮提问）", "", thread["first_query"], ""]
+        turn_count += 1
+    if thread["latest_followup"] and thread["latest_followup"] != thread["first_query"]:
+        lines += ["## user（最新追问）", "", thread["latest_followup"], ""]
+        turn_count += 1
+    if detail_texts:
+        lines += ["## model（Thread 详情摘要）", ""]
+        for snippet in detail_texts:
+            lines += [snippet, ""]
+        turn_count += 1
+    elif not turn_count:
+        lines += ["_（列表摘要无正文内容）_", ""]
+
+    filepath.write_text("\n".join(lines), encoding="utf-8")
+    return str(filepath), turn_count, conv_date
+
+
+def _save_aimode_ledger(storage_root: Path, account_name: str, account_id: int) -> None:
+    from app.sync_engine import sanitize_account_dir
+
+    account_dir = storage_root / "ai_mode" / sanitize_account_dir(account_name)
+    account_dir.mkdir(parents=True, exist_ok=True)
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT cid, remote_timestamp, title, file_path, last_synced_at FROM conversations WHERE account_id = ? AND platform = 'ai_mode'",
+            (account_id,),
+        ).fetchall()
+    ledger = {
+        r["cid"]: {
+            "timestamp": r["remote_timestamp"],
+            "title": r["title"],
+            "file_path": r["file_path"],
+            "last_synced_at": r["last_synced_at"],
+        }
+        for r in rows
+    }
+    (account_dir / "ledger.json").write_text(
+        json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+async def sync_aimode_account(
+    account_id: int,
+    trigger_type: str = "manual",
+    max_items: int | None = None,
+) -> dict[str, Any]:
+    """同步单个 Google AI Mode 账号（限速、防 429 退避、cid+updated 增量）"""
+    from app.sync_engine import classify_sync_error, load_cookie_data_and_jar, sync_state
+
+    with get_conn() as conn:
+        acc = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+    if not acc:
+        return {"ok": False, "error": "账号不存在", "account_id": account_id}
+
+    account_name = acc["name"]
+    started_at = now_str()
+    sync_state["current_account"] = f"{account_name} (AI Mode)"
+    sync_state["current_progress"] = 0
+    sync_state["current_total"] = 0
+    sync_state["last_message"] = f"正在探活 AI Mode 账号 {account_name} 的 Google 登录态..."
+
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO sync_runs (platform, account_id, account_name, trigger_type, status, started_at)
+            VALUES ('ai_mode', ?, ?, ?, 'running', ?)
+            """,
+            (account_id, account_name, trigger_type, started_at),
+        )
+        run_id = cur.lastrowid
+
+    log_event("INFO", "ai_mode", f"开始同步 AI Mode 账号 {account_name} (trigger={trigger_type}, run_id={run_id})")
+
+    settings = get_all_settings()
+    storage_root = Path(settings.get("storage_root") or str(DEFAULT_STORAGE_ROOT))
+    storage_root.mkdir(parents=True, exist_ok=True)
+    delay = max(1.0, float(settings.get("aimode_delay_seconds") or 2.5))
+    fetch_details = settings.get("aimode_fetch_details", "true") == "true"
+
+    added = 0
+    updated = 0
+    unchanged = 0
+    failed = 0
+    total_found = 0
+    rate_limited = False
+    error_category = ""
+    error_message = ""
+    status = "success"
+
+    try:
+        cookie_path = acc["cookie_path"]
+        if not cookie_path or not Path(cookie_path).exists():
+            raise RuntimeError("尚未上传或关联 Google Cookie 文件")
+
+        _, jar = load_cookie_data_and_jar(cookie_path)
+
+        # 1. 独立探活（严禁跳过）
+        probe = await probe_google_login(jar)
+        checked_at = now_str()
+        with get_conn() as conn:
+            conn.execute(
+                """
+                UPDATE accounts
+                SET cookie_status = ?, cookie_checked_at = ?, cookie_message = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (probe["status"], checked_at, probe["message"], checked_at, account_id),
+            )
+        if not probe["valid"]:
+            raise RuntimeError(probe["message"])
+
+        with get_conn() as conn:
+            existing_rows = conn.execute(
+                "SELECT cid, remote_timestamp, file_path FROM conversations WHERE account_id = ? AND platform = 'ai_mode'",
+                (account_id,),
+            ).fetchall()
+        existing_map = {r["cid"]: dict(r) for r in existing_rows}
+
+        # 2. 分页拉取 ListThreads（按 updated 降序，支持增量早停）
+        page_token: str | None = None
+        collected: list[dict[str, Any]] = []
+        seen_mtids: set[str] = set()
+        page_size = min(50, max_items) if max_items and max_items > 0 else 50
+        max_pages = 20
+        stop_early = False
+
+        async with httpx.AsyncClient(
+            cookies=jar, headers=DEFAULT_HEADERS, timeout=30, follow_redirects=True
+        ) as client:
+            for page_idx in range(max_pages):
+                if sync_state.get("stop_requested"):
+                    status = "partial"
+                    error_message = "收到停止请求，已中止剩余会话"
+                    break
+
+                reqpld = [None, page_size, 0] if not page_token else [None, page_size, 0, None, page_token]
+                url = f"{AIM_BASE}/ListThreads"
+                sync_state["last_message"] = f"正在拉取 AI Mode 列表（第 {page_idx + 1} 页，已获 {len(collected)} 条）..."
+
+                resp = await client.get(url, params={"reqpld": json.dumps(reqpld, separators=(",", ":"))})
+                if resp.status_code == 429:
+                    rate_limited = True
+                    error_category = "rate_limit"
+                    error_message = f"ListThreads 触发 HTTP 429 限流（第 {page_idx + 1} 页），已安全停止以避免风控"
+                    log_event("WARNING", "ai_mode", error_message)
+                    break
+                if resp.status_code != 200:
+                    raise RuntimeError(f"ListThreads 返回异常 HTTP {resp.status_code}")
+
+                payload = _strip_xssi_json(resp.text)
+                if not isinstance(payload, list) or not payload:
+                    break
+                raw_items = payload[0] if isinstance(payload[0], list) else []
+                if not raw_items:
+                    break
+
+                new_in_page = 0
+                unchanged_streak = 0
+                for raw_item in raw_items:
+                    parsed = parse_thread_item(raw_item)
+                    if not parsed:
+                        log_event("WARNING", "ai_mode", "发现疑似 schema 漂移的 ListThreads 条目，已跳过")
+                        continue
+                    if parsed["mtid"] in seen_mtids:
+                        continue
+                    seen_mtids.add(parsed["mtid"])
+                    total_found += 1
+
+                    old = existing_map.get(parsed["cid"])
+                    if old and old.get("file_path") and Path(old["file_path"]).exists():
+                        if parsed["updated_ts"] <= float(old["remote_timestamp"]) + 1e-6:
+                            unchanged += 1
+                            unchanged_streak += 1
+                            continue
+                    collected.append(parsed)
+                    new_in_page += 1
+
+                    if max_items and max_items > 0 and len(collected) >= max_items:
+                        stop_early = True
+                        break
+
+                if stop_early:
+                    break
+                # 增量早停：若整页全部已存在且未变更，列表严格按 updated 降序，无需继续翻页
+                if existing_map and new_in_page == 0 and unchanged_streak >= len(raw_items):
+                    log_event("INFO", "ai_mode", f"账号 {account_name} 增量同步命中未变更页，提前结束翻页")
+                    break
+
+                next_tok = payload[5] if len(payload) > 5 and isinstance(payload[5], str) and payload[5] else None
+                if not next_tok:
+                    break
+                page_token = next_tok
+                await asyncio.sleep(delay + random.uniform(0.2, 0.8))
+
+            # 3. 逐条入库（可选低频调用 GetThread 获取详情摘要）
+            sync_state["current_total"] = len(collected)
+            for idx, thread in enumerate(collected, start=1):
+                if sync_state.get("stop_requested"):
+                    status = "partial"
+                    error_message = "收到停止请求，已中止剩余会话"
+                    break
+
+                sync_state["current_progress"] = idx
+                sync_state["last_message"] = f"同步 AI Mode {account_name}: {idx}/{len(collected)} - {thread['title'][:24]}"
+
+                detail_texts: list[str] | None = None
+                if fetch_details and not rate_limited and thread.get("mstk"):
+                    try:
+                        await asyncio.sleep(delay + random.uniform(0.3, 1.0))
+                        # 注意：日志绝不打印含 mstk 的完整 URL
+                        gt_resp = await client.get(
+                            f"{AIM_BASE}/GetThread",
+                            params={
+                                "reqpld": json.dumps([[thread["mstk"], thread["mtid"]]], separators=(",", ":")),
+                                "mtid": thread["mtid"],
+                                "mstk": thread["mstk"],
+                                "csuir": "1",
+                                "udm": "50",
+                            },
+                        )
+                        if gt_resp.status_code == 429:
+                            rate_limited = True
+                            error_category = "rate_limit"
+                            log_event("WARNING", "ai_mode", "GetThread 触发 HTTP 429，后续会话仅保存列表摘要并停止详情请求")
+                        elif gt_resp.status_code == 200 and len(gt_resp.text) > 20:
+                            gt_data = _strip_xssi_json(gt_resp.text)
+                            extracted: list[str] = []
+                            seen_txt: set[str] = {thread["first_query"], thread["latest_followup"]}
+                            _extract_readable_strings(gt_data, extracted, seen_txt)
+                            if extracted:
+                                detail_texts = extracted
+                    except Exception as exc:
+                        log_event("WARNING", "ai_mode", f"GetThread 异常（已降级保存列表摘要）mtid={thread['mtid']}: {exc}")
+
+                old = existing_map.get(thread["cid"])
+                change_status = "updated" if old else "new"
+                try:
+                    file_path, turn_count, conv_date = _write_aimode_markdown(
+                        storage_root, account_name, thread, detail_texts=detail_texts
+                    )
+                    if old and old.get("file_path") and old["file_path"] != file_path:
+                        try:
+                            Path(old["file_path"]).unlink(missing_ok=True)
+                        except OSError:
+                            pass
+
+                    extra_meta = json.dumps(
+                        {
+                            "mtid": thread["mtid"],
+                            "has_followup": thread["has_followup"],
+                            "has_detail": bool(detail_texts),
+                        },
+                        ensure_ascii=False,
+                    )
+                    ts_now = now_str()
+                    with get_conn() as conn:
+                        conn.execute(
+                            """
+                            INSERT INTO conversations (
+                                platform, account_id, cid, title, is_pinned, remote_timestamp,
+                                conv_date, file_path, turn_count, change_status, extra_meta,
+                                first_synced_at, last_synced_at
+                            ) VALUES ('ai_mode', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(account_id, cid) DO UPDATE SET
+                                title = excluded.title,
+                                remote_timestamp = excluded.remote_timestamp,
+                                conv_date = excluded.conv_date,
+                                file_path = excluded.file_path,
+                                turn_count = excluded.turn_count,
+                                change_status = excluded.change_status,
+                                extra_meta = excluded.extra_meta,
+                                last_synced_at = excluded.last_synced_at
+                            """,
+                            (
+                                account_id,
+                                thread["cid"],
+                                thread["title"],
+                                thread["updated_ts"],
+                                conv_date,
+                                file_path,
+                                turn_count,
+                                change_status,
+                                extra_meta,
+                                ts_now,
+                                ts_now,
+                            ),
+                        )
+                    if change_status == "new":
+                        added += 1
+                    else:
+                        updated += 1
+                except Exception as exc:
+                    failed += 1
+                    log_event("ERROR", "ai_mode", f"保存 AI Mode 会话失败 mtid={thread['mtid']}: {exc}")
+
+        _save_aimode_ledger(storage_root, account_name, account_id)
+
+        if rate_limited and status == "success":
+            status = "partial"
+            if not error_message:
+                error_message = "部分请求触发 HTTP 429 限流，已降级保存列表摘要"
+        elif failed > 0 and status == "success":
+            status = "partial"
+            error_category = error_category or "unknown"
+            error_message = f"{failed} 个会话保存失败"
+
+    except Exception as exc:
+        status = "failed"
+        error_message = str(exc)
+        error_category = classify_sync_error(error_message)
+        log_event("ERROR", "ai_mode", f"AI Mode 账号 {account_name} 同步失败 [{error_category}]: {error_message}")
+        event_type = "cookie_invalid" if error_category == "cookie_invalid" else "failure"
+        await send_telegram_message(
+            f"[同步看板][AI Mode] 告警\n账号: {account_name}\n分类: {error_category}\n原因: {error_message}",
+            event_type=event_type,
+        )
+
+    finished_at = now_str()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE sync_runs
+            SET status = ?, finished_at = ?, total_found = ?,
+                added_count = ?, updated_count = ?, unchanged_count = ?,
+                failed_count = ?, error_category = ?, error_message = ?
+            WHERE id = ?
+            """,
+            (
+                status,
+                finished_at,
+                total_found,
+                added,
+                updated,
+                unchanged,
+                failed,
+                error_category,
+                error_message,
+                run_id,
+            ),
+        )
+        conn.execute(
+            "UPDATE accounts SET last_sync_at = ?, last_sync_status = ?, updated_at = ? WHERE id = ?",
+            (finished_at, status, finished_at, account_id),
+        )
+
+    log_event(
+        "INFO" if status == "success" else "WARNING",
+        "ai_mode",
+        f"AI Mode 账号 {account_name} 同步结束 ({status}): 新增 {added}, 变更 {updated}, 未变 {unchanged}, 失败 {failed}, 发现 {total_found}",
+    )
+
+    return {
+        "ok": status in ("success", "partial"),
+        "platform": "ai_mode",
+        "run_id": run_id,
+        "account_id": account_id,
+        "account_name": account_name,
+        "status": status,
+        "total_found": total_found,
+        "added": added,
+        "updated": updated,
+        "unchanged": unchanged,
+        "failed": failed,
+        "error_category": error_category,
+        "error_message": error_message,
+    }
