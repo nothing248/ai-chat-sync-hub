@@ -740,6 +740,17 @@ body {
   margin-top: 10px;
 }
 
+.privacy-hero {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.privacy-lead {
+  margin: 0;
+  line-height: 1.75;
+  color: #14532d;
+}
+
 @media (max-width: 1024px) {
   .stats-grid, .guide-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wizard-steps, .two-col, .conv-split { grid-template-columns: 1fr; }

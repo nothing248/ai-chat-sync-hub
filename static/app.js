@@ -8,6 +8,7 @@
     notify: "推送设置",
     "cookie-guide": "Cookie 获取引导",
     logs: "日志查看",
+    privacy: "隐私说明",
   };
 
   let currentPage = "overview";
