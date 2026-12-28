@@ -1447,6 +1447,10 @@ body {
   background: #10a37f;
 }
 
+.platform-badge.claude_web {
+  background: #c2410c;
+}
+
 .platform-badge-sm {
   display: inline-block;
   padding: 1px 6px;
@@ -1463,6 +1467,10 @@ body {
 
 .platform-badge-sm.chatgpt {
   background: #10a37f;
+}
+
+.platform-badge-sm.claude_web {
+  background: #c2410c;
 }
 
 .workspace-bar {

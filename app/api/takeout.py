@@ -552,6 +552,10 @@ def import_takeout_zip_file(zip_path: Path, account_id: int, platform: str = "ge
         from app.platforms.chatgpt import import_chatgpt_export_file
 
         return import_chatgpt_export_file(zip_path, account_id, filename=zip_path.name)
+    if target_platform == "claude_web":
+        from app.platforms.claude_web import import_claude_export_file
+
+        return import_claude_export_file(zip_path, account_id, filename=zip_path.name)
 
     try:
         zf = zipfile.ZipFile(str(zip_path), mode="r")
@@ -720,9 +724,9 @@ def import_takeout_upload(
 ):
     filename = (file.filename or "").lower()
     plat = (platform or "gemini").strip().lower()
-    if plat == "chatgpt":
+    if plat in ("chatgpt", "claude_web"):
         if not (filename.endswith(".zip") or filename.endswith(".json")):
-            raise HTTPException(status_code=400, detail="请上传 ChatGPT 官方导出的 .zip 或 conversations.json 文件")
+            raise HTTPException(status_code=400, detail="请上传官方导出的 .zip 或 conversations.json 文件")
         suffix = ".json" if filename.endswith(".json") else ".zip"
     else:
         if not filename.endswith(".zip"):
@@ -742,6 +746,10 @@ def import_takeout_upload(
             from app.platforms.chatgpt import import_chatgpt_export_file
 
             return import_chatgpt_export_file(tmp_path, account_id, filename=file.filename or tmp_path.name)
+        if plat == "claude_web":
+            from app.platforms.claude_web import import_claude_export_file
+
+            return import_claude_export_file(tmp_path, account_id, filename=file.filename or tmp_path.name)
         return import_takeout_zip_file(tmp_path, account_id, platform=plat)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -386,14 +386,63 @@ async def keepalive_chatgpt_cookies(cookie_path: str) -> dict[str, Any]:
 
 
 async def keepalive_claude_web_stub(cookie_path: str) -> dict[str, Any]:
-    """Claude 网页版（claude.ai）保活预留入口（当前仅完成调研，未接入同步）。"""
-    return {
-        "ok": True,
-        "provider": "claude_web",
-        "status": "skipped",
-        "rotated": [],
-        "message": "Claude 网页版保活已预留（待接入平台后启用）",
-    }
+    """Claude 网页版（claude.ai）保活：请求 /api/organizations（优先 curl_cffi）并原子回写 Set-Cookie。"""
+    from app.platforms.claude_web import CLAUDE_ORGS_URL, _create_claude_session, _is_cloudflare_challenge
+    from app.sync_engine import load_cookie_data_and_jar
+
+    try:
+        cookie_data, _ = load_cookie_data_and_jar(cookie_path)
+    except Exception as exc:
+        return {"ok": False, "provider": "claude_web", "status": "missing", "rotated": [], "message": f"读取 Cookie 失败: {exc}"}
+
+    session = None
+    try:
+        session, headers, http_impl = await _create_claude_session(cookie_data)
+        resp = await session.get(CLAUDE_ORGS_URL, headers=headers)
+        if _is_cloudflare_challenge(resp.status_code, resp.headers, resp.text or ""):
+            return {
+                "ok": False,
+                "provider": "claude_web",
+                "status": "error",
+                "rotated": [],
+                "message": "Claude Web 保活触发 Cloudflare 拦截（已安全跳过，不绕过）",
+            }
+        rotated = persist_set_cookies(cookie_path, resp.headers, default_domain=".claude.ai", provider="claude_web")
+        if resp.status_code in (401, 403):
+            fails = _get_fail_count(cookie_path) + 1
+            _set_fail_count(cookie_path, fails)
+            return {
+                "ok": False,
+                "provider": "claude_web",
+                "status": "invalid",
+                "rotated": rotated,
+                "consecutive_failures": fails,
+                "message": f"Claude Web 登录态失效（HTTP {resp.status_code}，连续失败 {fails} 次）",
+            }
+        if resp.status_code == 200:
+            _set_fail_count(cookie_path, 0)
+            return {
+                "ok": True,
+                "provider": "claude_web",
+                "status": "valid",
+                "rotated": rotated,
+                "message": f"Claude Web 保活成功（client={http_impl}, 刷新字段: {rotated or '无变化'}）",
+            }
+        return {
+            "ok": False,
+            "provider": "claude_web",
+            "status": "error",
+            "rotated": rotated,
+            "message": f"Claude Web 保活返回 HTTP {resp.status_code}，暂不判为失效",
+        }
+    except Exception as exc:
+        return {"ok": False, "provider": "claude_web", "status": "error", "rotated": [], "message": f"Claude Web 保活异常: {exc}"}
+    finally:
+        if session is not None:
+            try:
+                await session.close()
+            except Exception:
+                pass
 
 
 KEEPALIVE_PROVIDERS = {

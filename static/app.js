@@ -18,6 +18,7 @@
     gemini: "Gemini",
     ai_mode: "Google AI Mode",
     chatgpt: "ChatGPT",
+    claude_web: "Claude Web",
     antigravity: "Antigravity",
     pi: "Pi Agent",
     claude_code: "Claude Code",
@@ -241,13 +242,18 @@
     if (takeoutCard) {
       const showTakeout = pdef
         ? !!pdef.supports_takeout
-        : (currentPlatform === "gemini" || currentPlatform === "ai_mode" || currentPlatform === "chatgpt");
+        : (currentPlatform === "gemini" || currentPlatform === "ai_mode" || currentPlatform === "chatgpt" || currentPlatform === "claude_web");
       takeoutCard.classList.toggle("hidden", !showTakeout);
       const tTitle = document.getElementById("takeout-card-title");
       const tDesc = document.getElementById("takeout-card-desc");
       const tInput = document.getElementById("takeout-zip-input");
       const tGuide = document.getElementById("btn-takeout-guide");
-      if (currentPlatform === "chatgpt") {
+      if (currentPlatform === "claude_web") {
+        if (tTitle) tTitle.textContent = "导入 Claude Web 官方导出（Data Export）";
+        if (tDesc) tDesc.textContent = "上传 .zip 导出包或 conversations.json（按 uuid 与更新时间增量去重）";
+        if (tInput) tInput.setAttribute("accept", ".zip,.json,application/zip,application/json");
+        if (tGuide) tGuide.setAttribute("data-guide-anchor", "guide-claude-export");
+      } else if (currentPlatform === "chatgpt") {
         if (tTitle) tTitle.textContent = "导入 ChatGPT 官方导出（Data Export）";
         if (tDesc) tDesc.textContent = "上传 .zip 导出包或 conversations.json（支持分片，按会话 ID 与更新时间增量去重）";
         if (tInput) tInput.setAttribute("accept", ".zip,.json,application/zip,application/json");
@@ -1080,7 +1086,7 @@
 
       const cp = data.counts_by_platform || {};
       document.getElementById("global-search-stats").textContent =
-        `跨平台命中：Gemini ${cp.gemini || 0} 条 · Google AI Mode ${cp.ai_mode || 0} 条 · ChatGPT ${cp.chatgpt || 0} 条`;
+        `跨平台命中：Gemini ${cp.gemini || 0} 条 · Google AI Mode ${cp.ai_mode || 0} 条 · ChatGPT ${cp.chatgpt || 0} 条 · Claude Web ${cp.claude_web || 0} 条`;
 
       if (reset) {
         if (!items.length) {
@@ -1703,7 +1709,7 @@
     const btn = document.getElementById("btn-takeout-import");
     const resEl = document.getElementById("takeout-result");
     if (!accountId || !file) {
-      showToast(currentPlatform === "chatgpt" ? "请选择目标账号和导出文件（.zip / .json）" : "请选择目标账号和 Takeout ZIP 文件", "err");
+      showToast((currentPlatform === "chatgpt" || currentPlatform === "claude_web") ? "请选择目标账号和导出文件（.zip / .json）" : "请选择目标账号和 Takeout ZIP 文件", "err");
       return;
     }
     const fd = new FormData();
@@ -1713,18 +1719,18 @@
     btn.disabled = true;
     btn.textContent = "解析导入中...";
     resEl.classList.remove("hidden");
-    resEl.textContent = currentPlatform === "chatgpt"
-      ? "正在上传并解析 ChatGPT conversations.json，文件较大时请稍候..."
+    resEl.textContent = (currentPlatform === "chatgpt" || currentPlatform === "claude_web")
+      ? "正在上传并解析 conversations.json，文件较大时请稍候..."
       : "正在上传并解析 MyActivity.json，文件较大时请稍候...";
     try {
       const data = await api("/api/takeout/import", { method: "POST", body: fd });
       const compInfo = data.completeness_rate_after !== undefined
         ? `<br/>导入后完整率：<strong>${data.complete_after}/${data.total_after} (${data.completeness_rate_after}%)</strong>`
         : "";
-      const updLabel = currentPlatform === "chatgpt" ? "更新" : "补全回复";
+      const updLabel = (currentPlatform === "chatgpt" || currentPlatform === "claude_web") ? "更新" : "补全回复";
       const updInfo = data.updated_count ? ` · ${updLabel}：<strong>${data.updated_count}</strong>` : "";
       const emptyInfo = data.empty_count ? ` · 空会话：<strong>${data.empty_count}</strong>` : "";
-      const totalLabel = currentPlatform === "chatgpt" ? "导出会话总数" : "Takeout 会话总数";
+      const totalLabel = (currentPlatform === "chatgpt" || currentPlatform === "claude_web") ? "导出会话总数" : "Takeout 会话总数";
       resEl.innerHTML =
         `✅ 导入完成（账号：<strong>${esc(data.account_name)}</strong>，解析文件：<code>${esc(data.json_entry)}</code>）<br/>` +
         `${totalLabel}：<strong>${data.takeout_sessions}</strong>${updInfo} · 新增入库：<strong>${data.added_count}</strong> · 跳过（已完整/已存在）：<strong>${data.skipped_count}</strong>${emptyInfo}` +

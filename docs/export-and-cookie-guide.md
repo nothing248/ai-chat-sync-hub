@@ -92,3 +92,15 @@ uv run --with browser-cookie3 python export_gemini_cookies.py --platform chatgpt
 6. 打开看板 → 进入 **ChatGPT 工作区 → 同步** → 在「导入 ChatGPT 官方导出（Data Export）」卡片中选择目标账号，直接上传下载的 `.zip`（或解压后的 `conversations.json`，兼容分片 `conversations-000.json`）。
 
 > **增量去重说明**：重复导入会按 `chatgpt_<conversation_id>` 与 `update_time` 自动跳过未变更会话、仅更新有新回复的对话，且尊重防拉回删除名单（`deleted_blocklist`）。
+
+---
+
+## 四、Claude Web 官方导出与 Cookie 获取
+
+- **官方 Data Export（主力推荐，零风控）**：
+  1. 打开 <https://claude.ai> → 左下角头像 → **设置（Settings）→ 隐私（Privacy）→ 导出数据（Export Data）**。
+  2. 查收 Anthropic 邮件并下载 `.zip` 压缩包（含 `conversations.json`）。
+  3. 进入看板 **Claude Web 工作区 → 同步**，上传 `.zip` 或解压后的 `conversations.json`（按 `claude_web_<uuid>` 与 `updated_at` 幂等增量去重）。
+- **网页 Cookie（可选在线增量同步）**：
+  - 使用 **Cookie-Editor** 在已登录的 `https://claude.ai` 页面导出 JSON（需包含 `sessionKey`，建议同时包含 `cf_clearance`）。
+  - 若遇 Cloudflare 拦截（HTTP 403/503），看板会立即安全停止并提示改用官方导出包导入。

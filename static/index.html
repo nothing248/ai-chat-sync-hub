@@ -80,7 +80,7 @@
         <div class="nav-group" data-nav-group="web_platforms">
           <button type="button" class="nav-group-toggle" data-group-toggle="web_platforms" aria-expanded="true">
             <span class="nav-group-label-text">在线平台</span>
-            <span class="nav-group-count">3</span>
+            <span class="nav-group-count">4</span>
             <span class="nav-group-chevron" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </span>
@@ -97,6 +97,10 @@
             <button class="nav-item nav-platform" data-enter-platform="chatgpt" title="ChatGPT">
               <span class="nav-platform-dot" style="background:#10a37f;" aria-hidden="true">◎</span>
               <span class="nav-label">ChatGPT</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="claude_web" title="Claude Web">
+              <span class="nav-platform-dot" style="background:#c2410c;" aria-hidden="true">✦</span>
+              <span class="nav-label">Claude Web</span>
             </button>
           </div>
         </div>
@@ -503,6 +507,7 @@
               <option value="gemini">Gemini</option>
               <option value="ai_mode">Google AI Mode</option>
               <option value="chatgpt">ChatGPT</option>
+              <option value="claude_web">Claude Web</option>
             </select>
             <select id="global-search-completeness" title="完整性筛选">
               <option value="">全部完整性</option>
@@ -619,6 +624,7 @@
               <option value="ai_mode">Google AI Mode</option>
               <option value="gemini">Gemini</option>
               <option value="chatgpt">ChatGPT</option>
+              <option value="claude_web">Claude Web</option>
             </select>
             <select id="purge-scope-account" class="hidden">
               <option value="">选择账号</option>
@@ -781,6 +787,7 @@
             <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-cookie">1. Cookie 获取（Gemini / AI Mode / ChatGPT）</button>
             <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-takeout">2. Google Takeout 导出（Gemini / AI Mode）</button>
             <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-chatgpt-export">3. ChatGPT 官方导出（Data Export）</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-claude-export">4. Claude Web 官方导出</button>
           </div>
         </div>
 
@@ -944,6 +951,21 @@ uv run --with browser-cookie3 python export_gemini_cookies.py --platform chatgpt
             <li>进入看板 <strong>ChatGPT 工作区 → 同步</strong> → 在「导入 ChatGPT 官方导出（Data Export）」卡片中选择目标账号，直接上传下载的 <code>.zip</code>（或解压后的 <code>conversations.json</code>，支持 <code>conversations-000.json</code> 分片）。</li>
           </ol>
           <div class="callout-warn">提示：重复导入会自动按会话 ID 与 <code>update_time</code> 跳过未变更会话、仅更新有新回复的对话，且会保留防拉回删除名单。</div>
+        </div>
+
+        <!-- 4. Claude Web 官方导出教程 -->
+        <div id="guide-claude-export" class="card">
+          <div class="card-header">
+            <h2>四、Claude Web 官方导出教程（设置 → 隐私 → 导出数据）</h2>
+            <button type="button" class="btn btn-sm btn-secondary" data-enter-guide-sync="claude_web">前往 Claude Web 同步页</button>
+          </div>
+          <p class="muted small">零风控、100% 离线完整导入全部 Claude 网页版对话（含文本 Artifacts），推荐作为主力导入方式；在线增量同步使用含 <code>sessionKey</code> 的 <code>claude.ai</code> Cookie。</p>
+          <ol class="guide-list">
+            <li>打开 <a href="https://claude.ai" target="_blank" rel="noopener noreferrer">https://claude.ai</a> 并登录你的账号。</li>
+            <li>点击左下角头像进入 <strong>「设置」（Settings）</strong> → <strong>「隐私」（Privacy）</strong>。</li>
+            <li>点击 <strong>「导出数据」（Export Data）</strong>，查收 Anthropic 发送的邮件并下载 <code>.zip</code> 压缩包（内含 <code>conversations.json</code>）。</li>
+            <li>进入看板 <strong>Claude Web 工作区 → 同步</strong> → 上传 <code>.zip</code> 或解压后的 <code>conversations.json</code>（按 <code>uuid</code> 与 <code>updated_at</code> 自动增量去重）。</li>
+          </ol>
         </div>
       </section>
 

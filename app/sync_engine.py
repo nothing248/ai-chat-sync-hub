@@ -154,6 +154,11 @@ async def check_and_record_account_cookie(account_id: int) -> dict[str, Any]:
 
         raw = await probe_chatgpt_session(row["cookie_path"])
         res = {"valid": raw["valid"], "status": raw["status"], "message": raw["message"]}
+    elif platform == "claude_web":
+        from app.platforms.claude_web import probe_claude_session
+
+        raw = await probe_claude_session(row["cookie_path"])
+        res = {"valid": raw["valid"], "status": raw["status"], "message": raw["message"]}
     else:
         raw = await check_cookie_validity(row["cookie_path"])
         res = {"valid": raw["valid"], "status": raw["status"], "message": raw["message"]}
@@ -820,6 +825,10 @@ async def run_sync_job(
                     from app.platforms.chatgpt import sync_chatgpt_account
 
                     res = await sync_chatgpt_account(aid, trigger_type=trigger_type, max_items=max_items)
+                elif plat == "claude_web":
+                    from app.platforms.claude_web import sync_claude_web_account
+
+                    res = await sync_claude_web_account(aid, trigger_type=trigger_type, max_items=max_items)
                 elif is_cli_platform(plat):
                     res = await _sync_cli_account_job(aid, trigger_type=trigger_type)
                 else:
