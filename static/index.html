@@ -70,10 +70,17 @@
           <span class="nav-label">总览</span>
         </button>
 
-        <div class="nav-group" data-nav-group="platforms">
-          <button type="button" class="nav-group-toggle" data-group-toggle="platforms" aria-expanded="true">
-            <span class="nav-group-label-text">平台工作区</span>
-            <span class="nav-group-count">9</span>
+        <button class="nav-item" data-page="search" title="全局搜索">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          </span>
+          <span class="nav-label">全局搜索</span>
+        </button>
+
+        <div class="nav-group" data-nav-group="web_platforms">
+          <button type="button" class="nav-group-toggle" data-group-toggle="web_platforms" aria-expanded="true">
+            <span class="nav-group-label-text">Web 平台</span>
+            <span class="nav-group-count">3</span>
             <span class="nav-group-chevron" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </span>
@@ -91,6 +98,18 @@
               <span class="nav-platform-dot" style="background:#10a37f;" aria-hidden="true">◎</span>
               <span class="nav-label">ChatGPT</span>
             </button>
+          </div>
+        </div>
+
+        <div class="nav-group" data-nav-group="agent_platforms">
+          <button type="button" class="nav-group-toggle" data-group-toggle="agent_platforms" aria-expanded="true">
+            <span class="nav-group-label-text">Agent 平台</span>
+            <span class="nav-group-count">6</span>
+            <span class="nav-group-chevron" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </span>
+          </button>
+          <div class="nav-group-items">
             <button class="nav-item nav-platform" data-enter-platform="antigravity" title="Antigravity">
               <span class="nav-platform-dot" style="background:#7c3aed;" aria-hidden="true">AG</span>
               <span class="nav-label">Antigravity</span>
@@ -114,24 +133,6 @@
             <button class="nav-item nav-platform" data-enter-platform="hermes" title="Hermes Agent">
               <span class="nav-platform-dot" style="background:#db2777;" aria-hidden="true">H</span>
               <span class="nav-label">Hermes Agent</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="nav-group" data-nav-group="global">
-          <button type="button" class="nav-group-toggle" data-group-toggle="global" aria-expanded="true">
-            <span class="nav-group-label-text">全局</span>
-            <span class="nav-group-count">1</span>
-            <span class="nav-group-chevron" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </span>
-          </button>
-          <div class="nav-group-items">
-            <button class="nav-item" data-page="search" title="全局搜索">
-              <span class="nav-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-              </span>
-              <span class="nav-label">全局搜索</span>
             </button>
           </div>
         </div>

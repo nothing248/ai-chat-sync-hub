@@ -303,8 +303,8 @@
   const SIDEBAR_COLLAPSED_KEY = "gsd_sidebar_collapsed";
   const NAV_GROUPS_KEY = "gsd_nav_groups";
   const DEFAULT_NAV_GROUPS_COLLAPSED = {
-    platforms: false,
-    global: false,
+    web_platforms: false,
+    agent_platforms: false,
     settings: true,
   };
 
