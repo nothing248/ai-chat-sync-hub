@@ -48,12 +48,12 @@
 
 ---
 
-## 三、已落地的保活实现（[app/keepalive.py](../app/keepalive.py)）
+## 三、已落地的保活实现（[app/keepalive.py](../../app/keepalive.py)）
 
 1. **`Set-Cookie` 原子回写（`persist_set_cookies`）**
    - 仅回写白名单中的认证 Cookie（`__Secure-1PSIDTS`, `__Secure-3PSIDTS`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC`, `SIDCC`, `SID`, `HSID`, `SSID`, `APISID`, `SAPISID`, `__Secure-1PSID`, `__Secure-3PSID`）。
    - 使用临时文件 + `os.replace()` 原子替换，全程保持文件权限 **`0o600`**，绝不打印 value。
-2. **定时保活心跳（已集成至 [app/scheduler.py](../app/scheduler.py)）**
+2. **定时保活心跳（已集成至 [app/scheduler.py](../../app/scheduler.py)）**
    - 默认每 **`30` 分钟** 自动执行一次 `run_keepalive_once()`（可通过 `keepalive_enabled` / `keepalive_interval_minutes` 配置）。
    - **按 `cookie_path` 去重**：Gemini 与 Google AI Mode 共用同一份 Cookie 文件时只发起 1 轮心跳，降低风控。
    - 调用流程：`POST accounts.google.com/RotateCookies`（带 `Origin: https://gemini.google.com`）→ 回写 `Set-Cookie` → 双重探活（`myaccount` + `gemini`）→ 连续 2 次均失效才标记 `invalid` 并发送 Telegram 告警。

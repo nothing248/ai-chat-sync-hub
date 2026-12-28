@@ -43,7 +43,7 @@
 
 ---
 
-## 四、根因与已应用修复（[app/platforms/ai_mode.py](../app/platforms/ai_mode.py)）
+## 四、根因与已应用修复（[app/platforms/ai_mode.py](../../app/platforms/ai_mode.py)）
 
 1. **Favicon 分片域漏匹配**：将写死的 `encrypted-tbn0.gstatic.com/faviconV2` 改为正则 `encrypted-tbn\d+\.gstatic\.com/faviconV2`，覆盖 `tbn0`–`tbn3` 全部分片；同步在 `_is_valid_source_url()` 中屏蔽所有 `encrypted-tbn\d+\.gstatic\.com` 图标 URL。
 2. **无文字卡片 `<a>` 链接漏抓**：扫描 `<a href="https://...">` 时改为同时读取 `aria-label` 作为标题，若仍为空则用域名 + 路径片段兜底，不再因为 `len(txt) < 2` 直接丢弃。
