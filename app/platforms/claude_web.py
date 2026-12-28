@@ -419,7 +419,7 @@ async def sync_claude_web_account(
     max_items: int | None = None,
 ) -> dict[str, Any]:
     """同步单个 Claude 网页版账号（organizations -> chat_conversations -> detail，增量早停）。"""
-    from app.sync_engine import classify_sync_error, load_cookie_data_and_jar, sync_state
+    from app.sync_engine import classify_sync_error, load_cookie_data_and_jar, sync_state, wait_if_paused
 
     with get_conn() as conn:
         acc = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
@@ -542,7 +542,7 @@ async def sync_claude_web_account(
 
         sync_state["current_total"] = len(to_fetch)
         for idx, meta in enumerate(to_fetch, start=1):
-            if sync_state.get("stop_requested"):
+            if await wait_if_paused(sync_state):
                 status = "partial"
                 error_message = "收到停止请求，已中止剩余会话"
                 break

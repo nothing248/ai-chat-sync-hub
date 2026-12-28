@@ -430,6 +430,16 @@ body {
   animation: status-pulse 1.4s ease-in-out infinite;
 }
 
+.status-pill.paused {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
+}
+
+.status-pill.paused::before {
+  background: #d97706;
+}
+
 .content {
   flex: 1 1 0%;
   min-width: 0;
@@ -1261,6 +1271,21 @@ body {
   height: 100%;
   background: var(--primary);
   transition: width 0.25s;
+}
+
+.progress-fill.paused {
+  background: #d97706;
+}
+
+.global-sync-bar {
+  margin-bottom: 14px;
+  border-color: #bfdbfe;
+  background: #f8fbff;
+}
+
+.global-sync-bar.is-paused {
+  border-color: #fde68a;
+  background: #fffdf5;
 }
 
 .conv-split {

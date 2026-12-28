@@ -193,6 +193,26 @@
 
       <div id="toast" class="toast hidden"></div>
 
+      <!-- 全局运行中同步状态条（有同步任务时在任意页面顶部显示） -->
+      <div id="global-sync-bar" class="card global-sync-bar hidden" aria-live="polite">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0;">
+            <span id="sync-state-badge" class="badge badge-info" data-i18n="status.running">同步中</span>
+            <strong id="sync-state-running"></strong>
+            <span id="sync-state-progress" class="muted small"></span>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="btn-sync-pause" type="button" class="btn btn-sm btn-secondary" data-i18n="sync.action.pause">暂停</button>
+            <button id="btn-sync-resume" type="button" class="btn btn-sm btn-primary hidden" data-i18n="sync.action.resume">继续</button>
+            <button id="btn-sync-stop" type="button" class="btn btn-sm btn-danger hidden" data-i18n="sync.action.stop">停止</button>
+          </div>
+        </div>
+        <div class="progress-bar" style="margin-top:8px;">
+          <div id="sync-progress-fill" class="progress-fill" style="width:0%;"></div>
+        </div>
+        <div id="sync-state-msg" class="muted small"></div>
+      </div>
+
       <!-- 平台工作区头部 Tab 栏（在账号/同步/会话浏览页面显示） -->
       <div id="workspace-header" class="workspace-header hidden">
         <div class="workspace-title-row">

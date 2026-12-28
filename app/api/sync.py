@@ -126,6 +126,56 @@ async def trigger_sync(payload: TriggerRequest):
     }
 
 
+@router.post("/pause")
+def pause_sync():
+    if not sync_state["running"]:
+        return {
+            "ok": True,
+            "message": "当前无运行中的同步任务",
+            "message_code": "sync_no_running_task",
+            "message_params": {},
+        }
+    if not sync_state.get("paused"):
+        sync_state["paused"] = True
+        log_event(
+            "INFO",
+            "sync",
+            "Pause sync requested; waiting for resume or stop",
+            event_code="sync_pause_requested",
+        )
+    return {
+        "ok": True,
+        "message": "已暂停同步任务",
+        "message_code": "sync_paused",
+        "message_params": {},
+    }
+
+
+@router.post("/resume")
+def resume_sync():
+    if not sync_state["running"]:
+        return {
+            "ok": True,
+            "message": "当前无运行中的同步任务",
+            "message_code": "sync_no_running_task",
+            "message_params": {},
+        }
+    if sync_state.get("paused"):
+        sync_state["paused"] = False
+        log_event(
+            "INFO",
+            "sync",
+            "Sync resumed",
+            event_code="sync_resumed",
+        )
+    return {
+        "ok": True,
+        "message": "已恢复同步任务",
+        "message_code": "sync_resumed",
+        "message_params": {},
+    }
+
+
 @router.post("/stop")
 def stop_sync():
     if not sync_state["running"]:
@@ -136,6 +186,7 @@ def stop_sync():
             "message_params": {},
         }
     sync_state["stop_requested"] = True
+    sync_state["paused"] = False
     log_event(
         "WARNING",
         "sync",

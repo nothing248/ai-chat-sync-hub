@@ -36,8 +36,19 @@ sync_state: dict[str, Any] = {
     "last_message": "空闲",
     "last_message_code": "idle",
     "last_message_params": {},
+    "paused": False,
     "stop_requested": False,
 }
+
+
+async def wait_if_paused(state: dict[str, Any] | None = None, step: float = 0.2) -> bool:
+    """若同步处于暂停状态则等待恢复；返回 True 表示收到停止请求。"""
+    st = state if state is not None else sync_state
+    if st.get("stop_requested"):
+        return True
+    while st.get("paused") and not st.get("stop_requested"):
+        await asyncio.sleep(step)
+    return bool(st.get("stop_requested"))
 
 
 def sanitize_filename(name: str, fallback: str = "untitled") -> str:
@@ -524,7 +535,7 @@ async def sync_single_account(
         existing_map = {r["cid"]: dict(r) for r in rows}
 
         for idx, ch in enumerate(chats, start=1):
-            if sync_state.get("stop_requested"):
+            if await wait_if_paused():
                 status = "partial"
                 error_message = "收到停止请求，已中止剩余会话"
                 log_event("WARNING", "sync", f"账号 {account_name} 同步被手动中止 ({idx - 1}/{len(chats)})", event_code="sync_aborted", event_params={"account": account_name, "done": idx - 1, "total": len(chats)})
@@ -849,6 +860,7 @@ async def run_sync_job(
                 "batch_total": 0,
                 "started_at": now_str(),
                 "last_message": "准备同步..." if targets else "没有可同步的启用账号",
+                "paused": False,
                 "stop_requested": False,
             }
         )
@@ -858,7 +870,7 @@ async def run_sync_job(
         results: list[dict[str, Any]] = []
         try:
             for idx, (aid, plat) in enumerate(targets):
-                if sync_state.get("stop_requested"):
+                if await wait_if_paused():
                     break
                 if plat == "ai_mode":
                     from app.platforms.ai_mode import sync_aimode_account
@@ -910,6 +922,7 @@ async def run_sync_job(
                     "last_message": "空闲",
                     "last_message_code": "idle",
                     "last_message_params": {},
+                    "paused": False,
                     "stop_requested": False,
                 }
             )
