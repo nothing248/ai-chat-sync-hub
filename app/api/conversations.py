@@ -9,6 +9,16 @@ from app.db import get_conn
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 
+SORT_COLUMN_MAP = {
+    "date": "c.remote_timestamp",
+    "title": "c.title COLLATE NOCASE",
+    "turns": "c.turn_count",
+}
+SORT_ORDER_MAP = {
+    "asc": "ASC",
+    "desc": "DESC",
+}
+
 
 @router.get("")
 def list_conversations(
@@ -16,6 +26,8 @@ def list_conversations(
     date: str | None = None,
     keyword: str | None = None,
     change_status: str | None = None,
+    sort: str = "date",
+    order: str = "desc",
     limit: int = 100,
     offset: int = 0,
 ):
@@ -39,6 +51,14 @@ def list_conversations(
     where_sql = f"WHERE {' AND '.join(where)}" if where else ""
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
+    sort_key = sort.lower().strip() if sort else "date"
+    order_key = order.lower().strip() if order else "desc"
+    if sort_key not in SORT_COLUMN_MAP:
+        sort_key = "date"
+    if order_key not in SORT_ORDER_MAP:
+        order_key = "desc"
+    sort_col = SORT_COLUMN_MAP[sort_key]
+    sort_dir = SORT_ORDER_MAP[order_key]
 
     with get_conn() as conn:
         total = conn.execute(
@@ -53,7 +73,7 @@ def list_conversations(
             FROM conversations c
             JOIN accounts a ON a.id = c.account_id
             {where_sql}
-            ORDER BY c.remote_timestamp DESC, c.id DESC
+            ORDER BY {sort_col} {sort_dir}, c.id {sort_dir}
             LIMIT ? OFFSET ?
             """,
             [*params, safe_limit, safe_offset],
@@ -64,6 +84,8 @@ def list_conversations(
         "total": total,
         "limit": safe_limit,
         "offset": safe_offset,
+        "sort": sort_key,
+        "order": order_key,
         "has_more": (safe_offset + len(items)) < total,
         "items": items,
     }

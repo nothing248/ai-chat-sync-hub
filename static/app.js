@@ -21,6 +21,7 @@
   let convHasMore = false;
   let convLoading = false;
   let convRequestSeq = 0;
+  let convSortOrder = "desc";
 
   function esc(str) {
     return String(str ?? "")
@@ -334,10 +335,13 @@
     const date = document.getElementById("conv-filter-date").value;
     const chg = document.getElementById("conv-filter-change").value;
     const kw = document.getElementById("conv-filter-keyword").value.trim();
+    const sortField = document.getElementById("conv-sort-field").value || "date";
     if (accId) params.set("account_id", accId);
     if (date) params.set("date", date);
     if (chg) params.set("change_status", chg);
     if (kw) params.set("keyword", kw);
+    params.set("sort", sortField);
+    params.set("order", convSortOrder);
     params.set("limit", String(CONV_PAGE_SIZE));
     params.set("offset", String(convOffset));
 
@@ -640,14 +644,27 @@
       loadConversations({ reset: true });
     }
   });
-  ["conv-filter-account", "conv-filter-date", "conv-filter-change"].forEach((id) => {
+  function updateConvSortOrderBtn() {
+    const btn = document.getElementById("btn-conv-sort-order");
+    btn.textContent = convSortOrder === "asc" ? "↑ 升序" : "↓ 降序";
+  }
+
+  ["conv-filter-account", "conv-filter-date", "conv-filter-change", "conv-sort-field"].forEach((id) => {
     document.getElementById(id).addEventListener("change", () => loadConversations({ reset: true }));
+  });
+  document.getElementById("btn-conv-sort-order").addEventListener("click", () => {
+    convSortOrder = convSortOrder === "asc" ? "desc" : "asc";
+    updateConvSortOrderBtn();
+    loadConversations({ reset: true });
   });
   document.getElementById("btn-conv-reset").addEventListener("click", () => {
     document.getElementById("conv-filter-account").value = "";
     document.getElementById("conv-filter-date").value = "";
     document.getElementById("conv-filter-change").value = "";
     document.getElementById("conv-filter-keyword").value = "";
+    document.getElementById("conv-sort-field").value = "date";
+    convSortOrder = "desc";
+    updateConvSortOrderBtn();
     loadConversations({ reset: true });
   });
   const convListEl = document.getElementById("conv-list");

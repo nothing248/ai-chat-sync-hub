@@ -255,6 +255,12 @@
               <option value="updated">已变更</option>
             </select>
             <input type="text" id="conv-filter-keyword" placeholder="搜索标题或 cid..." />
+            <select id="conv-sort-field" title="排序字段">
+              <option value="date">按日期</option>
+              <option value="title">按标题</option>
+              <option value="turns">按轮次</option>
+            </select>
+            <button id="btn-conv-sort-order" type="button" class="btn btn-secondary" title="切换升序/降序">↓ 降序</button>
             <button id="btn-conv-search" class="btn btn-primary">搜索</button>
             <button id="btn-conv-reset" class="btn btn-secondary">重置</button>
           </div>
