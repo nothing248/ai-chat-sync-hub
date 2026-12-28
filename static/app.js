@@ -184,6 +184,46 @@
     });
     const hint = document.getElementById("acc-platform-hint");
     if (hint) hint.textContent = pdef ? pdef.cookie_hint : "";
+    const bfBar = document.getElementById("aimode-backfill-bar");
+    if (bfBar) {
+      const showBf = currentPlatform === "ai_mode";
+      bfBar.classList.toggle("hidden", !showBf);
+      if (showBf) loadBackfillStatus().catch(() => {});
+    }
+  }
+
+  async function loadBackfillStatus() {
+    const bfBar = document.getElementById("aimode-backfill-bar");
+    if (!bfBar || bfBar.classList.contains("hidden")) return;
+    const d = await api("/api/platforms/ai_mode/backfill/status");
+    const statusMap = {
+      idle: ["空闲", "badge-muted"],
+      starting: ["启动中", "badge-info"],
+      running: ["回填中", "badge-info"],
+      cooling: ["冷却中", "badge-warn"],
+      completed: ["全部完成", "badge-ok"],
+      stopped: ["已停止", "badge-muted"],
+      cookie_invalid: ["Cookie失效", "badge-err"],
+      error: ["异常", "badge-err"],
+    };
+    const [lbl, cls] = statusMap[d.status] || [d.status || "空闲", "badge-muted"];
+    const badge = document.getElementById("backfill-status-badge");
+    badge.textContent = lbl;
+    badge.className = `badge ${cls}`;
+
+    document.getElementById("backfill-rate-label").textContent =
+      `完整率 ${d.completeness_rate}%（${d.complete_count}/${d.total_conversations}）`;
+    document.getElementById("backfill-progress-fill").style.width = `${d.completeness_rate || 0}%`;
+
+    const extra = d.cooldown_until && d.status === "cooling" ? ` · 预计续传：${d.cooldown_until}` : "";
+    document.getElementById("backfill-message").textContent =
+      `${d.message || "空闲"}${extra}`;
+
+    const startBtn = document.getElementById("btn-backfill-start");
+    const stopBtn = document.getElementById("btn-backfill-stop");
+    startBtn.disabled = !!d.running || d.incomplete_count === 0;
+    startBtn.textContent = d.incomplete_count === 0 ? "已全部完整" : (d.running ? "后台回填中..." : "回填未同步回复");
+    stopBtn.classList.toggle("hidden", !d.running);
   }
 
   function enterPlatform(platformId, tab = "accounts") {
@@ -1249,10 +1289,36 @@
     showAuthOverlay("login");
   });
 
+  document.getElementById("btn-backfill-start")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/platforms/ai_mode/backfill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ batch_size: 25, delay_seconds: 2.5, cooldown_minutes: 25 }),
+      });
+      showToast(res.message);
+      await loadBackfillStatus();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+  document.getElementById("btn-backfill-stop")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/platforms/ai_mode/backfill/stop", { method: "POST" });
+      showToast(res.message);
+      await loadBackfillStatus();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
   // 定时轮询同步状态（轻量）
   setInterval(() => {
     if (isAuthenticated) {
       loadSyncStatus().catch(() => {});
+      if (WORKSPACE_PAGES.has(currentPage) && currentPlatform === "ai_mode") {
+        loadBackfillStatus().catch(() => {});
+      }
     }
   }, 4000);
 

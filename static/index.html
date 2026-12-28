@@ -106,6 +106,25 @@
         </div>
       </div>
 
+      <!-- AI Mode 回复回填进度条（仅 AI Mode 平台工作区显示） -->
+      <div id="aimode-backfill-bar" class="card hidden" style="margin-bottom:14px;">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong>未同步回复回填</strong>
+            <span id="backfill-status-badge" class="badge badge-muted">空闲</span>
+            <span id="backfill-rate-label" class="muted small">完整率 -</span>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="btn-backfill-start" type="button" class="btn btn-sm btn-primary">回填未同步回复</button>
+            <button id="btn-backfill-stop" type="button" class="btn btn-sm btn-secondary hidden">停止回填</button>
+          </div>
+        </div>
+        <div class="progress-bar" style="margin-top:8px;">
+          <div id="backfill-progress-fill" class="progress-fill" style="width:0%; background:#059669;"></div>
+        </div>
+        <div id="backfill-message" class="muted small">每批 25 条、间隔 2.5s，遇挑战冷却 25 分钟自动续传。</div>
+      </div>
+
       <!-- 1. 总览 -->
       <section id="page-overview" class="page active">
         <div id="platform-cards-grid" class="platform-cards-grid">

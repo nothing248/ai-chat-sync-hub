@@ -1,38 +1,170 @@
 """平台概览与卡片统计 API"""
 from __future__ import annotations
 
-import asyncio
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.config import BASE_DIR, DATA_DIR
 from app.db import get_conn, today_str
 from app.platforms import list_platform_defs
 
 router = APIRouter(prefix="/api/platforms", tags=["platforms"])
 
+BACKFILL_STATE_FILE = DATA_DIR / "aimode_backfill_state.json"
+BACKFILL_PID_FILE = DATA_DIR / "aimode_backfill.pid"
+BACKFILL_STOP_FILE = DATA_DIR / "aimode_backfill.stop"
+BACKFILL_LOG_FILE = DATA_DIR / "aimode_backfill.log"
+BACKFILL_SCRIPT = BASE_DIR / "scripts" / "aimode_backfill_daemon.py"
+
 
 class BackfillRequest(BaseModel):
-    account_id: int
-    max_items: int | None = None
-    delay_seconds: float | None = None
+    account_id: int | None = None
+    batch_size: int = 25
+    delay_seconds: float = 2.5
+    cooldown_minutes: int = 25
+
+
+def _pid_alive(pid: int | None) -> bool:
+    if not pid or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _read_backfill_status(account_id: int | None = None) -> dict:
+    state: dict = {}
+    if BACKFILL_STATE_FILE.exists():
+        try:
+            state = json.loads(BACKFILL_STATE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            state = {}
+    pid = None
+    if BACKFILL_PID_FILE.exists():
+        try:
+            pid = int(BACKFILL_PID_FILE.read_text(encoding="utf-8").strip())
+        except Exception:
+            pid = None
+    if not pid and isinstance(state.get("pid"), int):
+        pid = state.get("pid")
+    alive = _pid_alive(pid)
+
+    with get_conn() as conn:
+        if account_id:
+            total = conn.execute(
+                "SELECT COUNT(*) FROM conversations WHERE account_id = ? AND platform = 'ai_mode'",
+                (account_id,),
+            ).fetchone()[0]
+            complete = conn.execute(
+                "SELECT COUNT(*) FROM conversations WHERE account_id = ? AND platform = 'ai_mode' AND extra_meta LIKE '%\"has_model_reply\": true%' AND extra_meta LIKE '%\"citations_granularity\": \"turn\"%'",
+                (account_id,),
+            ).fetchone()[0]
+        else:
+            total = conn.execute(
+                "SELECT COUNT(*) FROM conversations WHERE platform = 'ai_mode'"
+            ).fetchone()[0]
+            complete = conn.execute(
+                "SELECT COUNT(*) FROM conversations WHERE platform = 'ai_mode' AND extra_meta LIKE '%\"has_model_reply\": true%' AND extra_meta LIKE '%\"citations_granularity\": \"turn\"%'",
+            ).fetchone()[0]
+    incomplete = max(0, total - complete)
+    rate = round((complete / total) * 100, 1) if total > 0 else 100.0
+
+    status = state.get("status") or "idle"
+    if not alive and status in ("starting", "running", "cooling"):
+        status = "idle"
+
+    return {
+        "running": alive,
+        "pid": pid if alive else None,
+        "status": status,
+        "batch_num": state.get("batch_num", 0),
+        "batch_size": state.get("batch_size", 25),
+        "delay_seconds": state.get("delay_seconds", 2.5),
+        "cooldown_minutes": state.get("cooldown_minutes", 25),
+        "cooldown_until": state.get("cooldown_until", ""),
+        "last_stop_reason": state.get("last_stop_reason", ""),
+        "last_title": state.get("last_title", ""),
+        "filled_total": state.get("filled_total", 0),
+        "failed_total": state.get("failed_total", 0),
+        "total_conversations": total,
+        "complete_count": complete,
+        "incomplete_count": incomplete,
+        "completeness_rate": rate,
+        "updated_at": state.get("updated_at", ""),
+        "message": state.get("message", "空闲" if incomplete > 0 else "全部完整"),
+    }
+
+
+@router.get("/ai_mode/backfill/status")
+def get_aimode_backfill_status(account_id: int | None = None):
+    return _read_backfill_status(account_id=account_id)
 
 
 @router.post("/ai_mode/backfill")
-async def trigger_aimode_backfill(payload: BackfillRequest):
-    from app.platforms.ai_mode import backfill_aimode_replies
-    from app.sync_engine import sync_state
+def trigger_aimode_backfill(payload: BackfillRequest):
+    cur = _read_backfill_status(account_id=payload.account_id)
+    if cur["running"]:
+        return {"ok": True, "already_running": True, "message": "回填守护进程已在运行中", "state": cur}
 
-    if sync_state["running"]:
-        raise HTTPException(status_code=409, detail="当前已有同步或回填任务正在运行")
-    asyncio.create_task(
-        backfill_aimode_replies(
-            account_id=payload.account_id,
-            max_items=payload.max_items,
-            delay_seconds=payload.delay_seconds,
-        )
+    target_id = payload.account_id
+    if not target_id:
+        with get_conn() as conn:
+            row = conn.execute(
+                "SELECT id FROM accounts WHERE platform = 'ai_mode' AND enabled = 1 ORDER BY id ASC LIMIT 1"
+            ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="未找到启用的 AI Mode 账号")
+        target_id = row["id"]
+
+    BACKFILL_STOP_FILE.unlink(missing_ok=True)
+    BACKFILL_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    log_fp = open(BACKFILL_LOG_FILE, "a", encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(BASE_DIR)}
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-u",
+            str(BACKFILL_SCRIPT),
+            "--account-id",
+            str(target_id),
+            "--batch-size",
+            str(max(1, min(payload.batch_size, 50))),
+            "--delay",
+            str(max(1.0, min(payload.delay_seconds, 30.0))),
+            "--cooldown-min",
+            str(max(1, min(payload.cooldown_minutes, 120))),
+        ],
+        stdout=log_fp,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        env=env,
+        cwd=str(BASE_DIR),
+        start_new_session=True,
+        close_fds=True,
     )
-    return {"ok": True, "message": "已启动 AI Mode 模型回复后台回填任务"}
+    BACKFILL_PID_FILE.write_text(f"{proc.pid}\n", encoding="utf-8")
+    return {
+        "ok": True,
+        "pid": proc.pid,
+        "message": f"已启动独立回填守护进程（PID {proc.pid}，每批 {payload.batch_size} 条、间隔 {payload.delay_seconds}s、冷却 {payload.cooldown_minutes} 分钟）",
+    }
+
+
+@router.post("/ai_mode/backfill/stop")
+def stop_aimode_backfill():
+    cur = _read_backfill_status()
+    if not cur["running"]:
+        return {"ok": True, "message": "当前无运行中的回填守护进程"}
+    BACKFILL_STOP_FILE.write_text("stop\n", encoding="utf-8")
+    return {"ok": True, "message": "已发送停止信号，守护进程将在当前请求结束后退出"}
 
 
 @router.get("")
