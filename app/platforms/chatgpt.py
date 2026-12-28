@@ -561,7 +561,7 @@ async def sync_chatgpt_account(
     max_items: int | None = None,
 ) -> dict[str, Any]:
     """同步单个 ChatGPT 账号（增量早停 + 限速抖动 + 挑战安全中止）"""
-    from app.sync_engine import classify_sync_error, load_cookie_data_and_jar, sync_state, wait_if_paused
+    from app.sync_engine import classify_sync_error, load_cookie_data_and_jar, sync_state
 
     with get_conn() as conn:
         acc = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
@@ -647,7 +647,7 @@ async def sync_chatgpt_account(
         stop_early = False
 
         for page_idx in range(max_pages):
-            if await wait_if_paused(sync_state):
+            if sync_state.get("stop_requested"):
                 status = "partial"
                 error_message = "收到停止请求，已中止剩余会话"
                 break
@@ -738,7 +738,7 @@ async def sync_chatgpt_account(
         sync_state["current_total"] = len(to_fetch)
         stopped_by_guard = False
         for idx, meta in enumerate(to_fetch, start=1):
-            if await wait_if_paused(sync_state):
+            if sync_state.get("stop_requested"):
                 status = "partial"
                 error_message = "收到停止请求，已中止剩余会话"
                 break

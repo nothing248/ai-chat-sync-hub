@@ -110,8 +110,6 @@ _EN_LOG_TEMPLATES: dict[str, str] = {
     "sync_early_stop": "Account {account} [{platform}] hit unchanged page; stopped pagination early",
     "sync_item_failed": "Account {account} failed to fetch conversation ({cid}): {error}",
     "sync_manual_requested": "Manual sync requested: {target}",
-    "sync_pause_requested": "Pause sync requested; waiting for resume or stop",
-    "sync_resumed": "Sync resumed",
     "sync_retry": "{label} failed (attempt {attempt}/{max_attempts}, category={category}); retrying in {wait}s: {error}",
     "sync_skip_running": "A sync job is already running; skipped duplicate trigger",
     "sync_stop_requested": "Stop sync requested; will abort after current conversation",

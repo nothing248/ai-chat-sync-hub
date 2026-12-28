@@ -34,22 +34,15 @@ DEFAULT_BATCH_PAUSE = 1.5
 
 
 async def _interruptible_sleep(seconds: float, sync_state: dict[str, Any] | None = None, step: float = 0.2) -> bool:
-    """Sleep for `seconds`, pausing while `paused` is True and returning True immediately on `stop_requested`."""
-    if sync_state and sync_state.get("stop_requested"):
-        return True
-    while sync_state and sync_state.get("paused") and not sync_state.get("stop_requested"):
-        await asyncio.sleep(step)
+    """Sleep for `seconds`, returning True immediately if `stop_requested` is set."""
     if sync_state and sync_state.get("stop_requested"):
         return True
     if seconds <= 0:
-        return bool(sync_state and sync_state.get("stop_requested"))
+        return False
     remaining = float(seconds)
     while remaining > 0:
         if sync_state and sync_state.get("stop_requested"):
             return True
-        if sync_state and sync_state.get("paused"):
-            await asyncio.sleep(step)
-            continue
         chunk = min(step, remaining)
         await asyncio.sleep(chunk)
         remaining -= chunk

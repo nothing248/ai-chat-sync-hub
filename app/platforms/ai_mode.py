@@ -596,7 +596,7 @@ async def sync_aimode_account(
     max_items: int | None = None,
 ) -> dict[str, Any]:
     """同步单个 Google AI Mode 账号（限速、防 429 退避、cid+updated 增量）"""
-    from app.sync_engine import classify_sync_error, load_cookie_data_and_jar, sync_state, wait_if_paused
+    from app.sync_engine import classify_sync_error, load_cookie_data_and_jar, sync_state
 
     with get_conn() as conn:
         acc = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
@@ -683,7 +683,7 @@ async def sync_aimode_account(
             cookies=jar, headers=DEFAULT_HEADERS, timeout=30, follow_redirects=True
         ) as client:
             for page_idx in range(max_pages):
-                if await wait_if_paused(sync_state):
+                if sync_state.get("stop_requested"):
                     status = "partial"
                     error_message = "收到停止请求，已中止剩余会话"
                     break
@@ -755,7 +755,7 @@ async def sync_aimode_account(
             # 3. 逐条入库（可选低频调用 GetThread 获取详情摘要）
             sync_state["current_total"] = len(collected)
             for idx, thread in enumerate(collected, start=1):
-                if await wait_if_paused(sync_state):
+                if sync_state.get("stop_requested"):
                     status = "partial"
                     error_message = "收到停止请求，已中止剩余会话"
                     break

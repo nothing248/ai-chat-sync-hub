@@ -118,7 +118,6 @@
 
   const pillTextIdle = () => tr("status.idle", "空闲");
   const pillTextRunning = (acc) => `${tr("status.running", "同步中")}${acc ? " " + acc : ""}`;
-  const pillTextPaused = (acc) => `${tr("status.paused", "已暂停")}${acc ? " " + acc : ""}`;
 
   // 1. 认证状态检查
   function showAuthOverlay(mode) {
@@ -739,26 +738,22 @@
     const data = await api(`/api/sync/status?platform=${encodeURIComponent(currentPlatform)}`);
     const st = data.state;
     const isRunning = !!st.running;
-    const isPaused = isRunning && !!st.paused;
     const justFinished = lastSyncRunning && !isRunning;
     lastSyncRunning = isRunning;
     const pill = document.getElementById("sidebar-sync-indicator");
-    const pillText = isPaused
-      ? pillTextPaused(st.current_account || "")
-      : (isRunning ? pillTextRunning(st.current_account || "") : pillTextIdle());
+    const pillText = isRunning ? pillTextRunning(st.current_account || "") : pillTextIdle();
     pill.textContent = pillText;
     pill.title = tr("status.pill_title", "同步状态：{s}").replace("{s}", pillText);
-    pill.className = `status-pill ${isPaused ? "paused" : (isRunning ? "running" : "idle")}`;
+    pill.className = `status-pill ${isRunning ? "running" : "idle"}`;
 
     const syncBar = document.getElementById("global-sync-bar");
     if (syncBar) {
       syncBar.classList.toggle("hidden", !isRunning);
-      syncBar.classList.toggle("is-paused", isPaused);
     }
     const badgeEl = document.getElementById("sync-state-badge");
     if (badgeEl) {
-      badgeEl.textContent = isPaused ? tr("status.paused", "已暂停") : tr("status.running", "同步中");
-      badgeEl.className = `badge ${isPaused ? "badge-warn" : "badge-info"}`;
+      badgeEl.textContent = tr("status.running", "同步中");
+      badgeEl.className = "badge badge-info";
     }
     const runEl = document.getElementById("sync-state-running");
     if (runEl) {
@@ -768,7 +763,6 @@
     const fillEl = document.getElementById("sync-progress-fill");
     if (fillEl) {
       fillEl.style.width = `${isRunning ? pct : 0}%`;
-      fillEl.classList.toggle("paused", isPaused);
     }
     const progEl = document.getElementById("sync-state-progress");
     if (progEl) {
@@ -781,8 +775,6 @@
     }
     const msgEl = document.getElementById("sync-state-msg");
     if (msgEl) msgEl.textContent = formatBackendMsg(st.last_message_code, st.last_message_params, st.last_message || tr("status.idle", "空闲"));
-    document.getElementById("btn-sync-pause")?.classList.toggle("hidden", !isRunning || isPaused);
-    document.getElementById("btn-sync-resume")?.classList.toggle("hidden", !isRunning || !isPaused);
     document.getElementById("btn-sync-stop")?.classList.toggle("hidden", !isRunning);
 
     const sched = data.schedule;
@@ -1815,34 +1807,6 @@
       await loadSyncPage();
     } catch (err) {
       showToast(err.message, "err");
-    }
-  });
-
-  document.getElementById("btn-sync-pause")?.addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    try {
-      const res = await api("/api/sync/pause", { method: "POST" });
-      showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
-      await loadSyncStatus();
-    } catch (err) {
-      showToast(err.message, "err");
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  document.getElementById("btn-sync-resume")?.addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    try {
-      const res = await api("/api/sync/resume", { method: "POST" });
-      showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
-      await loadSyncStatus();
-    } catch (err) {
-      showToast(err.message, "err");
-    } finally {
-      btn.disabled = false;
     }
   });
 
