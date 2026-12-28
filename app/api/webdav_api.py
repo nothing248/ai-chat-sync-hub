@@ -129,7 +129,7 @@ def scan_all_endpoints():
     removed = 0
     for r in rows:
         res = scan_webdav_account(int(r["account_id"]), trigger_type="manual")
-        total_found += int(res.get("total_found") or 0)
+        total_found += int(res.get("total") or res.get("total_found") or 0)
         added += int(res.get("added") or 0)
         updated += int(res.get("updated") or 0)
         unchanged += int(res.get("unchanged") or 0)
