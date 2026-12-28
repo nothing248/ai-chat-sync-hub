@@ -154,7 +154,6 @@
           <h1 id="page-title" data-i18n="nav.overview">总览</h1>
         </div>
         <div class="topbar-right">
-          <div id="sidebar-sync-indicator" class="status-pill idle" title="同步状态：空闲">空闲</div>
           <button id="btn-topbar-lang" type="button" class="btn-icon-topbar topbar-lang-btn" title="切换语言 (中 / EN)" aria-label="切换语言">EN</button>
           <div class="topbar-menu-wrap">
             <button id="btn-topbar-settings" type="button" class="btn-icon-topbar" data-topbar-menu="topbar-settings-dropdown" title="设置" aria-label="设置" aria-expanded="false">
@@ -342,7 +341,7 @@
 
       <!-- 2. 账号管理 -->
       <section id="page-accounts" class="page">
-        <div class="card">
+        <div id="add-account-card" class="card">
           <div class="card-header">
             <h2 data-i18n="accounts.add.title">新增账号</h2>
           </div>
@@ -372,20 +371,30 @@
             <h2 data-i18n="gh.auth.title">GitHub 授权与收藏仓库监听</h2>
             <span class="muted small" data-i18n="gh.auth.sub">支持 PAT 与 OAuth Device Flow 双授权（仅本地 600 权限存储），自动排除私有仓库</span>
           </div>
-          <form id="form-github-auth" class="inline-form">
+          <div class="inline-form gh-auth-controls">
             <select id="gh-account-select">
               <option value="" data-i18n="gh.auth.auto_account">自动识别 / 新建账号</option>
             </select>
-            <input type="password" id="gh-token-input" data-i18n-placeholder="gh.auth.token_ph" placeholder="输入 GitHub Personal Access Token" autocomplete="off" required />
-            <button type="submit" id="btn-gh-save-auth" class="btn btn-primary" data-i18n="gh.auth.save_btn">验证并保存 PAT</button>
             <button type="button" id="btn-gh-preview-stars" class="btn btn-secondary" data-i18n="gh.auth.preview_btn">预览收藏列表</button>
-          </form>
-          <div class="inline-form" style="margin-top:10px;">
-            <input type="text" id="gh-oauth-client-id" data-i18n-placeholder="gh.oauth.client_id_ph" placeholder="GitHub OAuth App Client ID（留空则用服务端环境变量）" autocomplete="off" />
-            <button type="button" id="btn-gh-oauth-start" class="btn btn-secondary" data-i18n="gh.oauth.start_btn">OAuth 设备授权</button>
           </div>
-          <div id="gh-oauth-box" class="callout-warn hidden" style="margin-top:10px;"></div>
-          <div id="gh-auth-status" class="muted small" style="margin-top:8px;"></div>
+          <div class="gh-auth-tabs" role="tablist" aria-label="GitHub 授权方式">
+            <button type="button" class="gh-auth-tab active" role="tab" aria-selected="true" aria-controls="gh-tab-panel-pat" id="gh-tab-btn-pat" data-gh-tab="pat" data-i18n="gh.tab.pat">PAT 令牌</button>
+            <button type="button" class="gh-auth-tab" role="tab" aria-selected="false" aria-controls="gh-tab-panel-oauth" id="gh-tab-btn-oauth" data-gh-tab="oauth" data-i18n="gh.tab.oauth">OAuth 设备授权</button>
+          </div>
+          <div id="gh-tab-panel-pat" class="gh-tab-panel" role="tabpanel" aria-labelledby="gh-tab-btn-pat">
+            <form id="form-github-auth" class="inline-form">
+              <input type="password" id="gh-token-input" data-i18n-placeholder="gh.auth.token_ph" placeholder="输入 GitHub Personal Access Token" autocomplete="off" required />
+              <button type="submit" id="btn-gh-save-auth" class="btn btn-primary" data-i18n="gh.auth.save_btn">验证并保存 PAT</button>
+            </form>
+          </div>
+          <div id="gh-tab-panel-oauth" class="gh-tab-panel hidden" role="tabpanel" aria-labelledby="gh-tab-btn-oauth">
+            <div class="inline-form">
+              <input type="text" id="gh-oauth-client-id" data-i18n-placeholder="gh.oauth.client_id_ph" placeholder="GitHub OAuth App Client ID（留空则用服务端环境变量）" autocomplete="off" />
+              <button type="button" id="btn-gh-oauth-start" class="btn btn-primary" data-i18n="gh.oauth.start_btn">OAuth 设备授权</button>
+            </div>
+            <div id="gh-oauth-box" class="callout-warn hidden" style="margin-top:10px;"></div>
+          </div>
+          <div id="gh-auth-status" class="muted small" style="margin-top:10px;"></div>
           <div id="gh-stars-preview" class="table-wrap hidden" style="margin-top:10px;">
             <table class="table">
               <thead>

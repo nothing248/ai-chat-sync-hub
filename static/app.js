@@ -116,9 +116,6 @@
     }
   });
 
-  const pillTextIdle = () => tr("status.idle", "空闲");
-  const pillTextRunning = (acc) => `${tr("status.running", "同步中")}${acc ? " " + acc : ""}`;
-
   // 1. 认证状态检查
   function showAuthOverlay(mode) {
     const overlay = document.getElementById("auth-overlay");
@@ -276,6 +273,8 @@
     if (hint) hint.textContent = pdef ? tr(`platform.cookie_hint.${currentPlatform}`, pdef.cookie_hint) : "";
     const cliMode = isCliPlatform(currentPlatform);
     const ghMode = currentPlatform === "github";
+    const addAccCard = document.getElementById("add-account-card");
+    if (addAccCard) addAccCard.classList.toggle("hidden", ghMode);
     const ghCard = document.getElementById("github-auth-card");
     if (ghCard) ghCard.classList.toggle("hidden", !ghMode);
     const reuseSel = document.getElementById("acc-reuse-cookie");
@@ -741,16 +740,6 @@
     const isStopping = isRunning && !!st.stop_requested;
     const justFinished = lastSyncRunning && !isRunning;
     lastSyncRunning = isRunning;
-
-    const pill = document.getElementById("sidebar-sync-indicator");
-    if (pill) {
-      const pillText = isStopping
-        ? `${tr("status.stopping", "正在停止")}${st.current_account ? " " + st.current_account : ""}`
-        : (isRunning ? pillTextRunning(st.current_account || "") : pillTextIdle());
-      pill.textContent = pillText;
-      pill.title = tr("status.pill_title", "同步状态：{s}").replace("{s}", pillText);
-      pill.className = `status-pill ${isRunning ? "running" : "idle"}`;
-    }
 
     const syncBar = document.getElementById("global-sync-bar");
     if (syncBar) {
@@ -2714,6 +2703,21 @@
   });
 
   // GitHub 数据源：工具内授权与收藏列表预览
+  function switchGhAuthTab(tabName) {
+    const activeTab = tabName === "oauth" ? "oauth" : "pat";
+    document.querySelectorAll(".gh-auth-tab").forEach((btn) => {
+      const isActive = btn.dataset.ghTab === activeTab;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-selected", isActive ? "true" : "false");
+    });
+    document.getElementById("gh-tab-panel-pat")?.classList.toggle("hidden", activeTab !== "pat");
+    document.getElementById("gh-tab-panel-oauth")?.classList.toggle("hidden", activeTab !== "oauth");
+  }
+
+  document.querySelectorAll(".gh-auth-tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchGhAuthTab(btn.dataset.ghTab));
+  });
+
   async function loadGitHubAuthStatus(accountId) {
     const el = document.getElementById("gh-auth-status");
     if (!el || !accountId) return;

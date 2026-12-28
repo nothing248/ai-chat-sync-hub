@@ -1810,6 +1810,49 @@ body {
   white-space: nowrap;
 }
 
+.gh-auth-controls {
+  margin-bottom: 12px;
+}
+
+.gh-auth-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+.gh-auth-tab {
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  padding: 8px 14px 9px;
+  border-radius: 6px 6px 0 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.gh-auth-tab:hover {
+  color: var(--text);
+  background: #f8fafc;
+}
+
+.gh-auth-tab.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+}
+
+.gh-tab-panel .inline-form input[type="password"],
+.gh-tab-panel .inline-form input[type="text"] {
+  flex: 1;
+  min-width: 240px;
+}
+
 @media (max-width: 1180px) {
   .platform-cards-grid { grid-template-columns: 1fr; }
 }
@@ -2014,15 +2057,6 @@ body {
     gap: 6px;
   }
 
-  .topbar-right .status-pill {
-    max-width: 120px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 11px;
-    padding: 3px 8px;
-  }
-
   .topbar h1 {
     font-size: 18px;
     overflow: hidden;
@@ -2119,6 +2153,24 @@ body {
     min-height: 40px;
     text-align: center;
     padding: 8px 8px 9px;
+  }
+
+  .gh-auth-tabs {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .gh-auth-tab {
+    flex: 1;
+    min-height: 40px;
+    text-align: center;
+    padding: 8px 8px 9px;
+  }
+
+  .gh-tab-panel .inline-form input[type="password"],
+  .gh-tab-panel .inline-form input[type="text"] {
+    width: 100%;
+    min-width: 0;
   }
 
   .inline-form {
