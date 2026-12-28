@@ -249,43 +249,6 @@
 
       <!-- 1. 总览 -->
       <section id="page-overview" class="page active">
-        <div id="platform-cards-grid" class="platform-cards-grid">
-          <div class="card muted">加载平台卡片中...</div>
-        </div>
-        <div id="wizard-card" class="card wizard-card hidden">
-          <div class="card-header">
-            <h2>快速开始向导</h2>
-            <span class="muted">完成以下三步即可开始自动同步</span>
-          </div>
-          <div class="wizard-steps">
-            <div class="wizard-step" id="wiz-step-1">
-              <div class="wiz-num">1</div>
-              <div>
-                <div class="wiz-title">添加账号</div>
-                <div class="wiz-desc">填写账号名称与邮箱标识</div>
-              </div>
-              <button class="btn btn-sm btn-primary" data-goto="accounts">去添加</button>
-            </div>
-            <div class="wizard-step" id="wiz-step-2">
-              <div class="wiz-num">2</div>
-              <div>
-                <div class="wiz-title">上传 Cookie</div>
-                <div class="wiz-desc">上传 JSON 格式 cookie 并检测</div>
-              </div>
-              <button class="btn btn-sm btn-secondary" data-goto="cookie-guide">教程</button>
-              <button class="btn btn-sm btn-primary" data-goto="accounts">去上传</button>
-            </div>
-            <div class="wizard-step" id="wiz-step-3">
-              <div class="wiz-num">3</div>
-              <div>
-                <div class="wiz-title">首次同步</div>
-                <div class="wiz-desc">拉取会话列表并生成 Markdown</div>
-              </div>
-              <button class="btn btn-sm btn-primary" data-goto="sync">去同步</button>
-            </div>
-          </div>
-        </div>
-
         <div class="stats-grid">
           <div class="stat-card">
             <div class="stat-label">账号数（启用 / 有效）</div>
@@ -332,6 +295,44 @@
               </tbody>
             </table>
           </div>
+        </div>
+
+        <div id="wizard-card" class="card wizard-card hidden">
+          <div class="card-header">
+            <h2>快速开始向导</h2>
+            <span class="muted">完成以下三步即可开始自动同步</span>
+          </div>
+          <div class="wizard-steps">
+            <div class="wizard-step" id="wiz-step-1">
+              <div class="wiz-num">1</div>
+              <div>
+                <div class="wiz-title">添加账号</div>
+                <div class="wiz-desc">填写账号名称与邮箱标识</div>
+              </div>
+              <button class="btn btn-sm btn-primary" data-goto="accounts">去添加</button>
+            </div>
+            <div class="wizard-step" id="wiz-step-2">
+              <div class="wiz-num">2</div>
+              <div>
+                <div class="wiz-title">上传 Cookie</div>
+                <div class="wiz-desc">上传 JSON 格式 cookie 并检测</div>
+              </div>
+              <button class="btn btn-sm btn-secondary" data-goto="cookie-guide">教程</button>
+              <button class="btn btn-sm btn-primary" data-goto="accounts">去上传</button>
+            </div>
+            <div class="wizard-step" id="wiz-step-3">
+              <div class="wiz-num">3</div>
+              <div>
+                <div class="wiz-title">首次同步</div>
+                <div class="wiz-desc">拉取会话列表并生成 Markdown</div>
+              </div>
+              <button class="btn btn-sm btn-primary" data-goto="sync">去同步</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="platform-cards-grid" class="platform-cards-grid">
+          <div class="card muted">加载平台卡片中...</div>
         </div>
       </section>
 

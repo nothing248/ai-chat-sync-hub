@@ -577,6 +577,12 @@ body {
   gap: 16px;
 }
 
+.two-col > *,
+.guide-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .inline-form {
   display: flex;
   flex-wrap: wrap;
@@ -1007,6 +1013,18 @@ body {
   margin: 0;
   padding-left: 20px;
   line-height: 1.8;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.guide-list code,
+.guide-step-card code,
+.callout-warn code,
+.card p code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .code-block {
@@ -1015,6 +1033,8 @@ body {
   padding: 12px;
   border-radius: 8px;
   overflow-x: auto;
+  max-width: 100%;
+  box-sizing: border-box;
   font-size: 12.5px;
   line-height: 1.6;
   margin: 10px 0;
@@ -1028,6 +1048,9 @@ body {
   padding: 10px 12px;
   font-size: 12.5px;
   margin-top: 10px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .privacy-hero {
@@ -1260,6 +1283,25 @@ body {
 }
 
 @media (max-width: 768px) {
+  html, body {
+    overflow-x: hidden;
+  }
+
+  .guide-list {
+    padding-left: 18px;
+  }
+
+  .guide-list ul {
+    margin-left: 14px;
+  }
+
+  .guide-jump-bar .btn {
+    width: 100%;
+    text-align: left;
+    justify-content: flex-start;
+    white-space: normal;
+  }
+
   .btn-mobile-menu {
     display: inline-flex;
   }
