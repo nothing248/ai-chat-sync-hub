@@ -34,6 +34,14 @@
   let convLoading = false;
   let convRequestSeq = 0;
   let convSortOrder = "desc";
+
+  let globalOffset = 0;
+  let globalTotal = 0;
+  let globalLoaded = 0;
+  let globalHasMore = false;
+  let globalLoading = false;
+  let globalRequestSeq = 0;
+  let globalSortOrder = "desc";
   let isAuthenticated = false;
   let authEnabled = true;
 
@@ -627,8 +635,57 @@
     viewer.scrollTop = viewer.scrollHeight;
   }
 
-  // 全局跨平台搜索
-  async function loadGlobalSearch() {
+  // 全局跨平台搜索（支持排序字段 + 升降序 + offset 滚动分页）
+  function updateGlobalSearchFooter() {
+    const listEl = document.getElementById("global-search-list");
+    const oldFooter = document.getElementById("global-search-footer");
+    if (oldFooter) oldFooter.remove();
+    if (globalTotal === 0) return;
+    const footer = document.createElement("div");
+    footer.id = "global-search-footer";
+    footer.className = "conv-list-footer";
+    if (globalLoading) {
+      footer.textContent = "加载中...";
+    } else if (globalHasMore) {
+      footer.classList.add("clickable");
+      footer.textContent = `已加载 ${globalLoaded} / ${globalTotal} 条，下滑自动加载更多（或点击加载）`;
+      footer.addEventListener("click", () => loadGlobalSearch({ reset: false }).catch((err) => showToast(err.message, "err")));
+    } else {
+      footer.textContent = `已加载全部 ${globalTotal} 条`;
+    }
+    listEl.appendChild(footer);
+  }
+
+  function updateGlobalSearchTotalLabel() {
+    const el = document.getElementById("global-search-total");
+    el.textContent = globalTotal > 0 ? `已加载 ${globalLoaded} / 共 ${globalTotal} 条` : "共 0 条";
+  }
+
+  function updateGlobalSortOrderBtn() {
+    const btn = document.getElementById("btn-global-search-order");
+    if (btn) btn.textContent = globalSortOrder === "asc" ? "↑ 升序" : "↓ 降序";
+  }
+
+  async function loadGlobalSearch({ reset = true } = {}) {
+    if (reset) {
+      globalOffset = 0;
+      globalTotal = 0;
+      globalLoaded = 0;
+      globalHasMore = false;
+      globalLoading = false;
+    } else if (!globalHasMore || globalLoading) {
+      return;
+    }
+
+    const reqSeq = ++globalRequestSeq;
+    globalLoading = true;
+    const listEl = document.getElementById("global-search-list");
+    if (reset) {
+      listEl.scrollTop = 0;
+    } else {
+      updateGlobalSearchFooter();
+    }
+
     const params = new URLSearchParams();
     const kw = document.getElementById("global-search-keyword").value.trim();
     const plat = document.getElementById("global-search-platform").value;
@@ -638,34 +695,65 @@
     if (plat) params.set("platform", plat);
     if (date) params.set("date", date);
     params.set("sort", sort);
-    params.set("order", "desc");
-    params.set("limit", "100");
+    params.set("order", globalSortOrder);
+    params.set("limit", String(CONV_PAGE_SIZE));
+    params.set("offset", String(globalOffset));
 
-    const data = await api(`/api/search?${params.toString()}`);
-    document.getElementById("global-search-total").textContent = `共 ${data.total} 条`;
-    const cp = data.counts_by_platform || {};
-    document.getElementById("global-search-stats").textContent =
-      `跨平台命中：Gemini ${cp.gemini || 0} 条 · Google AI Mode ${cp.ai_mode || 0} 条`;
+    try {
+      const data = await api(`/api/search?${params.toString()}`);
+      if (reqSeq !== globalRequestSeq) return;
 
-    const listEl = document.getElementById("global-search-list");
-    if (!data.items.length) {
-      listEl.innerHTML = '<div class="empty-cell">未找到匹配的跨平台会话</div>';
-      return;
+      const items = data.items || [];
+      globalTotal = Number(data.total || 0);
+      globalHasMore = Boolean(data.has_more ?? (globalOffset + items.length < globalTotal));
+
+      const cp = data.counts_by_platform || {};
+      document.getElementById("global-search-stats").textContent =
+        `跨平台命中：Gemini ${cp.gemini || 0} 条 · Google AI Mode ${cp.ai_mode || 0} 条`;
+
+      if (reset) {
+        if (!items.length) {
+          listEl.innerHTML = '<div class="empty-cell">未找到匹配的跨平台会话</div>';
+          globalLoaded = 0;
+          globalOffset = 0;
+          updateGlobalSearchTotalLabel();
+          return;
+        }
+        listEl.innerHTML = "";
+        globalLoaded = 0;
+      }
+
+      const oldFooter = document.getElementById("global-search-footer");
+      if (oldFooter) oldFooter.remove();
+
+      const html = items
+        .map(
+          (c) => `
+          <div class="conv-item ${c.id === activeGlobalConvId ? "active" : ""}" data-global-conv-id="${c.id}">
+            <div class="conv-item-title">${esc(c.title || "无标题会话")}</div>
+            <div class="conv-item-meta">
+              <span class="platform-badge-sm ${esc(c.platform)}">${esc(PLATFORM_NAMES[c.platform] || c.platform)}</span>
+              <span>${esc(c.account_name)}</span>
+              <span>${esc(c.conv_date)}</span>
+              <span>${c.turn_count} 轮</span>
+            </div>
+          </div>`
+        )
+        .join("");
+      listEl.insertAdjacentHTML("beforeend", html);
+
+      globalLoaded += items.length;
+      globalOffset = globalLoaded;
+      updateGlobalSearchTotalLabel();
+    } catch (err) {
+      if (reqSeq !== globalRequestSeq) return;
+      showToast(err.message, "err");
+    } finally {
+      if (reqSeq === globalRequestSeq) {
+        globalLoading = false;
+        updateGlobalSearchFooter();
+      }
     }
-    listEl.innerHTML = data.items
-      .map(
-        (c) => `
-        <div class="conv-item ${c.id === activeGlobalConvId ? "active" : ""}" data-global-conv-id="${c.id}">
-          <div class="conv-item-title">${esc(c.title || "无标题会话")}</div>
-          <div class="conv-item-meta">
-            <span class="platform-badge-sm ${esc(c.platform)}">${esc(PLATFORM_NAMES[c.platform] || c.platform)}</span>
-            <span>${esc(c.account_name)}</span>
-            <span>${esc(c.conv_date)}</span>
-            <span>${c.turn_count} 轮</span>
-          </div>
-        </div>`
-      )
-      .join("");
   }
 
   async function viewGlobalConversation(id) {
@@ -706,24 +794,37 @@
     if (goto) switchPage(goto.dataset.goto);
   });
 
-  document.getElementById("btn-global-search").addEventListener("click", () => loadGlobalSearch().catch((err) => showToast(err.message, "err")));
+  document.getElementById("btn-global-search").addEventListener("click", () => loadGlobalSearch({ reset: true }));
   document.getElementById("global-search-keyword").addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      loadGlobalSearch().catch((err) => showToast(err.message, "err"));
+      loadGlobalSearch({ reset: true });
     }
   });
   ["global-search-platform", "global-search-date", "global-search-sort"].forEach((id) => {
-    document.getElementById(id).addEventListener("change", () => loadGlobalSearch().catch((err) => showToast(err.message, "err")));
+    document.getElementById(id).addEventListener("change", () => loadGlobalSearch({ reset: true }));
+  });
+  document.getElementById("btn-global-search-order").addEventListener("click", () => {
+    globalSortOrder = globalSortOrder === "asc" ? "desc" : "asc";
+    updateGlobalSortOrderBtn();
+    loadGlobalSearch({ reset: true });
   });
   document.getElementById("btn-global-search-reset").addEventListener("click", () => {
     document.getElementById("global-search-keyword").value = "";
     document.getElementById("global-search-platform").value = "";
     document.getElementById("global-search-date").value = "";
     document.getElementById("global-search-sort").value = "date";
-    loadGlobalSearch().catch((err) => showToast(err.message, "err"));
+    globalSortOrder = "desc";
+    updateGlobalSortOrderBtn();
+    loadGlobalSearch({ reset: true });
   });
-  document.getElementById("global-search-list").addEventListener("click", (e) => {
+  const globalListEl = document.getElementById("global-search-list");
+  globalListEl.addEventListener("scroll", () => {
+    if (globalHasMore && !globalLoading && globalListEl.scrollTop + globalListEl.clientHeight >= globalListEl.scrollHeight - 60) {
+      loadGlobalSearch({ reset: false });
+    }
+  });
+  globalListEl.addEventListener("click", (e) => {
     const item = e.target.closest("[data-global-conv-id]");
     if (item) viewGlobalConversation(Number(item.dataset.globalConvId)).catch((err) => showToast(err.message, "err"));
   });
