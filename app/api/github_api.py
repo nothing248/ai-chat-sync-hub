@@ -61,10 +61,15 @@ def _ensure_github_account(login: str, account_id: int | None = None) -> tuple[d
         if row:
             return dict(row), False
         now_ts = _utc_now()
+        # 避免与其它平台已有同名账号触发 UNIQUE 冲突
+        candidate_name = login
+        exists_same = conn.execute("SELECT 1 FROM accounts WHERE name = ?", (candidate_name,)).fetchone()
+        if exists_same:
+            candidate_name = f"github-{login}"
         cur = conn.execute(
-            """INSERT INTO accounts (name, email, platform, enabled, cookie_status, created_at)
-               VALUES (?, ?, 'github', 1, 'missing', ?)""",
-            (login, login, now_ts),
+            """INSERT INTO accounts (name, email, platform, enabled, cookie_status, created_at, updated_at)
+               VALUES (?, ?, 'github', 1, 'missing', ?, ?)""",
+            (candidate_name, login, now_ts, now_ts),
         )
         new_id = int(cur.lastrowid)
         created_row = conn.execute("SELECT * FROM accounts WHERE id = ?", (new_id,)).fetchone()
@@ -94,9 +99,10 @@ async def authorize_github_auto(payload: GitHubAuthRequest):
         conn.execute(
             """UPDATE accounts
                SET cookie_path=?, cookie_count=1, cookie_status='valid',
-                   cookie_message=?, cookie_checked_at=?, email=COALESCE(NULLIF(email, ''), ?)
+                   cookie_message=?, cookie_checked_at=?, email=COALESCE(NULLIF(email, ''), ?),
+                   updated_at=?
                WHERE id=?""",
-            (str(target), f"GitHub PAT valid ({login})", now_ts, login, acc["id"]),
+            (str(target), f"GitHub PAT valid ({login})", now_ts, login, now_ts, acc["id"]),
         )
     log_event(
         "INFO",
