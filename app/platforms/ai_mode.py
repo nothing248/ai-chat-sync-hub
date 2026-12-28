@@ -320,60 +320,70 @@ def _html_fragment_to_md(frag: str) -> str:
     return md
 
 
-def parse_folwr_turns(html_text: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """从 /async/folwr HTML 响应中提取完整多轮 (role, text) 与文末去重引用来源 [(title, url)]"""
+def parse_folwr_turns(html_text: str) -> list[tuple[str, str, list[tuple[str, str]]]]:
+    """从 /async/folwr HTML 响应中提取完整多轮 (role, text, turn_sources)。
+
+    每轮 model 答复单独携带该轮的去重引用来源，保证引用粒度与 AI Mode 页面一致（答复粒度）。
+    """
     if not html_text:
-        return [], []
+        return []
     you_matches = list(
         re.finditer(r'<h2[^>]*data-rfsp="1"[^>]*>\s*You said:\s*(.*?)</h2>', html_text, re.S)
     )
     if not you_matches:
-        return [], []
-    turns: list[tuple[str, str]] = []
-    all_sources: list[tuple[str, str]] = []
-    seen_urls: set[str] = set()
+        return []
+    turns: list[tuple[str, str, list[tuple[str, str]]]] = []
     for i, m in enumerate(you_matches):
         user_q = htmllib.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip()
         if user_q:
-            turns.append(("user", user_q))
+            turns.append(("user", user_q, []))
         seg = html_text[m.end() : you_matches[i + 1].start() if i + 1 < len(you_matches) else len(html_text)]
         rp = seg.find("AI Mode reply for")
         if rp != -1:
             seg = seg[rp:]
-        for title, url in _extract_sources_from_html(seg):
-            if url not in seen_urls:
-                seen_urls.add(url)
-                all_sources.append((title, url))
+            seg = re.sub(r"^AI Mode reply for[^<\n]*", "", seg)
+        turn_sources = _extract_sources_from_html(seg)
         model_md = _html_fragment_to_md(seg)
         if model_md:
-            turns.append(("model", model_md))
-    return turns, all_sources
+            turns.append(("model", model_md, turn_sources))
+    return turns
+
+
+def is_js_challenge_page(html_text: str) -> bool:
+    """识别 Google SearchGuard/BotGuard JS 挑战页（遇此立即安全停止，不绕过）。"""
+    if not html_text:
+        return False
+    return ("SG_SS" in html_text or "js/bg/" in html_text) and 'data-xsrf-folwr-token="' not in html_text
 
 
 async def fetch_thread_full_turns(
     client: httpx.AsyncClient,
     thread: dict[str, Any],
     delay: float = 2.0,
-) -> tuple[list[tuple[str, str]] | None, list[tuple[str, str]], bool]:
-    """通过 search?udm=50 + /async/folwr 拉取单个 AI Mode 会话的完整多轮问答与引用来源。
+) -> tuple[list[tuple[str, str, list[tuple[str, str]]]] | None, bool, str]:
+    """通过 search?udm=50 + /async/folwr 拉取单个 AI Mode 会话的完整多轮问答与每轮引用来源。
 
-    返回 (turns_or_none, sources, rate_limited)。日志严禁打印 Cookie 值或含 mstk 的完整 URL。
+    返回 (turns_or_none, should_stop, stop_reason)。
+    stop_reason 可为 "" / "rate_limit" / "js_challenge"。
+    日志严禁打印 Cookie 值或含 mstk 的完整 URL。
     """
     mtid = thread.get("mtid") or ""
     mstk = thread.get("mstk") or ""
     if not mtid or not mstk:
-        return None, [], False
+        return None, False, ""
 
     page_resp = await client.get(
         "https://www.google.com/search",
         params={"udm": "50", "mtid": mtid, "mstk": mstk, "csuir": "1"},
     )
     if page_resp.status_code == 429:
-        return None, [], True
+        return None, True, "rate_limit"
     if page_resp.status_code != 200:
-        return None, [], False
+        return None, False, ""
 
     html_text = page_resp.text
+    if is_js_challenge_page(html_text):
+        return None, True, "js_challenge"
 
     def _attr(name: str) -> str:
         m = re.search(rf'data-{name}="([^"]+)"', html_text)
@@ -386,7 +396,7 @@ async def fetch_thread_full_turns(
     srtst = _attr("srtst")
     xsrf = _attr("xsrf-folwr-token")
     if not all([garc, mlro, mlros, ei, xsrf]):
-        return None, [], False
+        return None, False, ""
 
     await asyncio.sleep(max(0.8, delay * 0.6) + random.uniform(0.1, 0.4))
 
@@ -409,23 +419,24 @@ async def fetch_thread_full_turns(
     async_param = f"_fmt:adl,_xsrf:{urllib.parse.quote(xsrf, safe='')}"
     folwr_resp = await client.get(f"https://www.google.com/async/folwr?{qs}&async={async_param}")
     if folwr_resp.status_code == 429:
-        return None, [], True
+        return None, True, "rate_limit"
     if folwr_resp.status_code != 200:
-        return None, [], False
+        return None, False, ""
+    if is_js_challenge_page(folwr_resp.text):
+        return None, True, "js_challenge"
 
-    turns, sources = parse_folwr_turns(folwr_resp.text)
-    if not turns or not any(role == "model" for role, _ in turns):
-        return None, [], False
-    return turns, sources, False
+    turns = parse_folwr_turns(folwr_resp.text)
+    if not turns or not any(role == "model" for role, _, _ in turns):
+        return None, False, ""
+    return turns, False, ""
 
 
 def _write_aimode_markdown(
     storage_root: Path,
     account_name: str,
     thread: dict[str, Any],
-    turns: list[tuple[str, str]] | None = None,
-    sources: list[tuple[str, str]] | None = None,
-) -> tuple[str, int, str, bool]:
+    turns: list[tuple[str, str, list[tuple[str, str]]]] | None = None,
+) -> tuple[str, int, str, bool, int]:
     from app.sync_engine import sanitize_account_dir, sanitize_filename
 
     updated_ts = float(thread["updated_ts"] or 0.0)
@@ -454,17 +465,19 @@ def _write_aimode_markdown(
         "",
     ]
 
-    has_model_reply = bool(turns and any(r == "model" for r, _ in turns))
+    has_model_reply = bool(turns and any(r == "model" for r, _, _ in turns))
     turn_count = 0
+    total_sources = 0
     if turns:
-        for role, text in turns:
+        for role, text, turn_sources in turns:
             lines += [f"## {role}", "", text, ""]
             turn_count += 1
-        if sources:
-            lines += ["## 引用来源", ""]
-            for title, url in sources:
-                lines.append(f"- [{title}]({url})")
-            lines.append("")
+            if role == "model" and turn_sources:
+                lines += ["### 引用来源", ""]
+                for title, url in turn_sources:
+                    lines.append(f"- [{title}]({url})")
+                lines.append("")
+                total_sources += len(turn_sources)
     else:
         if thread["first_query"]:
             lines += ["## user", "", thread["first_query"], ""]
@@ -478,7 +491,7 @@ def _write_aimode_markdown(
         ]
 
     filepath.write_text("\n".join(lines), encoding="utf-8")
-    return str(filepath), turn_count, conv_date, has_model_reply
+    return str(filepath), turn_count, conv_date, has_model_reply, total_sources
 
 
 def _save_aimode_ledger(storage_root: Path, account_name: str, account_id: int) -> None:
@@ -669,24 +682,23 @@ async def sync_aimode_account(
                 sync_state["current_progress"] = idx
                 sync_state["last_message"] = f"同步 AI Mode {account_name}: {idx}/{len(collected)} - {thread['title'][:24]}"
 
-                turns: list[tuple[str, str]] | None = None
-                sources: list[tuple[str, str]] = []
+                turns: list[tuple[str, str, list[tuple[str, str]]]] | None = None
                 if fetch_details and not rate_limited and thread.get("mstk"):
                     try:
                         await asyncio.sleep(delay + random.uniform(0.2, 0.8))
-                        turns, sources, got_429 = await fetch_thread_full_turns(client, thread, delay=delay)
-                        if got_429:
+                        turns, should_stop, stop_reason = await fetch_thread_full_turns(client, thread, delay=delay)
+                        if should_stop:
                             rate_limited = True
                             error_category = "rate_limit"
-                            log_event("WARNING", "ai_mode", "search/folwr 触发 HTTP 429，后续会话暂存列表摘要（可稍后继续回填）")
+                            log_event("WARNING", "ai_mode", f"search/folwr 触发 {stop_reason}，后续会话暂存列表摘要（不绕过挑战，可稍后断点续传）")
                     except Exception as exc:
                         log_event("WARNING", "ai_mode", f"folwr 拉取异常（已降级保存摘要）mtid={thread['mtid']}: {exc}")
 
                 old = existing_map.get(thread["cid"])
                 change_status = "updated" if old else "new"
                 try:
-                    file_path, turn_count, conv_date, has_model_reply = _write_aimode_markdown(
-                        storage_root, account_name, thread, turns=turns, sources=sources
+                    file_path, turn_count, conv_date, has_model_reply, sources_count = _write_aimode_markdown(
+                        storage_root, account_name, thread, turns=turns
                     )
                     if old and old.get("file_path") and old["file_path"] != file_path:
                         try:
@@ -700,7 +712,8 @@ async def sync_aimode_account(
                             "has_followup": thread["has_followup"],
                             "has_model_reply": has_model_reply,
                             "citations_clean": has_model_reply,
-                            "sources_count": len(sources),
+                            "citations_granularity": "turn" if has_model_reply else "",
+                            "sources_count": sources_count,
                         },
                         ensure_ascii=False,
                     )
@@ -859,7 +872,7 @@ async def backfill_aimode_replies(
             meta = json.loads(r["extra_meta"] or "{}")
         except Exception:
             pass
-        if not meta.get("has_model_reply") or not meta.get("citations_clean"):
+        if not meta.get("has_model_reply") or meta.get("citations_granularity") != "turn":
             need_cids[r["cid"]] = dict(r)
 
     if not need_cids:
@@ -919,10 +932,11 @@ async def backfill_aimode_replies(
                 sync_state["current_progress"] = idx
                 sync_state["last_message"] = f"回填 AI Mode {idx}/{len(targets)}: {thread['title'][:24]}"
                 try:
-                    turns, sources, got_429 = await fetch_thread_full_turns(client, thread, delay=delay)
-                    if got_429:
+                    turns, should_stop, stop_reason = await fetch_thread_full_turns(client, thread, delay=delay)
+                    if should_stop:
                         rate_limited = True
-                        log_event("WARNING", "ai_mode", f"回填在第 {idx}/{len(targets)} 条触发 HTTP 429，已安全暂停（已成功 {filled} 条）")
+                        print(f"[{idx}/{len(targets)}] STOP ({stop_reason}) filled={filled} failed={failed}", flush=True)
+                        log_event("WARNING", "ai_mode", f"回填在第 {idx}/{len(targets)} 条遇到 {stop_reason}，已安全暂停（不绕过挑战，已成功 {filled} 条）")
                         break
                     if not turns:
                         failed += 1
@@ -930,8 +944,8 @@ async def backfill_aimode_replies(
                         await asyncio.sleep(delay)
                         continue
                     old_row = need_cids[thread["cid"]]
-                    file_path, turn_count, conv_date, has_model_reply = _write_aimode_markdown(
-                        storage_root, account_name, thread, turns=turns, sources=sources
+                    file_path, turn_count, conv_date, has_model_reply, sources_count = _write_aimode_markdown(
+                        storage_root, account_name, thread, turns=turns
                     )
                     if old_row.get("file_path") and old_row["file_path"] != file_path:
                         try:
@@ -944,7 +958,8 @@ async def backfill_aimode_replies(
                             "has_followup": thread["has_followup"],
                             "has_model_reply": has_model_reply,
                             "citations_clean": True,
-                            "sources_count": len(sources),
+                            "citations_granularity": "turn",
+                            "sources_count": sources_count,
                         },
                         ensure_ascii=False,
                     )
@@ -970,7 +985,7 @@ async def backfill_aimode_replies(
                         )
                     filled += 1
                     print(
-                        f"[{idx}/{len(targets)}] OK turns={turn_count} sources={len(sources)} filled={filled} failed={failed} | {thread['title'][:36]}",
+                        f"[{idx}/{len(targets)}] OK turns={turn_count} sources={sources_count} filled={filled} failed={failed} | {thread['title'][:36]}",
                         flush=True,
                     )
                 except Exception as exc:
