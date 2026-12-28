@@ -1,0 +1,23 @@
+services:
+  gemini-sync-dashboard:
+    build: .
+    container_name: gemini-sync-dashboard
+    restart: unless-stopped
+    ports:
+      # 默认仅绑定本机回环地址，如需 Tailscale/局域网访问可修改 .env 中 GSD_BIND_ADDR
+      - "${GSD_BIND_ADDR:-127.0.0.1}:${GSD_PORT:-8787}:8787"
+    environment:
+      - GSD_HOST=0.0.0.0
+      - GSD_PORT=8787
+      - GSD_DATA_DIR=/app/data
+      - GSD_STORAGE_ROOT=/app/data/exports
+      - TZ=${TZ:-Asia/Shanghai}
+    volumes:
+      - ./data:/app/data
+      - ${HOME}/.config/notify:/root/.config/notify
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8787/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
