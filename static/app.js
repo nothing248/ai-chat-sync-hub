@@ -156,7 +156,7 @@
       showAuthOverlay(data.code === "auth_setup_required" ? "setup" : "login");
     }
     if (!res.ok) {
-      throw new Error(data.detail || data.error || `请求失败 (${res.status})`);
+      throw new Error(data.detail || data.error || tr("common.req_failed", "请求失败 ({s})").replace("{s}", res.status));
     }
     return data;
   }
@@ -184,14 +184,14 @@
       unchecked: [tr("status.unchecked", "待检测"), "badge-muted"],
       missing: [tr("status.missing", "未上传"), "badge-muted"],
       invalid: [tr("status.invalid", "已失效"), "badge-err"],
-      error: ["异常", "badge-err"],
-      failed: ["失败", "badge-err"],
-      cookie_invalid: ["Cookie失效", "badge-err"],
-      missing_cookie: ["缺少Cookie", "badge-warn"],
-      network_timeout: ["网络超时", "badge-warn"],
-      rate_limit: ["请求限流", "badge-warn"],
-      parse_error: ["解析异常", "badge-err"],
-      unknown: ["未知错误", "badge-muted"],
+      error: [tr("status.error", "异常"), "badge-err"],
+      failed: [tr("status.failed", "失败"), "badge-err"],
+      cookie_invalid: [tr("status.cookie_invalid", "Cookie失效"), "badge-err"],
+      missing_cookie: [tr("status.missing_cookie", "缺少Cookie"), "badge-warn"],
+      network_timeout: [tr("status.network_timeout", "网络超时"), "badge-warn"],
+      rate_limit: [tr("status.rate_limit", "请求限流"), "badge-warn"],
+      parse_error: [tr("status.parse_error", "解析异常"), "badge-err"],
+      unknown: [tr("status.unknown", "未知错误"), "badge-muted"],
     };
     const [label, cls] = map[status] || [status || "-", "badge-muted"];
     return `<span class="badge ${cls}">${esc(label)}</span>`;
@@ -305,32 +305,32 @@
     if (!bfBar || bfBar.classList.contains("hidden")) return;
     const d = await api("/api/platforms/ai_mode/backfill/status");
     const statusMap = {
-      idle: ["空闲", "badge-muted"],
-      starting: ["启动中", "badge-info"],
-      running: ["回填中", "badge-info"],
-      cooling: ["冷却中", "badge-warn"],
-      completed: ["全部完成", "badge-ok"],
-      stopped: ["已停止", "badge-muted"],
-      cookie_invalid: ["Cookie失效", "badge-err"],
-      error: ["异常", "badge-err"],
+      idle: [tr("backfill.idle", "空闲"), "badge-muted"],
+      starting: [tr("backfill.starting", "启动中"), "badge-info"],
+      running: [tr("backfill.running", "回填中"), "badge-info"],
+      cooling: [tr("backfill.cooling", "冷却中"), "badge-warn"],
+      completed: [tr("backfill.completed", "全部完成"), "badge-ok"],
+      stopped: [tr("backfill.stopped", "已停止"), "badge-muted"],
+      cookie_invalid: [tr("status.cookie_invalid", "Cookie失效"), "badge-err"],
+      error: [tr("status.error", "异常"), "badge-err"],
     };
-    const [lbl, cls] = statusMap[d.status] || [d.status || "空闲", "badge-muted"];
+    const [lbl, cls] = statusMap[d.status] || [d.status || tr("backfill.idle", "空闲"), "badge-muted"];
     const badge = document.getElementById("backfill-status-badge");
     badge.textContent = lbl;
     badge.className = `badge ${cls}`;
 
     document.getElementById("backfill-rate-label").textContent =
-      `完整率 ${d.completeness_rate}%（${d.complete_count}/${d.total_conversations}）`;
+      tr("backfill.rate_tpl", "完整率 {r}%（{c}/{t}）").replace("{r}", d.completeness_rate).replace("{c}", d.complete_count).replace("{t}", d.total_conversations);
     document.getElementById("backfill-progress-fill").style.width = `${d.completeness_rate || 0}%`;
 
-    const extra = d.cooldown_until && d.status === "cooling" ? ` · 预计续传：${d.cooldown_until}` : "";
+    const extra = d.cooldown_until && d.status === "cooling" ? tr("backfill.eta_tpl", " · 预计续传：{t}").replace("{t}", d.cooldown_until) : "";
     document.getElementById("backfill-message").textContent =
-      `${d.message || "空闲"}${extra}`;
+      `${d.message || tr("backfill.idle", "空闲")}${extra}`;
 
     const startBtn = document.getElementById("btn-backfill-start");
     const stopBtn = document.getElementById("btn-backfill-stop");
     startBtn.disabled = !!d.running || d.incomplete_count === 0;
-    startBtn.textContent = d.incomplete_count === 0 ? "已全部完整" : (d.running ? "后台回填中..." : "回填未同步回复");
+    startBtn.textContent = d.incomplete_count === 0 ? tr("backfill.btn_done", "已全部完整") : (d.running ? tr("backfill.btn_running", "后台回填中...") : tr("backfill.btn_start", "回填未同步回复"));
     stopBtn.classList.toggle("hidden", !d.running);
   }
 
@@ -360,8 +360,8 @@
     if (sb) sb.classList.toggle("collapsed", !!collapsed);
     if (btn) {
       btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-      btn.setAttribute("aria-label", collapsed ? "展开侧边栏" : "收起侧边栏");
-      btn.title = collapsed ? "展开侧边栏" : "收起侧边栏";
+      btn.setAttribute("aria-label", collapsed ? tr("sidebar.expand", "展开侧边栏") : tr("sidebar.collapse", "收起侧边栏"));
+      btn.title = collapsed ? tr("sidebar.expand", "展开侧边栏") : tr("sidebar.collapse", "收起侧边栏");
     }
     if (persist) {
       try {
@@ -491,7 +491,7 @@
       platformMetaMap[p.id] = p;
     });
     if (!list.length) {
-      grid.innerHTML = '<div class="card muted">暂无注册平台</div>';
+      grid.innerHTML = `<div class="card muted">${esc(tr("overview.no_platforms", "暂无注册平台"))}</div>`;
       return;
     }
     grid.innerHTML = list
@@ -582,8 +582,8 @@
       const hosts = hostsData.items || [];
       sshHostSel.innerHTML =
         (hosts.length
-          ? '<option value="">请选择已配置的全局 SSH 主机</option>'
-          : '<option value="">暂无全局 SSH 主机，请先点击右侧「管理全局 SSH 主机」添加</option>') +
+          ? `<option value="">${esc(tr("accounts.ssh_pick", "请选择已配置的全局 SSH 主机"))}</option>`
+          : `<option value="">${esc(tr("accounts.ssh_none", "暂无全局 SSH 主机，请先点击右侧「管理全局 SSH 主机」添加"))}</option>`) +
         hosts
           .map(
             (h) =>
@@ -615,12 +615,12 @@
     const prevTakeout = takeoutSel ? takeoutSel.value : "";
     const accOpts = cachedAccounts.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
     if (syncSel) {
-      syncSel.innerHTML = `<option value="">全部启用账号（${esc(PLATFORM_NAMES[currentPlatform] || currentPlatform)}）</option>` + accOpts;
+      syncSel.innerHTML = `<option value="">${esc(tr("accounts.sync_all_tpl", "全部启用账号（{p}）").replace("{p}", PLATFORM_NAMES[currentPlatform] || currentPlatform))}</option>` + accOpts;
       syncSel.value = prevSync;
     }
-    convSel.innerHTML = '<option value="">全部账号</option>' + accOpts;
+    convSel.innerHTML = `<option value="">${esc(tr("accounts.all_accounts", "全部账号"))}</option>` + accOpts;
     if (takeoutSel) {
-      takeoutSel.innerHTML = '<option value="">选择目标账号</option>' + accOpts;
+      takeoutSel.innerHTML = `<option value="">${esc(tr("accounts.pick_target", "选择目标账号"))}</option>` + accOpts;
       takeoutSel.value = prevTakeout || (cachedAccounts[0] ? String(cachedAccounts[0].id) : "");
     }
     convSel.value = prevConv;
@@ -632,14 +632,14 @@
     const cliMode = isCliPlatform(currentPlatform);
     const colSpan = cliMode ? 6 : 8;
     if (!cachedAccounts.length) {
-      tbody.innerHTML = `<tr><td colspan="${colSpan}" class="empty-cell">暂无账号，请先添加账号</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${colSpan}" class="empty-cell">${esc(tr("accounts.empty", "暂无账号，请先添加账号"))}</td></tr>`;
       return;
     }
     tbody.innerHTML = cachedAccounts
       .map((a) => {
         const cookieCols = cliMode
           ? ""
-          : `<td>${a.has_cookie ? `<span class="badge badge-ok">${a.cookie_count} 条</span>` : '<span class="badge badge-muted">未上传</span>'}</td>
+          : `<td>${a.has_cookie ? `<span class="badge badge-ok">${esc(tr("accounts.cookie_count_tpl", "{n} 条").replace("{n}", a.cookie_count))}</span>` : `<span class="badge badge-muted">${esc(tr("status.missing", "未上传"))}</span>`}</td>
           <td>
             ${badgeForStatus(a.cookie_status)}
             <div class="muted small">${esc(a.cookie_message || "")}</div>
@@ -653,8 +653,8 @@
              <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">${tr("accounts.btn.delete", "删除")}</button>`;
         const cliSourceBadge = cliMode
           ? (a.source_mode === "ssh" && a.remote_host
-              ? `<div class="muted small">SSH: ${esc(a.remote_host.username)}@${esc(a.remote_host.host)}:${esc(a.remote_host.port)}${a.remote_host.has_key ? " · 密钥" : ""}</div>`
-              : `<div class="muted small">${a.source_mode === "ssh" ? "SSH 远程主机" : "本地发现"}</div>`)
+              ? `<div class="muted small">SSH: ${esc(a.remote_host.username)}@${esc(a.remote_host.host)}:${esc(a.remote_host.port)}${a.remote_host.has_key ? tr("accounts.key_tag", " · 密钥") : ""}</div>`
+              : `<div class="muted small">${a.source_mode === "ssh" ? tr("accounts.source_ssh", "SSH 远程主机") : tr("accounts.source_local", "本地发现")}</div>`)
           : "";
         return `
         <tr>
@@ -689,12 +689,12 @@
     const pill = document.getElementById("sidebar-sync-indicator");
     const pillText = st.running ? pillTextRunning(st.current_account || "") : pillTextIdle();
     pill.textContent = pillText;
-    pill.title = `同步状态：${pillText}`;
+    pill.title = tr("status.pill_title", "同步状态：{s}").replace("{s}", pillText);
     pill.className = `status-pill ${st.running ? "running" : "idle"}`;
 
     const runEl = document.getElementById("sync-state-running");
     if (runEl) {
-      runEl.textContent = st.running ? `运行中（${st.current_account || "准备中"}）` : "空闲";
+      runEl.textContent = st.running ? tr("status.running_acc", "运行中（{a}）").replace("{a}", st.current_account || tr("status.preparing", "准备中")) : tr("status.idle", "空闲");
     }
     const pct = st.current_total > 0 ? Math.min(100, Math.round((st.current_progress / st.current_total) * 100)) : 0;
     const fillEl = document.getElementById("sync-progress-fill");
@@ -704,21 +704,20 @@
       progEl.textContent = st.running && st.current_total > 0 ? `${st.current_progress}/${st.current_total} (${pct}%)` : "";
     }
     const msgEl = document.getElementById("sync-state-msg");
-    if (msgEl) msgEl.textContent = st.last_message || "空闲";
+    if (msgEl) msgEl.textContent = st.last_message || tr("status.idle", "空闲");
     document.getElementById("btn-sync-stop")?.classList.toggle("hidden", !st.running);
 
     const sched = data.schedule;
     document.getElementById("schedule-enabled").checked = !!sched.enabled;
     document.getElementById("schedule-time").value = sched.time || "03:00";
     document.getElementById("schedule-last-date").textContent = sched.last_scheduled_date
-      ? `上次全局触发日期：${sched.last_scheduled_date}`
-      : "尚未触发过全局定时任务";
+      ? tr("sched.last_global_tpl", "上次全局触发日期：{d}").replace("{d}", sched.last_scheduled_date)
+      : tr("sched.last_global_none", "尚未触发过全局定时任务");
 
     const globalHintEl = document.getElementById("account-schedule-global-hint");
     if (globalHintEl) {
       globalHintEl.innerHTML =
-        `全局默认：<strong>${sched.enabled ? `已启用（${esc(sched.time || "03:00")}）` : "已停用"}</strong>` +
-        ` · 可前往 <a href="#" data-goto="storage">系统设置 → 存储设置</a> 修改默认值`;
+        tr("sched.global_default_html", "全局默认：<strong>{s}</strong> · 可前往 <a href=\"#\" data-goto=\"storage\">系统设置 → 存储设置</a> 修改默认值").replace("{s}", sched.enabled ? tr("sched.global_default_on", "已启用（{t}）").replace("{t}", esc(sched.time || "03:00")) : tr("sched.global_default_off", "已停用"));
     }
 
     const accListEl = document.getElementById("account-schedules-list");
@@ -727,7 +726,7 @@
         (x) => (x.platform || "gemini") === currentPlatform
       );
       if (!list.length) {
-        accListEl.innerHTML = '<div class="muted small">当前平台暂无账号</div>';
+        accListEl.innerHTML = `<div class="muted small">${esc(tr("sched.no_accounts", "当前平台暂无账号"))}</div>`;
       } else {
         accListEl.innerHTML = list
           .map((item) => {
@@ -735,9 +734,9 @@
               ? "inherit"
               : (item.schedule_enabled ? "on" : "off");
             const effBadge = item.effective_enabled
-              ? `<span class="badge badge-ok">生效 ${esc(item.effective_time)}</span>`
-              : `<span class="badge badge-muted">已停用</span>`;
-            const lastInfo = item.last_scheduled_date ? ` · 上次 ${esc(item.last_scheduled_date)}` : "";
+              ? `<span class="badge badge-ok">${esc(tr("sched.effective_tpl", "生效 {t}").replace("{t}", item.effective_time))}</span>`
+              : `<span class="badge badge-muted">${esc(tr("sched.disabled", "已停用"))}</span>`;
+            const lastInfo = item.last_scheduled_date ? esc(tr("sched.last_date_tpl", " · 上次 {d}").replace("{d}", item.last_scheduled_date)) : "";
             return `
               <div class="inline-form" style="padding:8px 0; border-bottom:1px dashed var(--border);" data-sched-row="${item.account_id}">
                 <div style="min-width:120px; flex:1;">
@@ -749,7 +748,7 @@
                   <option value="on" ${modeVal === "on" ? "selected" : ""}>${tr("sched.on", "独立开启")}</option>
                   <option value="off" ${modeVal === "off" ? "selected" : ""}>${tr("sched.off", "独立停用")}</option>
                 </select>
-                <input type="time" class="acc-sched-time" data-account-id="${item.account_id}" value="${esc(item.schedule_time || "")}" title="留空则跟随全局时间" />
+                <input type="time" class="acc-sched-time" data-account-id="${item.account_id}" value="${esc(item.schedule_time || "")}" title="${esc(tr("sched.time_title", "留空则跟随全局时间"))}" />
                 <button type="button" class="btn btn-sm btn-secondary btn-save-acc-sched" data-account-id="${item.account_id}">${tr("sched.save", "保存")}</button>
               </div>
             `;
@@ -839,7 +838,7 @@
     footer.id = "conv-list-footer";
     footer.className = "conv-list-footer";
     if (convLoading) {
-      footer.textContent = "加载中...";
+      footer.textContent = tr("common.loading", "加载中...");
     } else if (convHasMore) {
       footer.classList.add("clickable");
       footer.textContent = tr("common.loaded_more_tpl", "已加载 {loaded} / {total} 条，下滑自动加载更多（或点击加载）").replace("{loaded}", convLoaded).replace("{total}", convTotal);
@@ -903,7 +902,7 @@
 
       if (reset) {
         if (!items.length) {
-          listEl.innerHTML = '<div class="empty-cell">没有匹配的会话</div>';
+          listEl.innerHTML = `<div class="empty-cell">${esc(tr("conv.empty", "没有匹配的会话"))}</div>`;
           convLoaded = 0;
           convOffset = 0;
           updateConvTotalLabel();
@@ -923,13 +922,13 @@
             <div class="conv-item-row">
               ${convBatchMode ? `<input type="checkbox" class="conv-select-cb" data-select-id="${c.id}" ${convSelectedIds.has(c.id) ? "checked" : ""} />` : ""}
               <div style="min-width:0; flex:1;">
-                <div class="conv-item-title">${c.is_pinned ? "📌 " : ""}${esc(c.title || "无标题会话")}</div>
+                <div class="conv-item-title">${c.is_pinned ? "📌 " : ""}${esc(c.title || tr("conv.untitled", "无标题会话"))}</div>
                 <div class="conv-item-meta">
                   <span>${esc(c.account_name)}</span>
                   <span>${esc(c.conv_date)}</span>
                   ${badgeForStatus(c.change_status)}
-                  ${c.is_complete === false ? '<span class="badge badge-warn">回复未同步</span>' : ""}
-                  <span>${c.turn_count} 轮</span>
+                  ${c.is_complete === false ? `<span class="badge badge-warn">${esc(tr("conv.incomplete_badge", "回复未同步"))}</span>` : ""}
+                  <span>${esc(tr("conv.turns_tpl", "{n} 轮").replace("{n}", c.turn_count))}</span>
                 </div>
               </div>
             </div>
@@ -959,11 +958,11 @@
     });
     const data = await api(`/api/conversations/${id}`);
     const c = data.conversation;
-    document.getElementById("conv-view-title").textContent = c.title || "无标题会话";
+    document.getElementById("conv-view-title").textContent = c.title || tr("conv.untitled", "无标题会话");
     document.getElementById("conv-view-meta").textContent =
-      `账号: ${c.account_name} · 日期: ${c.conv_date} · CID: ${c.cid} · 最近同步: ${c.last_synced_at}`;
+      tr("conv.meta_tpl", "账号: {a} · 日期: {d} · CID: {c} · 最近同步: {t}").replace("{a}", c.account_name).replace("{d}", c.conv_date).replace("{c}", c.cid).replace("{t}", c.last_synced_at);
     const warnHtml = c.is_complete === false
-      ? '<div class="incomplete-banner">⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。</div>'
+      ? `<div class="incomplete-banner">${tr("conv.incomplete_banner", "⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。")}</div>`
       : "";
     const viewBody = document.getElementById("conv-view-body");
     viewBody.innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
@@ -978,10 +977,10 @@
     const data = await api("/api/storage");
     document.getElementById("storage-root-input").value = data.storage_root;
     document.getElementById("storage-stats").textContent =
-      `文件数：${data.total_files} · 占用空间：${fmtBytes(data.total_size_bytes)}`;
+      tr("storage.summary_tpl", "文件数：{f} · 占用空间：{s}").replace("{f}", data.total_files).replace("{s}", fmtBytes(data.total_size_bytes));
     const treeEl = document.getElementById("storage-tree");
     if (!data.tree.length) {
-      treeEl.innerHTML = '<div class="empty-cell">目录为空</div>';
+      treeEl.innerHTML = `<div class="empty-cell">${esc(tr("storage.dir_empty", "目录为空"))}</div>`;
       return;
     }
     treeEl.innerHTML = data.tree
@@ -991,7 +990,7 @@
           return `
             <div class="tree-dir">
               <strong>📁 ${esc(node.name)}/</strong>
-              <span class="muted small">（${node.file_count} 个文件 · ${fmtBytes(node.size_bytes)}）</span>
+              <span class="muted small">${esc(tr("storage.dir_meta_tpl", "（{f} 个文件 · {s}）").replace("{f}", node.file_count).replace("{s}", fmtBytes(node.size_bytes)))}</span>
               ${files ? `<ul class="tree-files">${files}</ul>` : ""}
             </div>`;
         }
@@ -1005,8 +1004,8 @@
     const data = await api("/api/notify");
     document.getElementById("notify-token").value = "";
     document.getElementById("notify-token-status").textContent = data.has_token
-      ? `当前已配置：${data.token_masked}（文件：${data.token_file}）`
-      : "当前状态：未配置";
+      ? tr("notify.configured_tpl", "当前已配置：{m}（文件：{f}）").replace("{m}", data.token_masked).replace("{f}", data.token_file)
+      : tr("notify.unconfigured", "当前状态：未配置");
     document.getElementById("notify-chat-id").value = data.chat_id || "";
     document.getElementById("notify-on-summary").checked = !!data.notify_on_summary;
     document.getElementById("notify-on-cookie-invalid").checked = !!data.notify_on_cookie_invalid;
@@ -1023,10 +1022,10 @@
     params.set("limit", "300");
 
     const data = await api(`/api/logs?${params.toString()}`);
-    document.getElementById("log-count").textContent = `${data.count} 条`;
+    document.getElementById("log-count").textContent = tr("logs.count_tpl", "{n} 条").replace("{n}", data.count);
     const viewer = document.getElementById("log-viewer");
     if (!data.items.length) {
-      viewer.textContent = "暂无日志";
+      viewer.textContent = tr("logs.empty", "暂无日志");
       return;
     }
     viewer.innerHTML = data.items
@@ -1048,7 +1047,7 @@
     footer.id = "global-search-footer";
     footer.className = "conv-list-footer";
     if (globalLoading) {
-      footer.textContent = "加载中...";
+      footer.textContent = tr("common.loading", "加载中...");
     } else if (globalHasMore) {
       footer.classList.add("clickable");
       footer.textContent = tr("common.loaded_more_tpl", "已加载 {loaded} / {total} 条，下滑自动加载更多（或点击加载）").replace("{loaded}", globalLoaded).replace("{total}", globalTotal);
@@ -1066,7 +1065,7 @@
 
   function updateGlobalSortOrderBtn() {
     const btn = document.getElementById("btn-global-search-order");
-    if (btn) btn.textContent = globalSortOrder === "asc" ? "↑ 升序" : "↓ 降序";
+    if (btn) btn.textContent = globalSortOrder === "asc" ? tr("common.sort_asc", "↑ 升序") : tr("common.sort_desc", "↓ 降序");
   }
 
   async function loadGlobalSearch({ reset = true } = {}) {
@@ -1122,7 +1121,7 @@
 
       if (reset) {
         if (!items.length) {
-          listEl.innerHTML = '<div class="empty-cell">未找到匹配的跨平台会话</div>';
+          listEl.innerHTML = `<div class="empty-cell">${esc(tr("search.empty", "未找到匹配的跨平台会话"))}</div>`;
           globalLoaded = 0;
           globalOffset = 0;
           updateGlobalSearchTotalLabel();
@@ -1139,13 +1138,13 @@
         .map(
           (c) => `
           <div class="conv-item ${c.id === activeGlobalConvId ? "active" : ""}" data-global-conv-id="${c.id}">
-            <div class="conv-item-title">${esc(c.title || "无标题会话")}</div>
+            <div class="conv-item-title">${esc(c.title || tr("conv.untitled", "无标题会话"))}</div>
             <div class="conv-item-meta">
               <span class="platform-badge-sm ${esc(c.platform)}">${esc(PLATFORM_NAMES[c.platform] || c.platform)}</span>
               <span>${esc(c.account_name)}</span>
               <span>${esc(c.conv_date)}</span>
-              ${c.is_complete === false ? '<span class="badge badge-warn">回复未同步</span>' : ""}
-              <span>${c.turn_count} 轮</span>
+              ${c.is_complete === false ? `<span class="badge badge-warn">${esc(tr("conv.incomplete_badge", "回复未同步"))}</span>` : ""}
+              <span>${esc(tr("conv.turns_tpl", "{n} 轮").replace("{n}", c.turn_count))}</span>
             </div>
           </div>`
         )
@@ -1173,11 +1172,11 @@
     });
     const data = await api(`/api/conversations/${id}`);
     const c = data.conversation;
-    document.getElementById("global-view-title").textContent = c.title || "无标题会话";
+    document.getElementById("global-view-title").textContent = c.title || tr("conv.untitled", "无标题会话");
     document.getElementById("global-view-meta").textContent =
-      `平台: ${PLATFORM_NAMES[c.platform] || c.platform} · 账号: ${c.account_name} · 日期: ${c.conv_date} · CID: ${c.cid}`;
+      tr("search.meta_tpl", "平台: {p} · 账号: {a} · 日期: {d} · CID: {c}").replace("{p}", PLATFORM_NAMES[c.platform] || c.platform).replace("{a}", c.account_name).replace("{d}", c.conv_date).replace("{c}", c.cid);
     const warnHtml = c.is_complete === false
-      ? '<div class="incomplete-banner">⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。</div>'
+      ? `<div class="incomplete-banner">${tr("conv.incomplete_banner", "⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。")}</div>`
       : "";
     const gBody = document.getElementById("global-view-body");
     gBody.innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
@@ -1193,7 +1192,7 @@
     const sel = document.getElementById("purge-scope-account");
     if (!sel) return;
     sel.innerHTML =
-      '<option value="">选择账号</option>' +
+      `<option value="">${esc(tr("accounts.pick_target", "选择账号"))}</option>` +
       (data.accounts || []).map((a) => `<option value="${a.id}">[${esc(PLATFORM_NAMES[a.platform] || a.platform)}] ${esc(a.name)}</option>`).join("");
   }
 
@@ -1201,7 +1200,7 @@
     const bar = document.getElementById("conv-batch-bar");
     const cnt = document.getElementById("conv-batch-count");
     if (bar) bar.classList.toggle("hidden", !convBatchMode);
-    if (cnt) cnt.textContent = `已选 ${convSelectedIds.size} 条`;
+    if (cnt) cnt.textContent = tr("conv.selected_tpl", "已选 {n} 条").replace("{n}", convSelectedIds.size);
   }
 
   async function loadTrashPage() {
@@ -1209,10 +1208,10 @@
       api("/api/trash"),
       api("/api/trash/blocklist"),
     ]);
-    document.getElementById("trash-total-label").textContent = `共 ${trashData.total} 条`;
+    document.getElementById("trash-total-label").textContent = tr("common.total_tpl", "共 {n} 条").replace("{n}", trashData.total);
     const tb = document.getElementById("trash-body");
     if (!trashData.items.length) {
-      tb.innerHTML = '<tr><td colspan="6" class="empty-cell">回收站为空</td></tr>';
+      tb.innerHTML = `<tr><td colspan="6" class="empty-cell">${esc(tr("trash.empty", "回收站为空"))}</td></tr>`;
     } else {
       tb.innerHTML = trashData.items
         .map(
@@ -1225,8 +1224,8 @@
             <td class="small muted">${esc(r.deleted_at)}</td>
             <td>
               <div class="actions-cell">
-                <button class="btn btn-sm btn-primary" data-trash-act="restore" data-id="${r.id}">恢复</button>
-                <button class="btn btn-sm btn-danger" data-trash-act="purge" data-id="${r.id}">彻底删除</button>
+                <button class="btn btn-sm btn-primary" data-trash-act="restore" data-id="${r.id}">${esc(tr("trash.restore_btn", "恢复"))}</button>
+                <button class="btn btn-sm btn-danger" data-trash-act="purge" data-id="${r.id}">${esc(tr("trash.purge_btn", "彻底删除"))}</button>
               </div>
             </td>
           </tr>`
@@ -1234,10 +1233,10 @@
         .join("");
     }
 
-    document.getElementById("blocklist-total-label").textContent = `共 ${blData.total} 条`;
+    document.getElementById("blocklist-total-label").textContent = tr("common.total_tpl", "共 {n} 条").replace("{n}", blData.total);
     const bb = document.getElementById("blocklist-body");
     if (!blData.items.length) {
-      bb.innerHTML = '<tr><td colspan="6" class="empty-cell">删除名单为空</td></tr>';
+      bb.innerHTML = `<tr><td colspan="6" class="empty-cell">${esc(tr("blocklist.empty", "删除名单为空"))}</td></tr>`;
     } else {
       bb.innerHTML = blData.items
         .map(
@@ -1248,7 +1247,7 @@
             <td class="small"><code>${esc(b.cid)}</code></td>
             <td>${esc(b.title || "-")}</td>
             <td class="small muted">${esc(b.deleted_at)}</td>
-            <td><button class="btn btn-sm btn-secondary" data-bl-revoke="${b.id}">撤销名单</button></td>
+            <td><button class="btn btn-sm btn-secondary" data-bl-revoke="${b.id}">${esc(tr("blocklist.revoke_btn", "撤销名单"))}</button></td>
           </tr>`
         )
         .join("");
@@ -1260,7 +1259,7 @@
     convBatchMode = !convBatchMode;
     convSelectedIds.clear();
     updateBatchBar();
-    document.getElementById("btn-conv-batch-toggle").textContent = convBatchMode ? "退出多选" : "多选";
+    document.getElementById("btn-conv-batch-toggle").textContent = convBatchMode ? tr("conv.batch_exit", "退出多选") : tr("conv.batch_enter", "多选");
     loadConversations({ reset: true });
   });
   document.getElementById("btn-conv-select-all")?.addEventListener("click", () => {
@@ -1275,7 +1274,7 @@
       showToast(tr("toast.select_conv_first"), "err");
       return;
     }
-    if (!confirm(`确认批量删除已选的 ${convSelectedIds.size} 条会话？（移入回收站并加入防拉回名单）`)) return;
+    if (!confirm(tr("conv.confirm_batch_del", "确认批量删除已选的 {n} 条会话？（移入回收站并加入防拉回名单）").replace("{n}", convSelectedIds.size))) return;
     try {
       const res = await api("/api/conversations/batch-delete", {
         method: "POST",
@@ -1292,15 +1291,15 @@
   });
   document.getElementById("btn-conv-delete-current")?.addEventListener("click", async () => {
     if (!activeConvId) return;
-    if (!confirm("确认将该会话移入回收站并加入防拉回名单？")) return;
+    if (!confirm(tr("conv.confirm_trash", "确认将该会话移入回收站并加入防拉回名单？"))) return;
     try {
       await api(`/api/conversations/${activeConvId}`, { method: "DELETE" });
       showToast(tr("toast.trashed"));
       activeConvId = null;
       document.getElementById("btn-conv-delete-current").classList.add("hidden");
-      document.getElementById("conv-view-title").textContent = "选择左侧会话查看内容";
+      document.getElementById("conv-view-title").textContent = tr("conv.pick_title", "选择左侧会话查看内容");
       document.getElementById("conv-view-meta").textContent = "";
-      document.getElementById("conv-view-body").innerHTML = '<p class="muted">支持查看完整 Markdown 对话内容与元信息。</p>';
+      document.getElementById("conv-view-body").innerHTML = `<p class="muted">${esc(tr("conv.pick_body", "支持查看完整 Markdown 对话内容与元信息。"))}</p>`;
       await loadConversations({ reset: true });
     } catch (err) {
       showToast(err.message, "err");
@@ -1308,15 +1307,15 @@
   });
   document.getElementById("btn-global-delete-current")?.addEventListener("click", async () => {
     if (!activeGlobalConvId) return;
-    if (!confirm("确认将该会话移入回收站并加入防拉回名单？")) return;
+    if (!confirm(tr("conv.confirm_trash", "确认将该会话移入回收站并加入防拉回名单？"))) return;
     try {
       await api(`/api/conversations/${activeGlobalConvId}`, { method: "DELETE" });
       showToast(tr("toast.trashed"));
       activeGlobalConvId = null;
       document.getElementById("btn-global-delete-current").classList.add("hidden");
-      document.getElementById("global-view-title").textContent = "选择左侧结果查看内容";
+      document.getElementById("global-view-title").textContent = tr("search.pick_title", "选择左侧结果查看内容");
       document.getElementById("global-view-meta").textContent = "";
-      document.getElementById("global-view-body").innerHTML = '<p class="muted">点击任意平台搜索结果即可预览 Markdown 内容。</p>';
+      document.getElementById("global-view-body").innerHTML = `<p class="muted">${esc(tr("search.pick_body", "点击任意平台搜索结果即可预览 Markdown 内容。"))}</p>`;
       await loadGlobalSearch({ reset: true });
     } catch (err) {
       showToast(err.message, "err");
@@ -1332,7 +1331,7 @@
         await api(`/api/trash/${id}/restore`, { method: "POST" });
         showToast(tr("toast.restored"));
       } else if (act === "purge") {
-        if (!confirm("确认彻底删除该会话及其本地 Markdown 文件？（不可恢复）")) return;
+        if (!confirm(tr("trash.confirm_purge", "确认彻底删除该会话及其本地 Markdown 文件？（不可恢复）"))) return;
         await api(`/api/trash/${id}/purge`, { method: "DELETE" });
         showToast(tr("toast.deleted_perm"));
       }
@@ -1371,7 +1370,7 @@
       });
       lastPurgePreview = { ...body, ...res };
       document.getElementById("purge-preview-text").textContent =
-        `将彻底删除 ${res.count} 条会话及本地 Markdown 文件。请输入确认词：${res.confirm_word}`;
+        tr("trash.confirm_word_tpl", "将彻底删除 {n} 条会话及本地 Markdown 文件。请输入确认词：{w}").replace("{n}", res.count).replace("{w}", res.confirm_word);
       document.getElementById("purge-confirm-input").value = "";
       document.getElementById("purge-preview-box").classList.remove("hidden");
     } catch (err) {
@@ -1642,14 +1641,14 @@
         inp.click();
       } else if (act === "check") {
         btn.disabled = true;
-        btn.textContent = "检测中...";
+        btn.textContent = tr("accounts.checking", "检测中...");
         const res = await api(`/api/accounts/${id}/check`, { method: "POST" });
         showToast(res.message, res.valid ? "ok" : "err");
         await loadAccounts();
       } else if (act === "sync-cli") {
         btn.disabled = true;
         const origText = btn.textContent;
-        btn.textContent = "同步中...";
+        btn.textContent = tr("accounts.syncing", "同步中...");
         try {
           const res = await api(`/api/accounts/${id}/sync-cli`, { method: "POST" });
           showToast(res.message || tr("toast.pull_done"), res.status === "partial" ? "err" : "ok");
@@ -1674,7 +1673,7 @@
           btn.disabled = false;
         }
       } else if (act === "delete") {
-        if (!confirm(`确认删除账号「${btn.dataset.name}」及其会话台账和 cookie 文件？`)) return;
+        if (!confirm(tr("accounts.confirm_del", "确认删除账号「{name}」及其会话台账和 cookie 文件？").replace("{name}", btn.dataset.name))) return;
         await api(`/api/accounts/${id}`, { method: "DELETE" });
         showToast(tr("toast.acc_deleted"));
         await loadAccounts();
@@ -1749,36 +1748,49 @@
     fd.append("platform", currentPlatform);
     fd.append("file", file);
     btn.disabled = true;
-    btn.textContent = "解析导入中...";
+    btn.textContent = tr("takeout.importing", "解析导入中...");
     resEl.classList.remove("hidden");
     resEl.textContent = (currentPlatform === "chatgpt" || currentPlatform === "claude_web")
-      ? "正在上传并解析 conversations.json，文件较大时请稍候..."
-      : "正在上传并解析 MyActivity.json，文件较大时请稍候...";
+      ? tr("takeout.uploading_conv", "正在上传并解析 conversations.json，文件较大时请稍候...")
+      : tr("takeout.uploading_act", "正在上传并解析 MyActivity.json，文件较大时请稍候...");
     try {
       const data = await api("/api/takeout/import", { method: "POST", body: fd });
       const compInfo = data.completeness_rate_after !== undefined
-        ? `<br/>导入后完整率：<strong>${data.complete_after}/${data.total_after} (${data.completeness_rate_after}%)</strong>`
+        ? tr("takeout.rate_after_tpl", "<br/>导入后完整率：<strong>{a}/{t} ({r}%)</strong>").replace("{a}", data.complete_after).replace("{t}", data.total_after).replace("{r}", data.completeness_rate_after)
         : "";
-      const updLabel = (currentPlatform === "chatgpt" || currentPlatform === "claude_web") ? "更新" : "补全回复";
+      const updLabel = (currentPlatform === "chatgpt" || currentPlatform === "claude_web") ? tr("takeout.upd_word_export", "更新") : tr("takeout.upd_word_takeout", "补全回复");
       const updInfo = data.updated_count ? ` · ${updLabel}：<strong>${data.updated_count}</strong>` : "";
-      const emptyInfo = data.empty_count ? ` · 空会话：<strong>${data.empty_count}</strong>` : "";
-      const totalLabel = (currentPlatform === "chatgpt" || currentPlatform === "claude_web") ? "导出会话总数" : "Takeout 会话总数";
+      const emptyInfo = data.empty_count ? tr("takeout.empty_info_tpl", " · 空会话：<strong>{n}</strong>").replace("{n}", data.empty_count) : "";
+      const totalLabel = (currentPlatform === "chatgpt" || currentPlatform === "claude_web") ? tr("takeout.total_label_export", "导出会话总数") : tr("takeout.total_label_takeout", "Takeout 会话总数");
       resEl.innerHTML =
-        `✅ 导入完成（账号：<strong>${esc(data.account_name)}</strong>，解析文件：<code>${esc(data.json_entry)}</code>）<br/>` +
-        `${totalLabel}：<strong>${data.takeout_sessions}</strong>${updInfo} · 新增入库：<strong>${data.added_count}</strong> · 跳过（已完整/已存在）：<strong>${data.skipped_count}</strong>${emptyInfo}` +
-        (data.failed_count ? ` · 失败：<strong>${data.failed_count}</strong>` : "") +
-        `<br/>时间范围：${esc(data.time_range_min || "-")} ~ ${esc(data.time_range_max || "-")}` +
-        (data.added_count && data.added_time_range_min ? `<br/>本次新增范围：${esc(data.added_time_range_min)} ~ ${esc(data.added_time_range_max)}` : "") +
+        tr("takeout.done_html_tpl", "✅ 导入完成（账号：<strong>{acc}</strong>，解析文件：<code>{file}</code>）<br/>{totalLabel}：<strong>{total}</strong>{upd} · 新增入库：<strong>{added}</strong> · 跳过（已完整/已存在）：<strong>{skipped}</strong>")
+          .replace("{acc}", esc(data.account_name))
+          .replace("{file}", esc(data.json_entry))
+          .replace("{totalLabel}", totalLabel)
+          .replace("{total}", data.takeout_sessions)
+          .replace("{upd}", updInfo)
+          .replace("{added}", data.added_count)
+          .replace("{skipped}", data.skipped_count) +
+        emptyInfo +
+        (data.failed_count ? tr("takeout.failed_info_tpl", " · 失败：<strong>{n}</strong>").replace("{n}", data.failed_count) : "") +
+        tr("takeout.range_tpl", "<br/>时间范围：{min} ~ {max}")
+          .replace("{min}", esc(data.time_range_min || "-"))
+          .replace("{max}", esc(data.time_range_max || "-")) +
+        (data.added_count && data.added_time_range_min
+          ? tr("takeout.added_range_tpl", "<br/>本次新增范围：{min} ~ {max}")
+              .replace("{min}", esc(data.added_time_range_min))
+              .replace("{max}", esc(data.added_time_range_max))
+          : "") +
         compInfo;
       showToast(tr("toast.import_done").replace("{a}", data.added_count).replace("{s}", data.skipped_count));
       document.getElementById("takeout-zip-input").value = "";
       await loadSyncPage();
     } catch (err) {
-      resEl.textContent = `❌ 导入失败：${err.message}`;
+      resEl.textContent = tr("takeout.failed_tpl", "❌ 导入失败：{msg}").replace("{msg}", err.message);
       showToast(err.message, "err");
     } finally {
       btn.disabled = false;
-      btn.textContent = "上传并导入";
+      btn.textContent = tr("takeout.upload_btn", "上传并导入");
     }
   });
 
@@ -1810,7 +1822,7 @@
   });
   function updateConvSortOrderBtn() {
     const btn = document.getElementById("btn-conv-sort-order");
-    btn.textContent = convSortOrder === "asc" ? "↑ 升序" : "↓ 降序";
+    btn.textContent = convSortOrder === "asc" ? tr("common.sort_asc", "↑ 升序") : tr("common.sort_desc", "↓ 降序");
   }
 
   ["conv-filter-account", "conv-filter-date", "conv-filter-change", "conv-filter-completeness", "conv-sort-field"].forEach((id) => {
@@ -1889,7 +1901,7 @@
   document.getElementById("input-backup-file").addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!confirm(`确认从「${file.name}」恢复全部数据？恢复前会自动生成本地回滚快照。`)) return;
+    if (!confirm(tr("storage.confirm_restore", "确认从「{name}」恢复全部数据？恢复前会自动生成本地回滚快照。").replace("{name}", file.name))) return;
     const fd = new FormData();
     fd.append("file", file);
     try {
@@ -1944,7 +1956,7 @@
     const confirmPwd = document.getElementById("auth-setup-confirm").value;
     const errEl = document.getElementById("auth-setup-error");
     if (pwd !== confirmPwd) {
-      errEl.textContent = "两次输入的密码不一致";
+      errEl.textContent = tr("auth.pwd_mismatch", "两次输入的密码不一致");
       errEl.classList.remove("hidden");
       return;
     }
@@ -2028,7 +2040,7 @@
     ]);
     const summaryEl = document.getElementById("cli-discover-summary");
     if (summaryEl) {
-      summaryEl.textContent = `主目录 ${disc.home} · 已发现 ${disc.detected_tools} 个工具 · 共 ${disc.total_sessions} 个会话文件`;
+      summaryEl.textContent = tr("cli.local_summary_tpl", "主目录 {h} · 已发现 {t} 个工具 · 共 {s} 个会话文件").replace("{h}", disc.home).replace("{t}", disc.detected_tools).replace("{s}", disc.total_sessions);
     }
     const grid = document.getElementById("cli-tools-grid");
     if (grid) {
@@ -2037,8 +2049,8 @@
         .map((t) => {
           const pname = PLATFORM_NAMES[t.platform] || t.platform;
           const badge = t.detected
-            ? `<span class="badge badge-ok">已发现</span>`
-            : `<span class="badge badge-muted">未安装/无会话</span>`;
+            ? `<span class="badge badge-ok">${esc(tr("cli.detected", "已发现"))}</span>`
+            : `<span class="badge badge-muted">${esc(tr("cli.not_detected", "未安装/无会话"))}</span>`;
           return `
             <div class="platform-card" style="cursor:default;">
               <div class="platform-card-top">
@@ -2048,13 +2060,13 @@
                 </div>
               </div>
               <div class="platform-card-stats" style="margin:10px 0;">
-                <div><strong>${t.session_count}</strong><span>会话</span></div>
-                <div><strong>${esc(fmtBytes(t.total_bytes))}</strong><span>体积</span></div>
-                <div><strong>${esc((t.latest_mtime || "-").slice(0, 10))}</strong><span>最新</span></div>
+                <div><strong>${t.session_count}</strong><span>${esc(tr("cli.stat_sessions", "会话"))}</span></div>
+                <div><strong>${esc(fmtBytes(t.total_bytes))}</strong><span>${esc(tr("cli.stat_size", "体积"))}</span></div>
+                <div><strong>${esc((t.latest_mtime || "-").slice(0, 10))}</strong><span>${esc(tr("cli.stat_latest", "最新"))}</span></div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-sm btn-primary btn-cli-import-one" data-cli-platform="${esc(t.platform)}" ${t.detected ? "" : "disabled"}>增量导入</button>
-                <button type="button" class="btn btn-sm btn-secondary" data-enter-platform="${esc(t.platform)}">进入工作区</button>
+                <button type="button" class="btn btn-sm btn-primary btn-cli-import-one" data-cli-platform="${esc(t.platform)}" ${t.detected ? "" : "disabled"}>${esc(tr("cli.btn_import_one", "增量导入"))}</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-enter-platform="${esc(t.platform)}">${esc(tr("cli.btn_enter", "进入工作区"))}</button>
               </div>
             </div>
           `;
@@ -2088,32 +2100,32 @@
     if (tbody) {
       const items = hostsData.items || [];
       if (!items.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">暂无远程主机</td></tr>';
+        tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">${esc(tr("cli.host_empty", "暂无远程主机"))}</td></tr>`;
       } else {
         tbody.innerHTML = items
           .map((h) => {
             const probeTools = (h.last_probe && h.last_probe.tools) || [];
             const probeCnt = probeTools.reduce((acc, x) => acc + (x.session_count || 0), 0);
             const probeText = h.last_probe_at
-              ? `${probeTools.filter((x) => x.detected).length} 工具 / ${probeCnt} 会话`
-              : "未探测";
+              ? tr("cli.host_probe_tpl", "{t} 工具 / {s} 会话").replace("{t}", probeTools.filter((x) => x.detected).length).replace("{s}", probeCnt)
+              : tr("cli.host_unprobed", "未探测");
             const syncText = h.last_sync_at
               ? `${badgeForStatus(h.last_sync_status)} <span class="muted small">${esc(h.last_sync_message || h.last_sync_at)}</span>`
-              : '<span class="muted small">未同步</span>';
+              : `<span class="muted small">${esc(tr("cli.host_unsynced", "未同步"))}</span>`;
             return `
               <tr>
                 <td><strong>${esc(h.name)}</strong></td>
                 <td class="mono">${esc(h.host)}:${esc(h.port)}</td>
                 <td>${esc(h.username)}</td>
-                <td class="muted small">${h.has_key ? "已配置" : "默认密钥"}</td>
+                <td class="muted small">${esc(h.has_key ? tr("cli.host_key_custom", "已配置") : tr("cli.host_key_default", "默认密钥"))}</td>
                 <td class="small">${esc(probeText)}</td>
                 <td>${syncText}</td>
                 <td>
                   <div class="action-btns">
-                    <button type="button" class="btn btn-sm btn-secondary btn-host-edit" data-host-id="${h.id}">编辑</button>
-                    <button type="button" class="btn btn-sm btn-secondary btn-host-probe" data-host-id="${h.id}">探测</button>
-                    <button type="button" class="btn btn-sm btn-primary btn-host-sync" data-host-id="${h.id}">增量拉取</button>
-                    <button type="button" class="btn btn-sm btn-danger btn-host-del" data-host-id="${h.id}">删除</button>
+                    <button type="button" class="btn btn-sm btn-secondary btn-host-edit" data-host-id="${h.id}">${esc(tr("cli.host_btn_edit", "编辑"))}</button>
+                    <button type="button" class="btn btn-sm btn-secondary btn-host-probe" data-host-id="${h.id}">${esc(tr("cli.host_btn_probe", "探测"))}</button>
+                    <button type="button" class="btn btn-sm btn-primary btn-host-sync" data-host-id="${h.id}">${esc(tr("cli.host_btn_sync", "增量拉取"))}</button>
+                    <button type="button" class="btn btn-sm btn-danger btn-host-del" data-host-id="${h.id}">${esc(tr("cli.host_btn_del", "删除"))}</button>
                   </div>
                 </td>
               </tr>
@@ -2130,7 +2142,7 @@
             document.getElementById("cli-host-port").value = String(h.port || 22);
             document.getElementById("cli-host-user").value = h.username || "";
             document.getElementById("cli-host-key").value = "";
-            document.getElementById("btn-cli-host-submit").textContent = "保存修改";
+            document.getElementById("btn-cli-host-submit").textContent = tr("cli.host_btn_save", "保存修改");
             document.getElementById("btn-cli-host-cancel")?.classList.remove("hidden");
             document.getElementById("form-cli-add-host")?.scrollIntoView({ behavior: "smooth", block: "center" });
           });
@@ -2166,7 +2178,7 @@
         });
         tbody.querySelectorAll(".btn-host-del").forEach((btn) => {
           btn.addEventListener("click", async () => {
-            if (!confirm("确定删除该远程主机配置？")) return;
+            if (!confirm(tr("cli.host_confirm_del", "确定删除该远程主机配置？"))) return;
             try {
               await api(`/api/cli/hosts/${btn.dataset.hostId}`, { method: "DELETE" });
               showToast(tr("toast.host_deleted"));
@@ -2210,7 +2222,7 @@
     const portEl = document.getElementById("cli-host-port");
     if (portEl) portEl.value = "22";
     const subBtn = document.getElementById("btn-cli-host-submit");
-    if (subBtn) subBtn.textContent = "添加主机";
+    if (subBtn) subBtn.textContent = tr("cli.host_btn_add", "添加主机");
     document.getElementById("btn-cli-host-cancel")?.classList.add("hidden");
   }
 
@@ -2262,7 +2274,7 @@
   api("/api/version", { skipAuthRedirect: true })
     .then((v) => {
       const verEl = document.getElementById("app-version-label");
-      if (verEl) verEl.textContent = `版本 v${v.version}`;
+      if (verEl) verEl.textContent = tr("common.version_tpl", "版本 v{v}").replace("{v}", v.version);
     })
     .catch(() => {});
   checkAuthAndBoot().catch((err) => showToast(err.message, "err"));
