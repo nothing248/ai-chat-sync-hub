@@ -205,6 +205,18 @@
     const cliMode = isCliPlatform(currentPlatform);
     const reuseSel = document.getElementById("acc-reuse-cookie");
     if (reuseSel) reuseSel.classList.toggle("hidden", cliMode);
+    const cliSourceSel = document.getElementById("acc-cli-source");
+    const sshFields = document.getElementById("acc-ssh-fields");
+    if (cliSourceSel) cliSourceSel.classList.toggle("hidden", !cliMode);
+    if (sshFields) {
+      sshFields.classList.toggle("hidden", !cliMode || cliSourceSel?.value !== "ssh");
+    }
+    const emailInput = document.getElementById("acc-email");
+    if (emailInput) {
+      emailInput.placeholder = cliMode
+        ? "备注标识（选填，如本机 / 开发机）"
+        : "邮箱标识（选填，如 user@gmail.com）";
+    }
     const accNote = document.getElementById("accounts-table-note");
     if (accNote) {
       accNote.textContent = cliMode
@@ -568,15 +580,21 @@
             <div class="muted small">${esc(a.cookie_message || "")}</div>
           </td>`;
         const actionsHtml = cliMode
-          ? `<button class="btn btn-sm btn-primary" data-act="cli-sync" data-id="${a.id}">本地发现/SSH拉取</button>
+          ? `<button class="btn btn-sm btn-primary" data-act="sync-cli" data-id="${a.id}">${a.source_mode === "ssh" ? "SSH拉取同步" : "本地发现同步"}</button>
+             <button class="btn btn-sm btn-secondary" data-act="cli-sync" data-id="${a.id}">CLI中心</button>
              <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">删除</button>`
           : `<button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">传 Cookie</button>
              <button class="btn btn-sm btn-secondary" data-act="check" data-id="${a.id}">检测</button>
              <button class="btn btn-sm btn-primary" data-act="sync" data-id="${a.id}">同步</button>
              <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">删除</button>`;
+        const cliSourceBadge = cliMode
+          ? (a.source_mode === "ssh" && a.remote_host
+              ? `<div class="muted small">SSH: ${esc(a.remote_host.username)}@${esc(a.remote_host.host)}:${esc(a.remote_host.port)}${a.remote_host.has_key ? " · 密钥" : ""}</div>`
+              : `<div class="muted small">${a.source_mode === "ssh" ? "SSH 远程主机" : "本地发现"}</div>`)
+          : "";
         return `
         <tr>
-          <td><strong>${esc(a.name)}</strong></td>
+          <td><strong>${esc(a.name)}</strong>${cliSourceBadge}</td>
           <td class="muted">${esc(a.email || "-")}</td>
           <td>
             <button class="btn btn-sm ${a.enabled ? "btn-secondary" : "btn-primary"}" data-act="toggle" data-id="${a.id}" data-enabled="${a.enabled}">
@@ -1345,12 +1363,27 @@
   });
 
   // 新增账号
+  document.getElementById("acc-cli-source")?.addEventListener("change", (e) => {
+    const sshFields = document.getElementById("acc-ssh-fields");
+    if (sshFields) sshFields.classList.toggle("hidden", e.target.value !== "ssh");
+  });
+
   document.getElementById("form-add-account").addEventListener("submit", async (e) => {
     e.preventDefault();
     const name = document.getElementById("acc-name").value.trim();
     const email = document.getElementById("acc-email").value.trim();
     const reuseId = document.getElementById("acc-reuse-cookie")?.value || "";
+    const cliMode = isCliPlatform(currentPlatform);
+    const sourceMode = cliMode ? (document.getElementById("acc-cli-source")?.value || "local") : "local";
+    const sshHost = document.getElementById("acc-ssh-host")?.value.trim() || "";
+    const sshUser = document.getElementById("acc-ssh-user")?.value.trim() || "";
+    const sshPort = Number(document.getElementById("acc-ssh-port")?.value || 22);
+    const sshKey = document.getElementById("acc-ssh-key")?.value.trim() || "";
     if (!name) return;
+    if (cliMode && sourceMode === "ssh" && (!sshHost || !sshUser)) {
+      showToast("SSH 来源请填写主机地址和 SSH 用户名", "err");
+      return;
+    }
     try {
       await api("/api/accounts", {
         method: "POST",
@@ -1359,7 +1392,12 @@
           name,
           email,
           platform: currentPlatform,
-          reuse_cookie_from_id: reuseId ? Number(reuseId) : null,
+          reuse_cookie_from_id: cliMode ? null : (reuseId ? Number(reuseId) : null),
+          source_mode: sourceMode,
+          ssh_host: sshHost,
+          ssh_port: sshPort || 22,
+          ssh_user: sshUser,
+          ssh_key_path: sshKey,
         }),
       });
       document.getElementById("acc-name").value = "";
@@ -1367,6 +1405,10 @@
       if (document.getElementById("acc-reuse-cookie")) {
         document.getElementById("acc-reuse-cookie").value = "";
       }
+      if (document.getElementById("acc-ssh-host")) document.getElementById("acc-ssh-host").value = "";
+      if (document.getElementById("acc-ssh-user")) document.getElementById("acc-ssh-user").value = "";
+      if (document.getElementById("acc-ssh-port")) document.getElementById("acc-ssh-port").value = "22";
+      if (document.getElementById("acc-ssh-key")) document.getElementById("acc-ssh-key").value = "";
       showToast(`已新增 ${PLATFORM_NAMES[currentPlatform] || currentPlatform} 账号 ${name}`);
       await loadAccounts();
     } catch (err) {
@@ -1401,6 +1443,18 @@
         const res = await api(`/api/accounts/${id}/check`, { method: "POST" });
         showToast(res.message, res.valid ? "ok" : "err");
         await loadAccounts();
+      } else if (act === "sync-cli") {
+        btn.disabled = true;
+        const origText = btn.textContent;
+        btn.textContent = "同步中...";
+        try {
+          const res = await api(`/api/accounts/${id}/sync-cli`, { method: "POST" });
+          showToast(res.message || "拉取同步完成", res.status === "partial" ? "err" : "ok");
+          await loadAccounts();
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
       } else if (act === "cli-sync") {
         switchPage("cli");
       } else if (act === "sync") {

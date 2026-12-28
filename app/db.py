@@ -44,6 +44,8 @@ def init_db() -> None:
                 name TEXT NOT NULL UNIQUE,
                 email TEXT NOT NULL DEFAULT '',
                 enabled INTEGER NOT NULL DEFAULT 1,
+                source_mode TEXT NOT NULL DEFAULT 'local',
+                remote_host_id INTEGER,
                 cookie_path TEXT NOT NULL DEFAULT '',
                 shared_cookie_account_id INTEGER,
                 cookie_count INTEGER NOT NULL DEFAULT 0,
@@ -153,6 +155,10 @@ def init_db() -> None:
             conn.execute("ALTER TABLE accounts ADD COLUMN platform TEXT NOT NULL DEFAULT 'gemini'")
         if "shared_cookie_account_id" not in acc_cols:
             conn.execute("ALTER TABLE accounts ADD COLUMN shared_cookie_account_id INTEGER")
+        if "source_mode" not in acc_cols:
+            conn.execute("ALTER TABLE accounts ADD COLUMN source_mode TEXT NOT NULL DEFAULT 'local'")
+        if "remote_host_id" not in acc_cols:
+            conn.execute("ALTER TABLE accounts ADD COLUMN remote_host_id INTEGER")
 
         conv_cols = {r["name"] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()}
         if "platform" not in conv_cols:

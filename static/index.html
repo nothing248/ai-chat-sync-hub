@@ -348,6 +348,16 @@
             <select id="acc-reuse-cookie" title="可选：复用已有账号的 Google Cookie">
               <option value="">不复用（稍后上传 Cookie）</option>
             </select>
+            <select id="acc-cli-source" class="hidden" title="Agent CLI 会话来源">
+              <option value="local">来源：本地发现</option>
+              <option value="ssh">来源：SSH 远程主机</option>
+            </select>
+            <div id="acc-ssh-fields" class="inline-form hidden" style="width:100%;">
+              <input type="text" id="acc-ssh-host" placeholder="SSH 地址 / IP（必填）" />
+              <input type="text" id="acc-ssh-user" placeholder="SSH 用户名（必填）" />
+              <input type="number" id="acc-ssh-port" placeholder="端口" value="22" min="1" max="65535" style="max-width:100px;" />
+              <input type="text" id="acc-ssh-key" placeholder="密钥路径（选填，如 ~/.ssh/id_ed25519）" />
+            </div>
             <button type="submit" class="btn btn-primary">添加账号</button>
           </form>
           <div id="acc-platform-hint" class="muted small" style="margin-top:8px;"></div>
