@@ -36,19 +36,36 @@ def _dir_stats_and_tree(root: Path) -> tuple[int, int, list[dict[str, Any]]]:
 
     for child in sorted(root.iterdir(), key=lambda p: p.name):
         if child.is_dir():
-            files = sorted([f for f in child.iterdir() if f.is_file()], key=lambda p: p.name, reverse=True)
-            dir_size = sum(f.stat().st_size for f in files)
-            total_size += dir_size
-            total_files += len(files)
-            tree.append(
-                {
-                    "name": child.name,
-                    "type": "dir",
-                    "file_count": len(files),
-                    "size_bytes": dir_size,
-                    "sample_files": [f.name for f in files[:8]],
-                }
-            )
+            sub_dirs = sorted([d for d in child.iterdir() if d.is_dir()], key=lambda p: p.name)
+            direct_files = sorted([f for f in child.iterdir() if f.is_file()], key=lambda p: p.name, reverse=True)
+            if sub_dirs:
+                for sd in sub_dirs:
+                    files = sorted([f for f in sd.iterdir() if f.is_file()], key=lambda p: p.name, reverse=True)
+                    dir_size = sum(f.stat().st_size for f in files)
+                    total_size += dir_size
+                    total_files += len(files)
+                    tree.append(
+                        {
+                            "name": f"{child.name}/{sd.name}",
+                            "type": "dir",
+                            "file_count": len(files),
+                            "size_bytes": dir_size,
+                            "sample_files": [f.name for f in files[:8]],
+                        }
+                    )
+            if direct_files:
+                dir_size = sum(f.stat().st_size for f in direct_files)
+                total_size += dir_size
+                total_files += len(direct_files)
+                tree.append(
+                    {
+                        "name": child.name,
+                        "type": "dir",
+                        "file_count": len(direct_files),
+                        "size_bytes": dir_size,
+                        "sample_files": [f.name for f in direct_files[:8]],
+                    }
+                )
         elif child.is_file():
             sz = child.stat().st_size
             total_size += sz

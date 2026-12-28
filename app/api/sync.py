@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from app.db import get_all_settings, get_conn, set_settings
 from app.logging_util import log_event
+from app.platforms import is_valid_platform
 from app.sync_engine import run_sync_job, sync_state
 
 router = APIRouter(prefix="/api/sync", tags=["sync"])
@@ -16,6 +17,7 @@ router = APIRouter(prefix="/api/sync", tags=["sync"])
 
 class TriggerRequest(BaseModel):
     account_id: int | None = None
+    platform: str | None = None
     max_items: int | None = None
 
 
@@ -42,12 +44,15 @@ async def trigger_sync(payload: TriggerRequest):
     if sync_state["running"]:
         raise HTTPException(status_code=409, detail="当前已有同步任务正在运行")
 
+    platform = payload.platform if is_valid_platform(payload.platform) else None
     if payload.account_id is not None:
         with get_conn() as conn:
-            row = conn.execute("SELECT id, name FROM accounts WHERE id = ?", (payload.account_id,)).fetchone()
+            row = conn.execute("SELECT id, name, platform FROM accounts WHERE id = ?", (payload.account_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="账号不存在")
-        target_label = f"账号 {row['name']}"
+        target_label = f"账号 {row['name']} ({row['platform'] or 'gemini'})"
+    elif platform:
+        target_label = f"平台 {platform} 全部启用账号"
     else:
         target_label = "全部启用账号"
 
@@ -55,6 +60,7 @@ async def trigger_sync(payload: TriggerRequest):
     asyncio.create_task(
         run_sync_job(
             account_id=payload.account_id,
+            platform=platform,
             trigger_type="manual",
             max_items=payload.max_items,
         )
@@ -87,10 +93,16 @@ def update_schedule(payload: ScheduleUpdate):
 
 
 @router.get("/history")
-def get_history(limit: int = 50):
+def get_history(platform: str | None = None, limit: int = 50):
     safe_limit = max(1, min(limit, 200))
     with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM sync_runs ORDER BY id DESC LIMIT ?", (safe_limit,)
-        ).fetchall()
+        if is_valid_platform(platform):
+            rows = conn.execute(
+                "SELECT * FROM sync_runs WHERE platform = ? ORDER BY id DESC LIMIT ?",
+                (platform, safe_limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM sync_runs ORDER BY id DESC LIMIT ?", (safe_limit,)
+            ).fetchall()
     return {"history": [dict(r) for r in rows]}

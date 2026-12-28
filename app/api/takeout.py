@@ -108,7 +108,7 @@ def _write_takeout_markdown(
         else ""
     )
 
-    account_dir = storage_root / sanitize_account_dir(account_name)
+    account_dir = storage_root / "gemini" / sanitize_account_dir(account_name)
     account_dir.mkdir(parents=True, exist_ok=True)
     safe_title = sanitize_filename(title, fallback=cid_full[-8:])
     cid_tail = cid_full[-8:]
@@ -145,13 +145,23 @@ def _write_takeout_markdown(
     return str(filepath), title, ts_float, turn_count, conv_date
 
 
-def import_takeout_zip_file(zip_path: Path, account_id: int) -> dict[str, Any]:
+def _find_aimode_json_entry(zf: zipfile.ZipFile) -> str | None:
+    """预留：查找 Takeout ZIP 中的 AI Mode / Search AI Mode 活动 JSON"""
+    for n in zf.namelist():
+        norm = n.replace("\\", "/").lower()
+        if norm.endswith("myactivity.json") and ("ai mode" in norm or "aimode" in norm):
+            return n
+    return None
+
+
+def import_takeout_zip_file(zip_path: Path, account_id: int, platform: str = "gemini") -> dict[str, Any]:
     """从本地 Takeout ZIP 文件解析并导入缺失会话到指定账号"""
     with get_conn() as conn:
         acc = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
     if not acc:
         raise ValueError("目标账号不存在")
 
+    target_platform = (platform or acc["platform"] or "gemini").strip().lower()
     account_name = acc["name"]
     started_at = now_str()
 
@@ -161,7 +171,14 @@ def import_takeout_zip_file(zip_path: Path, account_id: int) -> dict[str, Any]:
         raise ValueError("上传文件不是有效的 ZIP 压缩包") from exc
 
     with zf:
-        entry_name = _find_activity_json_entry(zf)
+        if target_platform == "ai_mode":
+            entry_name = _find_aimode_json_entry(zf)
+            if not entry_name:
+                raise ValueError(
+                    "已预留 Google AI Mode Takeout 导入入口，但当前 ZIP 中未检测到 AI Mode 类别的 MyActivity.json（请使用 AI Mode 在线增量同步）"
+                )
+        else:
+            entry_name = _find_activity_json_entry(zf)
         if not entry_name:
             raise ValueError("ZIP 中未找到 My Activity/Gemini Apps/MyActivity.json")
         try:
@@ -212,13 +229,14 @@ def import_takeout_zip_file(zip_path: Path, account_id: int) -> dict[str, Any]:
                 conn.execute(
                     """
                     INSERT INTO conversations (
-                        account_id, cid, title, is_pinned, remote_timestamp,
+                        platform, account_id, cid, title, is_pinned, remote_timestamp,
                         conv_date, file_path, turn_count, change_status,
                         first_synced_at, last_synced_at
-                    ) VALUES (?, ?, ?, 0, ?, ?, ?, ?, 'new', ?, ?)
+                    ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 'new', ?, ?)
                     ON CONFLICT(account_id, cid) DO NOTHING
                     """,
                     (
+                        target_platform,
                         account_id,
                         cid_full,
                         title,
@@ -246,12 +264,13 @@ def import_takeout_zip_file(zip_path: Path, account_id: int) -> dict[str, Any]:
         conn.execute(
             """
             INSERT INTO sync_runs (
-                account_id, account_name, trigger_type, status, started_at, finished_at,
+                platform, account_id, account_name, trigger_type, status, started_at, finished_at,
                 total_found, added_count, updated_count, unchanged_count, failed_count,
                 error_category, error_message
-            ) VALUES (?, ?, 'takeout', ?, ?, ?, ?, ?, 0, ?, ?, '', ?)
+            ) VALUES (?, ?, ?, 'takeout', ?, ?, ?, ?, ?, 0, ?, ?, '', ?)
             """,
             (
+                target_platform,
                 account_id,
                 account_name,
                 run_status,
@@ -298,6 +317,7 @@ def import_takeout_zip_file(zip_path: Path, account_id: int) -> dict[str, Any]:
 @router.post("/import")
 def import_takeout_upload(
     account_id: int = Form(...),
+    platform: str = Form("gemini"),
     file: UploadFile = File(...),
 ):
     filename = (file.filename or "").lower()
@@ -313,7 +333,7 @@ def import_takeout_upload(
             raise HTTPException(status_code=500, detail=f"接收上传文件失败: {exc}") from exc
 
     try:
-        return import_takeout_zip_file(tmp_path, account_id)
+        return import_takeout_zip_file(tmp_path, account_id, platform=platform)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:

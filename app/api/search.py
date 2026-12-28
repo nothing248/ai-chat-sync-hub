@@ -1,0 +1,86 @@
+"""全局跨平台搜索 API"""
+from __future__ import annotations
+
+from fastapi import APIRouter
+
+from app.api.conversations import SORT_COLUMN_MAP, SORT_ORDER_MAP
+from app.db import get_conn
+from app.platforms import PLATFORMS, is_valid_platform
+
+router = APIRouter(prefix="/api/search", tags=["search"])
+
+
+@router.get("")
+def global_search(
+    keyword: str = "",
+    platform: str | None = None,
+    account_id: int | None = None,
+    date: str | None = None,
+    sort: str = "date",
+    order: str = "desc",
+    limit: int = 50,
+    offset: int = 0,
+):
+    where = []
+    params: list = []
+
+    if is_valid_platform(platform):
+        where.append("c.platform = ?")
+        params.append(platform)
+    if account_id is not None:
+        where.append("c.account_id = ?")
+        params.append(account_id)
+    if date:
+        where.append("c.conv_date = ?")
+        params.append(date.strip())
+    kw = (keyword or "").strip()
+    if kw:
+        like_kw = f"%{kw}%"
+        where.append("(c.title LIKE ? OR c.cid LIKE ?)")
+        params.extend([like_kw, like_kw])
+
+    where_sql = f"WHERE {' AND '.join(where)}" if where else ""
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+    sort_key = sort.lower().strip() if sort in SORT_COLUMN_MAP else "date"
+    order_key = order.lower().strip() if order in SORT_ORDER_MAP else "desc"
+    sort_col = SORT_COLUMN_MAP[sort_key]
+    sort_dir = SORT_ORDER_MAP[order_key]
+
+    with get_conn() as conn:
+        total = conn.execute(
+            f"SELECT COUNT(*) FROM conversations c {where_sql}",
+            params,
+        ).fetchone()[0]
+        by_platform_rows = conn.execute(
+            f"SELECT c.platform, COUNT(*) AS cnt FROM conversations c {where_sql} GROUP BY c.platform",
+            params,
+        ).fetchall()
+        rows = conn.execute(
+            f"""
+            SELECT c.id, c.platform, c.account_id, a.name AS account_name, c.cid, c.title,
+                   c.is_pinned, c.remote_timestamp, c.conv_date, c.turn_count,
+                   c.change_status, c.first_synced_at, c.last_synced_at
+            FROM conversations c
+            JOIN accounts a ON a.id = c.account_id
+            {where_sql}
+            ORDER BY {sort_col} {sort_dir}, c.id {sort_dir}
+            LIMIT ? OFFSET ?
+            """,
+            [*params, safe_limit, safe_offset],
+        ).fetchall()
+
+    counts_by_platform = {pid: 0 for pid in PLATFORMS}
+    for r in by_platform_rows:
+        counts_by_platform[r["platform"]] = r["cnt"]
+
+    items = [dict(r) for r in rows]
+    return {
+        "keyword": kw,
+        "total": total,
+        "limit": safe_limit,
+        "offset": safe_offset,
+        "has_more": (safe_offset + len(items)) < total,
+        "counts_by_platform": counts_by_platform,
+        "items": items,
+    }

@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 
 from app.db import get_conn
+from app.platforms import is_valid_platform
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 
@@ -22,6 +23,7 @@ SORT_ORDER_MAP = {
 
 @router.get("")
 def list_conversations(
+    platform: str | None = None,
     account_id: int | None = None,
     date: str | None = None,
     keyword: str | None = None,
@@ -34,6 +36,9 @@ def list_conversations(
     where = []
     params: list = []
 
+    if is_valid_platform(platform):
+        where.append("c.platform = ?")
+        params.append(platform)
     if account_id is not None:
         where.append("c.account_id = ?")
         params.append(account_id)
@@ -67,7 +72,7 @@ def list_conversations(
         ).fetchone()[0]
         rows = conn.execute(
             f"""
-            SELECT c.id, c.account_id, a.name AS account_name, c.cid, c.title,
+            SELECT c.id, c.platform, c.account_id, a.name AS account_name, c.cid, c.title,
                    c.is_pinned, c.remote_timestamp, c.conv_date, c.turn_count,
                    c.change_status, c.first_synced_at, c.last_synced_at
             FROM conversations c
@@ -116,6 +121,7 @@ def get_conversation_detail(conv_id: int):
     return {
         "conversation": {
             "id": row["id"],
+            "platform": row["platform"] if "platform" in row.keys() and row["platform"] else "gemini",
             "account_id": row["account_id"],
             "account_name": row["account_name"],
             "cid": row["cid"],
