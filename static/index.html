@@ -1003,58 +1003,14 @@ uv run --with browser-cookie3 python export_gemini_cookies.py --platform chatgpt
           <div id="log-viewer" class="log-viewer" data-i18n="logs.empty">暂无日志</div>
         </div>
       </section>
-      <!-- 隐私说明 -->
+      <!-- 隐私说明（正文按语言从 /static/privacy.{zh|en}.md 动态加载） -->
       <section id="page-privacy" class="page">
         <div class="card privacy-hero">
           <div class="card-header">
             <h2 data-i18n="privacy.title">隐私与数据本地化声明</h2>
             <span class="badge badge-ok" data-i18n="privacy.badge">数据不出用户机器</span>
           </div>
-          <p class="privacy-lead">
-            <strong>Gemini 多账号会话同步看板</strong> 的核心定位是：<strong>本地部署、用户自备 Cookie、所有数据完全保留在你的机器上</strong>。我们不提供云端托管，不收集任何遥测、使用统计或账号凭证。
-          </p>
-        </div>
-
-        <div class="two-col">
-          <div class="card">
-            <div class="card-header">
-              <h2>1. 数据存储位置与权限保护</h2>
-            </div>
-            <ul class="guide-list">
-              <li><strong>Cookie 文件</strong>：保存在本机 <code>data/cookies/&lt;账号名&gt;.json</code>，目录权限 <code>700</code>、文件权限 <code>600</code>。API 响应、日志和前端界面<strong>永不回显</strong>任何 Cookie 值。</li>
-              <li><strong>会话内容</strong>：所有抓取的对话均以 Markdown 文件保存至本机存储根目录（默认 <code>data/exports/</code>），台账记录在本地 SQLite <code>data/dashboard.db</code>。</li>
-              <li><strong>本地登录密码</strong>：使用随机盐 <code>scrypt</code> 哈希保存，会话 Token 仅存 SHA-256 哈希并通过 <code>HttpOnly</code> + <code>SameSite=Lax</code> Cookie 传递，未登录访问业务 API 一律返回 <code>401</code>。</li>
-              <li><strong>Telegram 凭证（可选）</strong>：保存在本机 <code>~/.config/notify/</code>（权限 <code>600</code>），界面仅展示脱敏后的 Token。</li>
-            </ul>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h2>2. 网络连接与边界声明</h2>
-            </div>
-            <ul class="guide-list">
-              <li><strong>无第三方上传 / 无遥测</strong>：不包含任何统计脚本、CDN 外链、埋点上报或开发者服务器回传。</li>
-              <li><strong>唯一出站请求</strong>：
-                <ol style="margin-top:4px; padding-left:18px;">
-                  <li><code>https://gemini.google.com/app</code>（仅在你点击检测或同步时，由本机直连 Google 拉取你的会话）。</li>
-                  <li><code>https://api.telegram.org</code>（仅在你主动配置并开启 Telegram 通知开关时触发）。</li>
-                </ol>
-              </li>
-              <li><strong>默认本机监听</strong>：宿主机与 Docker Compose 均默认绑定 <code>127.0.0.1:8787</code>，如需局域网或内网访问可显式配置 <code>GSD_HOST</code> / <code>GSD_BIND_ADDR</code>，不直接暴露公网。</li>
-            </ul>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h2>3. 如何完全删除或备份你的数据</h2>
-          </div>
-          <ul class="guide-list">
-            <li>在「账号管理」点击「删除」账号时，会同步删除对应的本地 Cookie 文件与会话台账。</li>
-            <li>在「存储设置」可一键打包导出全部 Markdown 文件为 ZIP 压缩包。</li>
-            <li>如需彻底卸载并清除全部数据，直接删除本机 <code>data/</code> 目录（以及可选的 <code>~/.config/notify/</code>）即可。</li>
-          </ul>
-          <div class="callout-warn">安全提示：请勿将 <code>data/</code>、<code>cookies*.json</code> 或 <code>~/.config/notify/</code> 提交到 Git 仓库或发送给他人。</div>
+          <div id="privacy-md-body" class="markdown-body privacy-md-body" data-i18n="common.loading">加载中...</div>
         </div>
       </section>
     </main>

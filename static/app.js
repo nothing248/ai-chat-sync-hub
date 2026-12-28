@@ -498,6 +498,7 @@
       } else if (currentPage === "trash") await loadTrashPage();
       else if (currentPage === "notify") await loadNotify();
       else if (currentPage === "logs") await loadLogs();
+      else if (currentPage === "privacy") await loadPrivacyDoc();
     } catch (err) {
       showToast(err.message, "err");
     }
@@ -2521,6 +2522,65 @@
   });
   window.addEventListener("gsd:locale-change", () => {
     if (activeDpInput) renderDatePicker();
+  });
+
+  // 隐私页按当前语言动态 fetch 渲染 privacy.zh.md / privacy.en.md
+  const privacyDocCache = {};
+  function renderSimpleDocMarkdown(md) {
+    const inlineFmt = (s) =>
+      esc(s)
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+    const out = [];
+    let inUl = false;
+    let inOl = false;
+    const closeLists = () => {
+      if (inOl) { out.push("</ol>"); inOl = false; }
+      if (inUl) { out.push("</ul>"); inUl = false; }
+    };
+    for (const raw of lines) {
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        closeLists();
+        continue;
+      }
+      if (/^##\s+/.test(trimmed)) {
+        closeLists();
+        out.push(`<h3>${inlineFmt(trimmed.replace(/^##\s+/, ""))}</h3>`);
+      } else if (/^>\s+/.test(trimmed)) {
+        closeLists();
+        out.push(`<div class="callout-warn">${inlineFmt(trimmed.replace(/^>\s+/, ""))}</div>`);
+      } else if (/^\s+\d+\.\s+/.test(raw)) {
+        if (!inOl) { out.push('<ol style="margin:6px 0 0; padding-left:20px;">'); inOl = true; }
+        out.push(`<li>${inlineFmt(trimmed.replace(/^\d+\.\s+/, ""))}</li>`);
+      } else if (/^-\s+/.test(trimmed)) {
+        if (inOl) { out.push("</ol>"); inOl = false; }
+        if (!inUl) { out.push('<ul class="guide-list">'); inUl = true; }
+        out.push(`<li>${inlineFmt(trimmed.replace(/^-\s+/, ""))}</li>`);
+      } else {
+        closeLists();
+        out.push(`<p class="privacy-lead">${inlineFmt(trimmed)}</p>`);
+      }
+    }
+    closeLists();
+    return out.join("\n");
+  }
+
+  async function loadPrivacyDoc() {
+    const el = document.getElementById("privacy-md-body");
+    if (!el) return;
+    const langCode = window.gsdI18n && window.gsdI18n.getLang() === "en-US" ? "en" : "zh";
+    if (!privacyDocCache[langCode]) {
+      const res = await fetch(`/static/privacy.${langCode}.md`, { cache: "no-cache" });
+      if (!res.ok) throw new Error(`Failed to load privacy.${langCode}.md (${res.status})`);
+      privacyDocCache[langCode] = await res.text();
+    }
+    el.innerHTML = renderSimpleDocMarkdown(privacyDocCache[langCode]);
+  }
+
+  window.addEventListener("gsd:locale-change", () => {
+    if (currentPage === "privacy") loadPrivacyDoc().catch(() => {});
   });
 
   // 初始化
