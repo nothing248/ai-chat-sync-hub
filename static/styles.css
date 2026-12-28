@@ -145,17 +145,33 @@ body {
 .nav-item {
   border: none;
   background: transparent;
-  color: var(--sidebar-text);
+  color: #cbd5e1;
   text-align: left;
-  padding: 8px 10px;
+  padding: 7px 10px;
   border-radius: 8px;
   cursor: pointer;
   font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.4;
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
   transition: background 0.15s, color 0.15s;
+}
+
+.nav > .nav-item {
+  font-size: 14px;
+  font-weight: 500;
+  color: #e2e8f0;
+  padding: 8px 10px;
+}
+
+.nav-group-items .nav-item {
+  font-size: 13.5px;
+  font-weight: 400;
+  color: #cbd5e1;
+  padding: 7px 10px 7px 12px;
 }
 
 .nav-item:hover {
@@ -180,11 +196,11 @@ body {
 }
 
 .nav-platform-dot {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 6px;
   color: #fff;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -202,7 +218,7 @@ body {
 }
 
 .nav-group {
-  margin-top: 6px;
+  margin-top: 8px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -211,7 +227,7 @@ body {
 .nav-group-toggle {
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: #64748b;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -219,16 +235,16 @@ body {
   border-radius: 6px;
   cursor: pointer;
   width: 100%;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
   text-align: left;
   transition: color 0.15s, background 0.15s;
 }
 
 .nav-group-toggle:hover {
-  color: #e2e8f0;
-  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .nav-group-label-text {
@@ -240,9 +256,9 @@ body {
 
 .nav-group-count {
   font-size: 10px;
-  font-weight: 600;
-  color: #94a3b8;
-  background: rgba(148, 163, 184, 0.16);
+  font-weight: 500;
+  color: #64748b;
+  background: rgba(148, 163, 184, 0.12);
   padding: 1px 6px;
   border-radius: 999px;
 }
