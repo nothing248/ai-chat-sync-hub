@@ -47,7 +47,8 @@
   </div>
 
   <div class="layout">
-    <aside class="sidebar">
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+    <aside id="sidebar" class="sidebar">
       <div class="brand">
         <div class="brand-logo">AI</div>
         <div>
@@ -80,7 +81,10 @@
 
     <main class="content">
       <header class="topbar">
-        <h1 id="page-title">总览</h1>
+        <div class="topbar-left">
+          <button id="btn-mobile-menu" type="button" class="btn-mobile-menu" aria-label="打开菜单">☰</button>
+          <h1 id="page-title">总览</h1>
+        </div>
         <div class="topbar-actions">
           <button id="btn-global-refresh" class="btn btn-secondary">刷新</button>
           <button id="btn-quick-sync" class="btn btn-primary">立即同步全部</button>

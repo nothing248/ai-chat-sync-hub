@@ -191,9 +191,24 @@
     switchPage(tab);
   }
 
+  function closeMobileSidebar() {
+    const sb = document.getElementById("sidebar");
+    const bd = document.getElementById("sidebar-backdrop");
+    if (sb) sb.classList.remove("open");
+    if (bd) bd.classList.add("hidden");
+  }
+
+  function openMobileSidebar() {
+    const sb = document.getElementById("sidebar");
+    const bd = document.getElementById("sidebar-backdrop");
+    if (sb) sb.classList.add("open");
+    if (bd) bd.classList.remove("hidden");
+  }
+
   function switchPage(page) {
     if (!PAGE_TITLES[page]) return;
     currentPage = page;
+    closeMobileSidebar();
     const inWorkspace = WORKSPACE_PAGES.has(page);
     document.querySelectorAll(".nav-item").forEach((btn) => {
       if (btn.dataset.enterPlatform) {
@@ -571,7 +586,11 @@
     const warnHtml = c.is_complete === false
       ? '<div class="incomplete-banner">⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。</div>'
       : "";
-    document.getElementById("conv-view-body").innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
+    const viewBody = document.getElementById("conv-view-body");
+    viewBody.innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
+    if (window.innerWidth <= 768) {
+      viewBody.closest(".conv-viewer-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }
 
   // 5. 存储设置
@@ -774,10 +793,20 @@
     const warnHtml = c.is_complete === false
       ? '<div class="incomplete-banner">⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。</div>'
       : "";
-    document.getElementById("global-view-body").innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
+    const gBody = document.getElementById("global-view-body");
+    gBody.innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
+    if (window.innerWidth <= 768) {
+      gBody.closest(".conv-viewer-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }
 
   // 事件绑定
+  document.getElementById("btn-mobile-menu")?.addEventListener("click", () => {
+    const sb = document.getElementById("sidebar");
+    if (sb?.classList.contains("open")) closeMobileSidebar();
+    else openMobileSidebar();
+  });
+  document.getElementById("sidebar-backdrop")?.addEventListener("click", () => closeMobileSidebar());
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (btn.dataset.enterPlatform) {
