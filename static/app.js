@@ -2929,7 +2929,7 @@
       document.getElementById("wd-write-checkbox").checked = true;
       showWebdavCreds(res.credentials);
       showToast(tr("webdav.msg.created", "WebDAV Endpoint 已创建，请保存凭证"), "ok");
-      await Promise.all([loadWebdavEndpoints(), loadAccounts()]);
+      await Promise.all([loadWebdavEndpoints(), loadAccounts(), loadOverview(), loadConversations()]);
     } catch (err) {
       showToast(err.message, "err");
     }
@@ -2973,7 +2973,7 @@
             .replace("{updated}", sc.updated ?? 0),
           "ok"
         );
-        await Promise.all([loadWebdavEndpoints(), loadAccounts()]);
+        await Promise.all([loadWebdavEndpoints(), loadAccounts(), loadOverview(), loadConversations()]);
       } else if (act === "rotate") {
         const res = await api(`/api/webdav/endpoints/${id}/rotate`, { method: "POST" });
         showWebdavCreds(res.credentials);
@@ -2986,7 +2986,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ enabled }),
         });
-        await Promise.all([loadWebdavEndpoints(), loadAccounts()]);
+        await Promise.all([loadWebdavEndpoints(), loadAccounts(), loadOverview(), loadConversations()]);
       } else if (act === "delete") {
         const name = btn.dataset.name || "";
         if (!confirm(tr("webdav.msg.confirm_delete", "确认删除 WebDAV Endpoint「{name}」？磁盘笔记文件会保留。").replace("{name}", name))) {
@@ -2994,7 +2994,7 @@
         }
         await api(`/api/webdav/endpoints/${id}`, { method: "DELETE" });
         showToast(tr("webdav.msg.deleted", "已删除 WebDAV Endpoint（磁盘目录已保留）"), "ok");
-        await Promise.all([loadWebdavEndpoints(), loadAccounts()]);
+        await Promise.all([loadWebdavEndpoints(), loadAccounts(), loadOverview(), loadConversations()]);
       }
     } catch (err) {
       showToast(err.message, "err");

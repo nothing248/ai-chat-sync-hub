@@ -5,11 +5,15 @@
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import email.utils
+import hashlib
 import hmac
 import mimetypes
 import shutil
+import threading
+import time
 import uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -31,7 +35,17 @@ from app.platforms.webdav_notes import (
 router = APIRouter(prefix="/webdav", tags=["webdav-server"])
 
 ALLOWED_METHODS = "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, PROPFIND, PROPPATCH, COPY, MOVE, LOCK, UNLOCK"
-MAX_PROPFIND_DEPTH = 4
+MAX_PROPFIND_DEPTH = 16
+
+# 进程内 Basic Auth 短时缓存：仅存 SHA-256 摘要，避免每次请求阻塞执行 PBKDF2
+_AUTH_CACHE_TTL = 300.0
+_AUTH_CACHE_MAX = 256
+_AUTH_CACHE_LOCK = threading.Lock()
+_AUTH_CACHE: dict[tuple[str, str, str, str], tuple[str, float]] = {}
+
+# last_access_at 写库节流间隔（秒），降低高并发上传时的 SQLite 写锁竞争
+_ACCESS_UPDATE_INTERVAL = 5.0
+_LAST_ACCESS_WRITE: dict[int, float] = {}
 
 
 def _auth_challenge(realm: str = "WebDAV Notes") -> Response:
@@ -42,7 +56,49 @@ def _auth_challenge(realm: str = "WebDAV Notes") -> Response:
     )
 
 
-def _authenticate_endpoint(request: Request, slug: str) -> dict[str, Any] | Response:
+def _verify_password_cached(
+    slug: str,
+    username: str,
+    password: str,
+    expected_hash: str,
+    salt: str,
+) -> bool | None:
+    """命中缓存返回 True/False，未命中返回 None。仅比对 SHA-256 摘要，不存明文密码。"""
+    key = (slug, username, expected_hash, salt)
+    digest = hashlib.sha256(password.encode("utf-8")).hexdigest()
+    now_m = time.monotonic()
+    with _AUTH_CACHE_LOCK:
+        entry = _AUTH_CACHE.get(key)
+        if not entry:
+            return None
+        cached_digest, expire_at = entry
+        if now_m >= expire_at:
+            _AUTH_CACHE.pop(key, None)
+            return None
+        return hmac.compare_digest(digest, cached_digest)
+
+
+def _store_password_cache(
+    slug: str,
+    username: str,
+    password: str,
+    expected_hash: str,
+    salt: str,
+) -> None:
+    key = (slug, username, expected_hash, salt)
+    digest = hashlib.sha256(password.encode("utf-8")).hexdigest()
+    now_m = time.monotonic()
+    with _AUTH_CACHE_LOCK:
+        if len(_AUTH_CACHE) >= _AUTH_CACHE_MAX:
+            expired = [k for k, (_, exp) in _AUTH_CACHE.items() if now_m >= exp]
+            for k in expired:
+                _AUTH_CACHE.pop(k, None)
+            if len(_AUTH_CACHE) >= _AUTH_CACHE_MAX:
+                _AUTH_CACHE.clear()
+        _AUTH_CACHE[key] = (digest, now_m + _AUTH_CACHE_TTL)
+
+
+async def _authenticate_endpoint(request: Request, slug: str) -> dict[str, Any] | Response:
     with get_conn() as conn:
         row = conn.execute(
             "SELECT * FROM webdav_endpoints WHERE slug = ? AND enabled = 1",
@@ -63,15 +119,30 @@ def _authenticate_endpoint(request: Request, slug: str) -> dict[str, Any] | Resp
         return _auth_challenge()
 
     user_ok = hmac.compare_digest(username, ep["username"])
-    pw_ok = verify_password(password, ep["password_hash"], ep["password_salt"])
-    if not (user_ok and pw_ok):
+    if not user_ok:
         return _auth_challenge()
 
-    with get_conn() as conn:
-        conn.execute(
-            "UPDATE webdav_endpoints SET last_access_at = ? WHERE id = ?",
-            (now_str(), ep["id"]),
-        )
+    cached_ok = _verify_password_cached(slug, username, password, ep["password_hash"], ep["password_salt"])
+    if cached_ok is None:
+        pw_ok = await asyncio.to_thread(verify_password, password, ep["password_hash"], ep["password_salt"])
+        if pw_ok:
+            _store_password_cache(slug, username, password, ep["password_hash"], ep["password_salt"])
+    else:
+        pw_ok = cached_ok
+
+    if not pw_ok:
+        return _auth_challenge()
+
+    ep_id = int(ep["id"])
+    now_m = time.monotonic()
+    last_w = _LAST_ACCESS_WRITE.get(ep_id, 0.0)
+    if (now_m - last_w) >= _ACCESS_UPDATE_INTERVAL:
+        _LAST_ACCESS_WRITE[ep_id] = now_m
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE webdav_endpoints SET last_access_at = ? WHERE id = ?",
+                (now_str(), ep_id),
+            )
     return ep
 
 
@@ -197,7 +268,7 @@ async def _handle_webdav(request: Request, slug: str, rel_path: str) -> Response
             },
         )
 
-    auth_res = _authenticate_endpoint(request, slug)
+    auth_res = await _authenticate_endpoint(request, slug)
     if isinstance(auth_res, Response):
         return auth_res
     ep = auth_res
