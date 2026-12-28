@@ -169,13 +169,12 @@ def migrate_storage_layout() -> None:
         return
 
     platform_dirs = set(PLATFORMS.keys())
+    moved_any = False
     with get_conn() as conn:
         accounts = conn.execute("SELECT id, name, platform FROM accounts").fetchall()
-        moved_any = False
         for child in list(storage_root.iterdir()):
             if not child.is_dir() or child.name in platform_dirs:
                 continue
-            # 匹配账号目录（默认归属 gemini）
             target_platform = "gemini"
             for acc in accounts:
                 if acc["name"] == child.name:
@@ -183,6 +182,8 @@ def migrate_storage_layout() -> None:
                     break
             dest_dir = storage_root / target_platform / child.name
             dest_dir.parent.mkdir(parents=True, exist_ok=True)
+            old_prefix = str(child.resolve())
+            new_prefix = str(dest_dir.resolve())
             if not dest_dir.exists():
                 shutil.move(str(child), str(dest_dir))
             else:
@@ -194,8 +195,6 @@ def migrate_storage_layout() -> None:
                     child.rmdir()
                 except OSError:
                     pass
-            old_prefix = str(child.resolve())
-            new_prefix = str(dest_dir.resolve())
             rows = conn.execute(
                 "SELECT id, file_path FROM conversations WHERE file_path LIKE ?",
                 (f"{old_prefix}%",),
@@ -206,13 +205,32 @@ def migrate_storage_layout() -> None:
                     new_fp = new_prefix + fp[len(old_prefix) :]
                     conn.execute("UPDATE conversations SET file_path = ? WHERE id = ?", (new_fp, r["id"]))
             moved_any = True
-        if moved_any:
-            try:
-                from app.logging_util import log_event
 
-                log_event("INFO", "migrate", f"已完成存储目录分层无损迁移: {storage_root}/<platform>/<account>/")
-            except Exception:
-                pass
+        # 幂等自愈：若物理文件已在 <storage_root>/<platform>/<account>/ 但 DB 仍为旧路径，自动更新
+        root_str = str(storage_root)
+        stale_rows = conn.execute("SELECT id, platform, file_path FROM conversations").fetchall()
+        repaired = 0
+        for r in stale_rows:
+            fp = r["file_path"] or ""
+            plat = r["platform"] or "gemini"
+            if fp.startswith(root_str + "/") and f"/{plat}/" not in fp[len(root_str) :]:
+                rel = fp[len(root_str) + 1 :]
+                candidate = storage_root / plat / rel
+                if candidate.exists():
+                    conn.execute("UPDATE conversations SET file_path = ? WHERE id = ?", (str(candidate), r["id"]))
+                    repaired += 1
+
+    if moved_any or repaired:
+        try:
+            from app.logging_util import log_event
+
+            log_event(
+                "INFO",
+                "migrate",
+                f"存储目录分层迁移/修复完成 (moved={moved_any}, repaired_paths={repaired})",
+            )
+        except Exception:
+            pass
 
 
 def get_setting(key: str, default: str = "") -> str:
