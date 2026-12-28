@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -17,7 +18,7 @@ from typing import Any
 
 import httpx
 
-from app.db import get_all_settings, get_conn, now_str
+from app.db import get_all_settings, get_conn, now_str, set_settings
 from app.logging_util import log_event
 from app.notify import send_telegram_message
 
@@ -119,11 +120,29 @@ def persist_set_cookies(cookie_path: str, headers: httpx.Headers, default_domain
     return changed_names
 
 
+def _fail_key(cookie_path: str) -> str:
+    return f"keepalive_fail_{hashlib.sha1(cookie_path.encode('utf-8')).hexdigest()[:12]}"
+
+
+def _get_fail_count(cookie_path: str) -> int:
+    settings = get_all_settings()
+    try:
+        return int(settings.get(_fail_key(cookie_path)) or 0)
+    except (TypeError, ValueError):
+        return _consecutive_failures.get(cookie_path, 0)
+
+
+def _set_fail_count(cookie_path: str, count: int) -> None:
+    _consecutive_failures[cookie_path] = count
+    set_settings({_fail_key(cookie_path): str(count)})
+
+
 async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
     """调用 accounts.google.com/RotateCookies 并回写刷新的 Set-Cookie。
 
     注意：RotateCookies 仅在登录态仍有效时才会下发新 PSIDTS/SIDCC；
-    若已彻底失效，返回 200 但 Set-Cookie 为空，仍需配合双重探活判定。
+    若已彻底失效，返回 200 但仅下发 NID/空 Set-Cookie，需配合双重探活判定。
+    日志仅记录状态码与 Cookie 名称，严禁打印任何 value。
     """
     from app.sync_engine import load_cookie_data_and_jar
 
@@ -133,6 +152,8 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
         return {"ok": False, "status": "missing", "rotated": [], "message": f"读取 Cookie 失败: {exc}"}
 
     rotated_all: list[str] = []
+    rc_status: int | None = None
+    rc_set_names: list[str] = []
     async with httpx.AsyncClient(
         cookies=jar, headers=KEEPALIVE_HEADERS, timeout=25, follow_redirects=False
     ) as client:
@@ -148,6 +169,8 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
                 headers=rc_headers,
                 content='[000,"-0000000000000000000"]',
             )
+            rc_status = rc.status_code
+            rc_set_names = [sc.split("=", 1)[0].strip() for sc in rc.headers.get_list("set-cookie")]
             rotated_all.extend(persist_set_cookies(cookie_path, rc.headers))
         except Exception as exc:
             log_event("WARNING", "keepalive", f"RotateCookies 请求异常: {exc}")
@@ -175,35 +198,42 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
             gemini_valid = None
 
     unique_rotated = sorted(set(rotated_all))
+    diag = f"RotateCookies HTTP {rc_status}, 下发={rc_set_names or '[]'}"
     if myacc_valid is True or gemini_valid is True:
-        _consecutive_failures[cookie_path] = 0
+        _set_fail_count(cookie_path, 0)
         return {
             "ok": True,
             "status": "valid",
             "rotated": unique_rotated,
+            "rc_status": rc_status,
+            "rc_set_names": rc_set_names,
             "myaccount_valid": myacc_valid,
             "gemini_valid": gemini_valid,
-            "message": f"保活成功（刷新字段: {unique_rotated or '无变化'}）",
+            "message": f"保活成功（刷新字段: {unique_rotated or '无变化'}；{diag}）",
         }
     if myacc_valid is False and gemini_valid is False:
-        fails = _consecutive_failures.get(cookie_path, 0) + 1
-        _consecutive_failures[cookie_path] = fails
+        fails = _get_fail_count(cookie_path) + 1
+        _set_fail_count(cookie_path, fails)
         return {
             "ok": False,
             "status": "invalid",
             "rotated": unique_rotated,
+            "rc_status": rc_status,
+            "rc_set_names": rc_set_names,
             "consecutive_failures": fails,
             "myaccount_valid": False,
             "gemini_valid": False,
-            "message": f"双重探活均失效（myaccount→/intro 且无 SNlM0e，连续失败 {fails} 次）",
+            "message": f"双重探活均失效（myaccount→/intro 且无 SNlM0e，连续失败 {fails} 次；{diag}）",
         }
     return {
         "ok": False,
         "status": "error",
         "rotated": unique_rotated,
+        "rc_status": rc_status,
+        "rc_set_names": rc_set_names,
         "myaccount_valid": myacc_valid,
         "gemini_valid": gemini_valid,
-        "message": "探活请求网络异常或结果不确定，暂不判为失效（防误报）",
+        "message": f"探活请求网络异常或结果不确定，暂不判为失效（{diag}）",
     }
 
 

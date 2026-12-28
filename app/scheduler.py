@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime
 
-from app.db import get_all_settings, get_conn
+from app.db import get_all_settings, get_conn, set_settings
 from app.logging_util import log_event
 from app.sync_engine import run_sync_job, sync_state
 
@@ -38,7 +38,6 @@ def get_due_scheduled_account_ids(today: str, hhmm: str) -> list[tuple[int, str,
 
 async def scheduler_loop(stop_event: asyncio.Event) -> None:
     log_event("INFO", "scheduler", "定时同步与 Cookie 保活调度器已启动（支持按账号独立定时，使用服务器本地时间）")
-    last_keepalive_ts = 0.0
     while not stop_event.is_set():
         try:
             settings = get_all_settings()
@@ -58,12 +57,16 @@ async def scheduler_loop(stop_event: asyncio.Event) -> None:
                     log_event("INFO", "scheduler", f"账号 {target_name} 到达定时计划 {eff_time}，触发单账号同步")
                     asyncio.create_task(run_sync_job(account_id=target_id, trigger_type="scheduled"))
 
-            # 轻量 Cookie 保活心跳（按 keepalive_interval_minutes 执行，默认 30 分钟）
+            # 轻量 Cookie 保活心跳（持久化 last_keepalive_ts，避免服务重启后高频轰炸 RotateCookies）
             ka_enabled = settings.get("keepalive_enabled", "true") == "true"
-            ka_interval = max(10, int(settings.get("keepalive_interval_minutes") or 30)) * 60
+            ka_interval = max(15, int(settings.get("keepalive_interval_minutes") or 30)) * 60
+            try:
+                last_ka_ts = float(settings.get("last_keepalive_ts") or 0.0)
+            except (TypeError, ValueError):
+                last_ka_ts = 0.0
             now_epoch = now.timestamp()
-            if ka_enabled and not sync_state["running"] and (now_epoch - last_keepalive_ts) >= ka_interval:
-                last_keepalive_ts = now_epoch
+            if ka_enabled and not sync_state["running"] and (now_epoch - last_ka_ts) >= ka_interval:
+                set_settings({"last_keepalive_ts": str(now_epoch)})
                 from app.keepalive import run_keepalive_once
 
                 asyncio.create_task(run_keepalive_once())
