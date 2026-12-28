@@ -103,6 +103,32 @@ def _read_backfill_status(account_id: int | None = None) -> dict:
     }
 
 
+def maybe_resume_aimode_backfill() -> bool:
+    """服务启动时检查是否存在未完成的自动恢复回填任务；若存在且未手动停止，自动拉起守护进程。"""
+    if BACKFILL_STOP_FILE.exists() or not BACKFILL_STATE_FILE.exists():
+        return False
+    try:
+        state = json.loads(BACKFILL_STATE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    if not state.get("auto_resume") or state.get("status") not in ("cooling", "starting", "running"):
+        return False
+    cur = _read_backfill_status(account_id=state.get("account_id"))
+    if cur["running"] or cur["incomplete_count"] == 0:
+        return False
+    account_id = int(state.get("account_id") or 0)
+    if account_id <= 0:
+        return False
+    req = BackfillRequest(
+        account_id=account_id,
+        batch_size=int(state.get("batch_size") or 25),
+        delay_seconds=float(state.get("delay_seconds") or 2.5),
+        cooldown_minutes=int(state.get("cooldown_minutes") or 25),
+    )
+    trigger_aimode_backfill(req)
+    return True
+
+
 @router.get("/ai_mode/backfill/status")
 def get_aimode_backfill_status(account_id: int | None = None):
     return _read_backfill_status(account_id=account_id)

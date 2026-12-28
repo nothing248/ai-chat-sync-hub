@@ -42,6 +42,13 @@ async def lifespan(app: FastAPI):
     init_db()
     stop_event = asyncio.Event()
     sched_task = asyncio.create_task(scheduler_loop(stop_event))
+    try:
+        from app.api.platforms import maybe_resume_aimode_backfill
+
+        if maybe_resume_aimode_backfill():
+            log_event("INFO", "ai_mode_daemon", "检测到未完成的冷却回填任务，已自动恢复后台守护进程")
+    except Exception as exc:
+        log_event("WARNING", "ai_mode_daemon", f"自动恢复回填守护失败: {exc}")
     log_event("INFO", "app", f"Gemini 多账号会话同步看板启动，监听 {BIND_HOST}:{BIND_PORT}")
     try:
         yield

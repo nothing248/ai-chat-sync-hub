@@ -46,11 +46,13 @@ PID_FILE = DATA_DIR / "aimode_backfill.pid"
 STOP_FILE = DATA_DIR / "aimode_backfill.stop"
 
 _should_exit = False
+_exit_signal = ""
 
 
-def _handle_sig(_signum, _frame) -> None:
-    global _should_exit
+def _handle_sig(signum, _frame) -> None:
+    global _should_exit, _exit_signal
     _should_exit = True
+    _exit_signal = "SIGTERM" if signum == signal.SIGTERM else "SIGINT"
 
 
 def _utc_now() -> str:
@@ -103,31 +105,54 @@ async def run_daemon(account_id: int, batch_size: int, delay: float, cooldown_mi
 
     cooldown_sec = max(60, cooldown_min * 60)
     total, complete, incomplete, rate = _get_counts(account_id)
+    # 继承中断前的冷却进度（支持服务重启后自动续传）
+    prev_state: dict[str, Any] = {}
+    if STATE_FILE.exists():
+        try:
+            prev_state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            prev_state = {}
+
+    resume_wait_sec = 0.0
+    prev_until = str(prev_state.get("cooldown_until") or "").strip()
+    if prev_state.get("auto_resume") and prev_state.get("status") == "cooling" and prev_until:
+        try:
+            until_dt = datetime.strptime(prev_until, "%Y-%m-%d %H:%M:%S UTC").replace(tzinfo=timezone.utc)
+            rem = (until_dt - datetime.now(timezone.utc)).total_seconds()
+            if rem > 0:
+                resume_wait_sec = rem
+        except ValueError:
+            pass
+
     state: dict[str, Any] = {
         "running": True,
         "pid": os.getpid(),
         "account_id": account_id,
-        "status": "starting",
+        "status": "cooling" if resume_wait_sec > 0 else "starting",
+        "auto_resume": True,
         "batch_size": batch_size,
         "delay_seconds": delay,
         "cooldown_minutes": cooldown_min,
-        "batch_num": 0,
+        "batch_num": int(prev_state.get("batch_num") or 0) if prev_state.get("auto_resume") else 0,
         "total_conversations": total,
         "complete_count": complete,
         "incomplete_count": incomplete,
         "completeness_rate": rate,
-        "filled_total": 0,
-        "failed_total": 0,
-        "last_stop_reason": "",
-        "cooldown_until": "",
+        "filled_total": int(prev_state.get("filled_total") or 0) if prev_state.get("auto_resume") else 0,
+        "failed_total": int(prev_state.get("failed_total") or 0) if prev_state.get("auto_resume") else 0,
+        "last_stop_reason": str(prev_state.get("last_stop_reason") or "") if prev_state.get("auto_resume") else "",
+        "cooldown_until": prev_until if resume_wait_sec > 0 else "",
         "last_title": "",
         "started_at": _utc_now(),
-        "message": f"守护进程已启动（PID {os.getpid()}），每批 {batch_size} 条、间隔 {delay}s、冷却 {cooldown_min} 分钟",
+        "message": f"守护进程已恢复（PID {os.getpid()}），继续等待冷却 {int(resume_wait_sec)}s 后自动续传" if resume_wait_sec > 0 else f"守护进程已启动（PID {os.getpid()}），每批 {batch_size} 条、间隔 {delay}s、冷却 {cooldown_min} 分钟",
     }
     _write_state(state)
-    print(f"[{_utc_now()}] START daemon pid={os.getpid()} account={account_id} total={total} complete={complete} incomplete={incomplete}", flush=True)
+    print(f"[{_utc_now()}] START daemon pid={os.getpid()} account={account_id} total={total} complete={complete} incomplete={incomplete} resume_wait={int(resume_wait_sec)}s", flush=True)
 
     try:
+        if resume_wait_sec > 0:
+            if await _sleep_with_stop(resume_wait_sec):
+                return
         while not _stop_requested():
             with get_conn() as conn:
                 acc = conn.execute(
@@ -375,18 +400,31 @@ async def run_daemon(account_id: int, batch_size: int, delay: float, cooldown_mi
             if await _sleep_with_stop(cooldown_sec):
                 break
     finally:
-        if state.get("status") != "completed" and state.get("status") != "cookie_invalid":
+        user_stopped = STOP_FILE.exists()
+        if state.get("status") not in ("completed", "cookie_invalid"):
             state["running"] = False
-            if _stop_requested():
+            if user_stopped:
                 state["status"] = "stopped"
+                state["auto_resume"] = False
+                state["cooldown_until"] = ""
                 state["message"] = f"已收到停止信号（当前完整 {state['complete_count']}/{state['total_conversations']}，{state['completeness_rate']}%）"
+            elif _should_exit and state.get("status") in ("cooling", "running", "starting"):
+                # 服务重启导致的 SIGTERM：保留 cooling/auto_resume 以便下次启动自动恢复
+                state["auto_resume"] = True
+                if not state.get("cooldown_until"):
+                    state["status"] = "cooling"
+                    state["cooldown_until"] = (datetime.now(timezone.utc) + timedelta(minutes=min(5, cooldown_min))).strftime("%Y-%m-%d %H:%M:%S UTC")
+                state["message"] = f"服务重启暂停，待恢复冷却至 {state['cooldown_until']} 后自动续传（当前 {state['complete_count']}/{state['total_conversations']}）"
+        elif state.get("status") == "completed":
+            state["auto_resume"] = False
         _write_state(state)
-        STOP_FILE.unlink(missing_ok=True)
+        if user_stopped:
+            STOP_FILE.unlink(missing_ok=True)
         try:
             PID_FILE.unlink(missing_ok=True)
         except OSError:
             pass
-        print(f"[{_utc_now()}] EXIT daemon status={state.get('status')} complete={state.get('complete_count')}/{state.get('total_conversations')}", flush=True)
+        print(f"[{_utc_now()}] EXIT daemon status={state.get('status')} auto_resume={state.get('auto_resume')} complete={state.get('complete_count')}/{state.get('total_conversations')}", flush=True)
 
 
 def main() -> None:
