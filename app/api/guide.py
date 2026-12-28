@@ -1,0 +1,121 @@
+"""Cookie 获取引导与导出脚本下载 API"""
+from __future__ import annotations
+
+from fastapi import APIRouter
+from fastapi.responses import PlainTextResponse
+
+router = APIRouter(prefix="/api/guide", tags=["guide"])
+
+EXPORT_SCRIPT = '''#!/usr/bin/env python3
+"""本地导出 Gemini 登录 Cookie 为 JSON 列表格式（全程本地运行，不上传任何数据）。
+
+用法：
+    pip install browser-cookie3   # 或 uv run --with browser-cookie3 python export_gemini_cookies.py
+    python export_gemini_cookies.py --browser chrome --output gemini-cookies.json
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="导出本机浏览器中的 Gemini Cookie")
+    parser.add_argument(
+        "--browser",
+        choices=["chrome", "chromium", "edge", "firefox", "brave", "auto"],
+        default="auto",
+        help="要读取的浏览器类型（默认 auto）",
+    )
+    parser.add_argument(
+        "--output",
+        default="gemini-cookies.json",
+        help="输出 JSON 文件路径（默认 gemini-cookies.json）",
+    )
+    args = parser.parse_args()
+
+    try:
+        import browser_cookie3
+    except ImportError:
+        print("缺少依赖 browser-cookie3，请先执行：", file=sys.stderr)
+        print("  uv run --with browser-cookie3 python export_gemini_cookies.py", file=sys.stderr)
+        sys.exit(1)
+
+    loaders = {
+        "chrome": browser_cookie3.chrome,
+        "chromium": browser_cookie3.chromium,
+        "edge": browser_cookie3.edge,
+        "firefox": browser_cookie3.firefox,
+        "brave": browser_cookie3.brave,
+        "auto": browser_cookie3.load,
+    }
+
+    jar = loaders[args.browser](domain_name="google.com")
+    cookies = []
+    for c in jar:
+        domain = c.domain or ""
+        if domain.endswith("google.com") or domain == "gemini.google.com":
+            cookies.append(
+                {
+                    "name": c.name,
+                    "value": c.value,
+                    "domain": domain,
+                    "path": c.path or "/",
+                    "secure": bool(c.secure),
+                }
+            )
+
+    if not cookies:
+        print("未找到 google.com 相关 Cookie，请确认已在浏览器中登录 https://gemini.google.com/app", file=sys.stderr)
+        sys.exit(1)
+
+    out_path = Path(args.output).expanduser().resolve()
+    out_path.write_text(json.dumps(cookies, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        os.chmod(out_path, 0o600)
+    except OSError:
+        pass
+    print(f"已导出 {len(cookies)} 条 Cookie 到: {out_path}（权限已设为 600）")
+    print("请勿将此文件发送给他人或上传到公共仓库。")
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+@router.get("/export-script")
+def download_export_script():
+    return PlainTextResponse(
+        content=EXPORT_SCRIPT,
+        media_type="text/x-python; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="export_gemini_cookies.py"'},
+    )
+
+
+@router.get("/sample-format")
+def sample_cookie_format():
+    return {
+        "format": "JSON array",
+        "required_fields": ["name", "value", "domain"],
+        "optional_fields": ["path", "secure"],
+        "sample": [
+            {
+                "name": "__Secure-1PSID",
+                "value": "<示例占位符，请勿填写此处>",
+                "domain": ".google.com",
+                "path": "/",
+                "secure": True,
+            },
+            {
+                "name": "SID",
+                "value": "<示例占位符，请勿填写此处>",
+                "domain": ".google.com",
+                "path": "/",
+                "secure": False,
+            },
+        ],
+    }

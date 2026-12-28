@@ -6,6 +6,7 @@
     conversations: "会话浏览",
     storage: "存储设置",
     notify: "推送设置",
+    "cookie-guide": "Cookie 获取引导",
     logs: "日志查看",
   };
 

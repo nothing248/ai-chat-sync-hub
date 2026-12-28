@@ -63,6 +63,7 @@
         <button class="nav-item" data-page="conversations">会话浏览</button>
         <button class="nav-item" data-page="storage">存储设置</button>
         <button class="nav-item" data-page="notify">推送设置</button>
+        <button class="nav-item" data-page="cookie-guide">Cookie 引导</button>
         <button class="nav-item" data-page="logs">日志查看</button>
       </nav>
 
@@ -106,6 +107,7 @@
                 <div class="wiz-title">上传 Cookie</div>
                 <div class="wiz-desc">上传 JSON 格式 cookie 并检测</div>
               </div>
+              <button class="btn btn-sm btn-secondary" data-goto="cookie-guide">教程</button>
               <button class="btn btn-sm btn-primary" data-goto="accounts">去上传</button>
             </div>
             <div class="wizard-step" id="wiz-step-3">
@@ -391,6 +393,129 @@
               <button type="button" id="btn-notify-test" class="btn btn-secondary">发送测试推送</button>
             </div>
           </form>
+        </div>
+      </section>
+
+      <!-- Cookie 获取引导 -->
+      <section id="page-cookie-guide" class="page">
+        <div class="card">
+          <div class="card-header">
+            <h2>如何获取 Gemini Cookie（图文向导）</h2>
+            <div class="topbar-actions">
+              <a class="btn btn-primary" href="/api/guide/export-script">下载本地导出脚本 (.py)</a>
+              <button class="btn btn-secondary" data-goto="accounts">前往账号管理</button>
+            </div>
+          </div>
+          <p class="muted">本看板采用<strong>用户自备 Cookie、本地部署运行</strong>模式，所有 Cookie 仅保存于本机 <code>data/cookies/</code>（权限 <code>600</code>），绝不上传到任何第三方服务器。</p>
+
+          <div class="guide-grid">
+            <div class="guide-step-card">
+              <div class="guide-illustration">
+                <svg viewBox="0 0 220 96" xmlns="http://www.w3.org/2000/svg">
+                  <rect x="10" y="10" width="200" height="76" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+                  <rect x="10" y="10" width="200" height="18" rx="8" fill="#dbeafe"/>
+                  <circle cx="24" cy="19" r="3" fill="#ef4444"/><circle cx="34" cy="19" r="3" fill="#f59e0b"/><circle cx="44" cy="19" r="3" fill="#22c55e"/>
+                  <rect x="56" y="14" width="142" height="10" rx="5" fill="#fff"/>
+                  <text x="64" y="22" font-size="7" fill="#334155">gemini.google.com/app</text>
+                  <circle cx="110" cy="54" r="16" fill="#2563eb" opacity="0.15"/>
+                  <text x="110" y="59" text-anchor="middle" font-size="14" font-weight="bold" fill="#2563eb">G</text>
+                  <text x="110" y="78" text-anchor="middle" font-size="8" fill="#475569">登录你的 Google 账号</text>
+                </svg>
+              </div>
+              <div class="guide-step-title">第 1 步：登录 Gemini 网页版</div>
+              <p class="muted small">在常用浏览器（Chrome / Edge / Firefox）中打开 <code>https://gemini.google.com/app</code>，确认能正常看到历史对话列表。</p>
+            </div>
+
+            <div class="guide-step-card">
+              <div class="guide-illustration">
+                <svg viewBox="0 0 220 96" xmlns="http://www.w3.org/2000/svg">
+                  <rect x="10" y="10" width="200" height="76" rx="8" fill="#f0fdf4" stroke="#86efac"/>
+                  <rect x="28" y="24" width="70" height="48" rx="6" fill="#fff" stroke="#4ade80"/>
+                  <text x="63" y="46" text-anchor="middle" font-size="9" font-weight="bold" fill="#166534">方式 A</text>
+                  <text x="63" y="59" text-anchor="middle" font-size="8" fill="#475569">浏览器扩展</text>
+                  <rect x="122" y="24" width="70" height="48" rx="6" fill="#fff" stroke="#4ade80"/>
+                  <text x="157" y="46" text-anchor="middle" font-size="9" font-weight="bold" fill="#166534">方式 B</text>
+                  <text x="157" y="59" text-anchor="middle" font-size="8" fill="#475569">Python 脚本</text>
+                </svg>
+              </div>
+              <div class="guide-step-title">第 2 步：选择导出方式</div>
+              <p class="muted small">推荐使用 <strong>Cookie-Editor</strong> 扩展导出 JSON，或下载右上角本地 Python 脚本一键导出。</p>
+            </div>
+
+            <div class="guide-step-card">
+              <div class="guide-illustration">
+                <svg viewBox="0 0 220 96" xmlns="http://www.w3.org/2000/svg">
+                  <rect x="10" y="10" width="200" height="76" rx="8" fill="#fefce8" stroke="#fde047"/>
+                  <rect x="65" y="20" width="90" height="56" rx="6" fill="#fff" stroke="#eab308"/>
+                  <text x="110" y="41" text-anchor="middle" font-size="9" font-weight="bold" fill="#854d0e">[ { ... } ]</text>
+                  <text x="110" y="55" text-anchor="middle" font-size="7" fill="#713f12">name / value / domain</text>
+                  <rect x="78" y="61" width="64" height="10" rx="4" fill="#fef08a"/>
+                  <text x="110" y="69" text-anchor="middle" font-size="7" fill="#854d0e">cookies.json</text>
+                </svg>
+              </div>
+              <div class="guide-step-title">第 3 步：保存为 JSON 文件</div>
+              <p class="muted small">确保导出结果为 <strong>JSON 列表格式</strong>，且包含 <code>.google.com</code> 域下的完整 Cookie（切勿只复制单条）。</p>
+            </div>
+
+            <div class="guide-step-card">
+              <div class="guide-illustration">
+                <svg viewBox="0 0 220 96" xmlns="http://www.w3.org/2000/svg">
+                  <rect x="10" y="10" width="200" height="76" rx="8" fill="#eef2ff" stroke="#a5b4fc"/>
+                  <rect x="28" y="28" width="164" height="40" rx="6" fill="#fff" stroke="#818cf8"/>
+                  <circle cx="52" cy="48" r="10" fill="#dcfce7"/>
+                  <text x="52" y="52" text-anchor="middle" font-size="11" fill="#16a34a">✓</text>
+                  <text x="72" y="44" font-size="9" font-weight="bold" fill="#1e293b">SNlM0e 检测通过</text>
+                  <text x="72" y="58" font-size="7.5" fill="#64748b">文件权限已自动锁定为 600</text>
+                </svg>
+              </div>
+              <div class="guide-step-title">第 4 步：上传并检测</div>
+              <p class="muted small">在「账号管理」点击「传 Cookie」，上传完成后点击「检测」，显示绿色「有效」即可开始同步。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h2>方式 A：浏览器扩展导出（推荐）</h2>
+            </div>
+            <ol class="guide-list">
+              <li>在 Chrome / Edge 扩展商店安装 <strong>Cookie-Editor</strong>（开源扩展）。</li>
+              <li>打开已登录的 <code>https://gemini.google.com/app</code> 标签页。</li>
+              <li>点击工具栏中的 Cookie-Editor 图标 → 点击 <strong>Export</strong> → 选择 <strong>JSON</strong>。</li>
+              <li>将复制的内容保存为本地文件 <code>cookies.json</code>（或使用支持导出文件的扩展）。</li>
+              <li>前往「账号管理」上传该文件并点击「检测」。</li>
+            </ol>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>方式 B：使用本地导出脚本</h2>
+            </div>
+            <p class="muted small">脚本完全在你的本机运行，直接读取本地浏览器 Cookie 库并自动设为 <code>600</code> 权限，无需联网：</p>
+            <pre class="code-block"><code># 1. 下载脚本（点击上方「下载本地导出脚本」）
+# 2. 在终端执行（推荐用 uv，无需全局安装依赖）
+uv run --with browser-cookie3 python export_gemini_cookies.py --browser chrome --output gemini-cookies.json
+
+# 如使用 Edge / Firefox / 自动检测：
+uv run --with browser-cookie3 python export_gemini_cookies.py --browser auto --output gemini-cookies.json</code></pre>
+            <div class="callout-warn">安全提醒：Cookie 等同于账号登录凭证，请勿发送给他人、截图外传或提交到 Git 仓库。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>JSON 文件格式示例（脱敏占位符）</h2>
+          </div>
+          <pre class="code-block"><code>[
+  {
+    "name": "__Secure-1PSID",
+    "value": "&lt;你的真实 Cookie 值&gt;",
+    "domain": ".google.com",
+    "path": "/",
+    "secure": true
+  }
+]</code></pre>
         </div>
       </section>
 
