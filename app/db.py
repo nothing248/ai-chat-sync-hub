@@ -148,6 +148,23 @@ def init_db() -> None:
                 updated_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS webdav_endpoints (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL UNIQUE,
+                slug TEXT NOT NULL UNIQUE,
+                username TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                password_salt TEXT NOT NULL,
+                root_dir TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                allow_write INTEGER NOT NULL DEFAULT 1,
+                last_access_at TEXT DEFAULT '',
+                last_write_at TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE
+            );
+
             CREATE INDEX IF NOT EXISTS idx_conv_account_date ON conversations(account_id, conv_date);
             CREATE INDEX IF NOT EXISTS idx_conv_cid ON conversations(cid);
             CREATE INDEX IF NOT EXISTS idx_sync_runs_started ON sync_runs(started_at DESC);

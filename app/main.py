@@ -28,6 +28,8 @@ from app.api import (
     takeout,
     trash,
     version,
+    webdav_api,
+    webdav_server,
 )
 from app.auth import SESSION_COOKIE_NAME, is_auth_enabled, is_password_configured, verify_session
 from app.config import BIND_HOST, BIND_PORT, STATIC_DIR, ensure_dirs
@@ -118,6 +120,8 @@ app.include_router(guide.router)
 app.include_router(overview.router)
 app.include_router(platforms.router)
 app.include_router(github_api.router)
+app.include_router(webdav_api.router)
+app.include_router(webdav_server.router)
 app.include_router(cli_sync.router)
 app.include_router(search.router)
 app.include_router(accounts.router)

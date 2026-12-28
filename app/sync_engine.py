@@ -168,6 +168,14 @@ async def check_and_record_account_cookie(account_id: int) -> dict[str, Any]:
         from app.platforms.github_stars import check_github_account
 
         res = await check_github_account(row["cookie_path"])
+    elif platform == "webdav":
+        res = {
+            "valid": True,
+            "status": "valid",
+            "message": "WebDAV endpoint active (Basic Auth)",
+            "message_code": "cookie_webdav_not_needed",
+            "message_params": {},
+        }
     elif not row["cookie_path"] or not Path(row["cookie_path"]).exists():
         res = {
             "valid": False,
@@ -875,6 +883,10 @@ async def run_sync_job(
                         max_items=max_items,
                         sync_state=sync_state,
                     )
+                elif plat == "webdav":
+                    from app.platforms.webdav_notes import scan_webdav_account
+
+                    res = scan_webdav_account(aid, trigger_type=trigger_type)
                 elif plat == "chatgpt":
                     from app.platforms.chatgpt import sync_chatgpt_account
 

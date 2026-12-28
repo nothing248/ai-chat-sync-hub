@@ -20,6 +20,7 @@
     chatgpt: "ChatGPT",
     claude_web: "Claude Web",
     github: "GitHub Stars",
+    webdav: "WebDAV Notes",
     antigravity: "Antigravity",
     pi: "Pi Agent",
     claude_code: "Claude Code",
@@ -273,12 +274,20 @@
     if (hint) hint.textContent = pdef ? tr(`platform.cookie_hint.${currentPlatform}`, pdef.cookie_hint) : "";
     const cliMode = isCliPlatform(currentPlatform);
     const ghMode = currentPlatform === "github";
+    const wdMode = currentPlatform === "webdav";
     const addAccCard = document.getElementById("add-account-card");
-    if (addAccCard) addAccCard.classList.toggle("hidden", ghMode);
+    if (addAccCard) addAccCard.classList.toggle("hidden", ghMode || wdMode);
     const ghCard = document.getElementById("github-auth-card");
     if (ghCard) ghCard.classList.toggle("hidden", !ghMode);
+    const wdCard = document.getElementById("webdav-config-card");
+    if (wdCard) {
+      wdCard.classList.toggle("hidden", !wdMode);
+      if (wdMode && currentPage === "accounts") {
+        loadWebdavEndpoints().catch(() => {});
+      }
+    }
     const reuseSel = document.getElementById("acc-reuse-cookie");
-    if (reuseSel) reuseSel.classList.toggle("hidden", cliMode || ghMode);
+    if (reuseSel) reuseSel.classList.toggle("hidden", cliMode || ghMode || wdMode);
     const cliSourceSel = document.getElementById("acc-cli-source");
     const sshFields = document.getElementById("acc-ssh-fields");
     if (cliSourceSel) cliSourceSel.classList.toggle("hidden", !cliMode);
@@ -696,10 +705,11 @@
             <div class="muted small">${esc(a.cookie_message || "")}</div>
           </td>`;
         const ghMode = currentPlatform === "github";
+        const wdMode = currentPlatform === "webdav";
         const actionsHtml = cliMode
           ? `<button class="btn btn-sm btn-primary" data-act="sync-cli" data-id="${a.id}">${a.source_mode === "ssh" ? tr("accounts.btn.sync_cli_ssh", "SSH拉取同步") : tr("accounts.btn.sync_cli_local", "本地发现同步")}</button>
              <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">${tr("accounts.btn.delete", "删除")}</button>`
-          : `${ghMode ? "" : `<button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">${tr("accounts.btn.upload", "传 Cookie")}</button>`}
+          : `${ghMode || wdMode ? "" : `<button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">${tr("accounts.btn.upload", "传 Cookie")}</button>`}
              <button class="btn btn-sm btn-secondary" data-act="check" data-id="${a.id}">${tr("accounts.btn.check", "检测")}</button>
              <button class="btn btn-sm btn-primary" data-act="sync" data-id="${a.id}">${tr("accounts.btn.sync", "同步")}</button>
              <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">${tr("accounts.btn.delete", "删除")}</button>`;
@@ -2846,6 +2856,144 @@
           </tr>`;
         })
         .join("");
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  // ================= WebDAV Notes 服务端配置 =================
+  let lastWebdavCreds = null;
+
+  function showWebdavCreds(creds) {
+    lastWebdavCreds = creds;
+    const box = document.getElementById("webdav-cred-box");
+    if (!box || !creds) return;
+    document.getElementById("wd-cred-url").textContent = creds.endpoint_url || "";
+    document.getElementById("wd-cred-user").textContent = creds.username || "";
+    document.getElementById("wd-cred-pass").textContent = creds.password || "";
+    box.classList.remove("hidden");
+  }
+
+  async function loadWebdavEndpoints() {
+    const tbody = document.getElementById("webdav-endpoints-tbody");
+    if (!tbody) return;
+    const d = await api("/api/webdav/endpoints");
+    const items = d.items || [];
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">${esc(tr("webdav.empty", "暂无 WebDAV Endpoint，请在上方配置目录并创建"))}</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items
+      .map((ep) => {
+        const statusBadge = ep.enabled
+          ? `<span class="badge badge-ok">${esc(tr("status.enabled", "已启用"))}</span>`
+          : `<span class="badge badge-muted">${esc(tr("status.disabled", "已停用"))}</span>`;
+        const rwTag = ep.allow_write
+          ? tr("webdav.rw", "读写")
+          : tr("webdav.ro", "只读");
+        return `<tr>
+          <td><strong>${esc(ep.account_name)}</strong><div class="muted small">/${esc(ep.slug)}/ · ${esc(rwTag)}</div></td>
+          <td><code class="small">${esc(ep.endpoint_url)}</code></td>
+          <td><code class="small">${esc(ep.username)}</code></td>
+          <td class="small muted" style="word-break:break-all;">${esc(ep.root_dir)}</td>
+          <td>${esc(String(ep.note_count || 0))}</td>
+          <td>${statusBadge}</td>
+          <td>
+            <div class="actions-cell">
+              <button type="button" class="btn btn-sm btn-primary" data-wd-act="scan" data-id="${ep.id}">${esc(tr("webdav.btn.scan", "扫描索引"))}</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-wd-act="rotate" data-id="${ep.id}">${esc(tr("webdav.btn.rotate", "重置密码"))}</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-wd-act="toggle" data-id="${ep.id}" data-enabled="${ep.enabled ? "1" : "0"}">${esc(ep.enabled ? tr("status.disabled", "停用") : tr("status.enabled", "启用"))}</button>
+              <button type="button" class="btn btn-sm btn-danger" data-wd-act="delete" data-id="${ep.id}" data-name="${esc(ep.account_name)}">${esc(tr("accounts.btn.delete", "删除"))}</button>
+            </div>
+          </td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  document.getElementById("form-webdav-create")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = document.getElementById("wd-name-input").value.trim();
+    const root_dir = document.getElementById("wd-dir-input").value.trim();
+    const slug = document.getElementById("wd-slug-input").value.trim();
+    const username = document.getElementById("wd-user-input").value.trim();
+    const allow_write = !!document.getElementById("wd-write-checkbox").checked;
+    if (!name) return;
+    try {
+      const res = await api("/api/webdav/endpoints", {
+        method: "POST",
+        body: JSON.stringify({ name, root_dir, slug, username, allow_write }),
+      });
+      e.target.reset();
+      document.getElementById("wd-write-checkbox").checked = true;
+      showWebdavCreds(res.credentials);
+      showToast(tr("webdav.msg.created", "WebDAV Endpoint 已创建，请保存凭证"), "ok");
+      await Promise.all([loadWebdavEndpoints(), loadAccounts()]);
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("btn-wd-cred-close")?.addEventListener("click", () => {
+    lastWebdavCreds = null;
+    document.getElementById("webdav-cred-box")?.classList.add("hidden");
+    ["wd-cred-url", "wd-cred-user", "wd-cred-pass"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = "";
+    });
+  });
+
+  document.getElementById("webdav-cred-box")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("button[data-wd-copy]");
+    if (!btn || !lastWebdavCreds) return;
+    const k = btn.dataset.wdCopy;
+    const val = k === "url" ? lastWebdavCreds.endpoint_url : (k === "user" ? lastWebdavCreds.username : lastWebdavCreds.password);
+    try {
+      await navigator.clipboard.writeText(val || "");
+      showToast(tr("webdav.msg.copied", "已复制到剪贴板"), "ok");
+    } catch (_) {
+      showToast(tr("webdav.msg.copy_failed", "复制失败，请手动选择"), "err");
+    }
+  });
+
+  document.getElementById("webdav-endpoints-tbody")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("button[data-wd-act]");
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const act = btn.dataset.wdAct;
+    try {
+      if (act === "scan") {
+        const res = await api(`/api/webdav/endpoints/${id}/scan`, { method: "POST" });
+        const sc = res.scan || {};
+        showToast(
+          tr("webdav.msg.scanned", "扫描完成：共 {total} 条（新增 {added} / 更新 {updated}）")
+            .replace("{total}", sc.total ?? 0)
+            .replace("{added}", sc.added ?? 0)
+            .replace("{updated}", sc.updated ?? 0),
+          "ok"
+        );
+        await Promise.all([loadWebdavEndpoints(), loadAccounts()]);
+      } else if (act === "rotate") {
+        const res = await api(`/api/webdav/endpoints/${id}/rotate`, { method: "POST" });
+        showWebdavCreds(res.credentials);
+        showToast(tr("webdav.msg.rotated", "密码已重置，请立即保存新密码"), "ok");
+        await loadWebdavEndpoints();
+      } else if (act === "toggle") {
+        const enabled = btn.dataset.enabled !== "1";
+        await api(`/api/webdav/endpoints/${id}`, {
+          method: "PUT",
+          body: JSON.stringify({ enabled }),
+        });
+        await Promise.all([loadWebdavEndpoints(), loadAccounts()]);
+      } else if (act === "delete") {
+        const name = btn.dataset.name || "";
+        if (!confirm(tr("webdav.msg.confirm_delete", "确认删除 WebDAV Endpoint「{name}」？磁盘笔记文件会保留。").replace("{name}", name))) {
+          return;
+        }
+        await api(`/api/webdav/endpoints/${id}`, { method: "DELETE" });
+        showToast(tr("webdav.msg.deleted", "已删除 WebDAV Endpoint（磁盘目录已保留）"), "ok");
+        await Promise.all([loadWebdavEndpoints(), loadAccounts()]);
+      }
     } catch (err) {
       showToast(err.message, "err");
     }

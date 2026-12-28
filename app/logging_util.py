@@ -121,6 +121,11 @@ _EN_LOG_TEMPLATES: dict[str, str] = {
     "trash_purged": "Permanently deleted conversation [{platform}] {title} ({cid})",
     "trash_restored": "Restored conversation from Trash [{platform}] {title} ({cid})",
     "trash_soft_deleted": "Moved conversation to Trash [{platform}] {title} ({cid})",
+    "webdav_credentials_rotated": "Rotated WebDAV credentials for {account} (slug={slug})",
+    "webdav_endpoint_created": "Created WebDAV endpoint {account} (slug={slug}, dir={dir})",
+    "webdav_endpoint_deleted": "Deleted WebDAV endpoint {account} (slug={slug})",
+    "webdav_endpoint_updated": "Updated WebDAV endpoint {account} (slug={slug})",
+    "webdav_scan_done": "WebDAV scan finished for {account}: found={found} add={added} upd={updated} unch={unchanged} rm={removed}",
 }
 
 

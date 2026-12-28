@@ -45,8 +45,8 @@ def global_search(
     kw = (keyword or "").strip()
     if kw:
         like_kw = f"%{kw}%"
-        where.append("(c.title LIKE ? OR c.cid LIKE ?)")
-        params.extend([like_kw, like_kw])
+        where.append("(c.title LIKE ? OR c.cid LIKE ? OR (c.platform = 'webdav' AND c.extra_meta LIKE ?))")
+        params.extend([like_kw, like_kw, like_kw])
 
     where_sql = f"WHERE {' AND '.join(where)}" if where else ""
     safe_limit = max(1, min(limit, 200))
