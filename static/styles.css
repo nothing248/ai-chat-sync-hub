@@ -775,6 +775,35 @@ body {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.4;
+}
+
+.col-status {
+  white-space: nowrap;
+}
+
+.err-cell {
+  max-width: 260px;
+  min-width: 120px;
+}
+
+.err-text {
+  display: inline-block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.err-cell.expanded .err-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 380px;
 }
 
 .badge-ok { background: #dcfce7; color: #166534; }

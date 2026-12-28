@@ -484,6 +484,13 @@
       .join("");
   }
 
+  function renderErrorCell(errorCategory, errorMessage) {
+    const msg = String(errorMessage || "").trim();
+    const cat = errorCategory ? `${badgeForStatus(errorCategory)} ` : "";
+    if (!msg) return `<td class="muted small err-cell">${cat}-</td>`;
+    return `<td class="muted small err-cell" title="${esc(msg)}">${cat}<span class="err-text">${esc(msg)}</span></td>`;
+  }
+
   // 1. 总览
   async function loadOverview() {
     await loadPlatformCards().catch(() => {});
@@ -513,10 +520,10 @@
           <td>#${r.id}</td>
           <td>${esc(r.account_name)}</td>
           <td>${esc(r.trigger_type)}</td>
-          <td>${badgeForStatus(r.status)}</td>
-          <td>${esc(r.started_at)}</td>
-          <td>${r.added_count} / ${r.updated_count} / ${r.unchanged_count} / ${r.failed_count}</td>
-          <td class="muted small">${r.error_category ? badgeForStatus(r.error_category) + " " : ""}${esc(r.error_message || "-")}</td>
+          <td class="col-status">${badgeForStatus(r.status)}</td>
+          <td class="col-status">${esc(r.started_at)}</td>
+          <td class="col-status">${r.added_count} / ${r.updated_count} / ${r.unchanged_count} / ${r.failed_count}</td>
+          ${renderErrorCell(r.error_category, r.error_message)}
         </tr>`
       )
       .join("");
@@ -742,15 +749,15 @@
           <td>#${r.id}</td>
           <td>${esc(r.account_name)}</td>
           <td>${esc(r.trigger_type)}</td>
-          <td>${badgeForStatus(r.status)}</td>
-          <td class="small">${esc(r.started_at)}</td>
-          <td class="small">${esc(r.finished_at || "-")}</td>
+          <td class="col-status">${badgeForStatus(r.status)}</td>
+          <td class="small col-status">${esc(r.started_at)}</td>
+          <td class="small col-status">${esc(r.finished_at || "-")}</td>
           <td>${r.total_found}</td>
           <td>${r.added_count}</td>
           <td>${r.updated_count}</td>
           <td>${r.unchanged_count}</td>
           <td>${r.failed_count}</td>
-          <td class="muted small">${r.error_category ? badgeForStatus(r.error_category) + " " : ""}${esc(r.error_message || "-")}</td>
+          ${renderErrorCell(r.error_category, r.error_message)}
         </tr>`
       )
       .join("");
@@ -1363,6 +1370,11 @@
   });
 
   document.body.addEventListener("click", (e) => {
+    const errCell = e.target.closest(".err-cell");
+    if (errCell && errCell.querySelector(".err-text")) {
+      errCell.classList.toggle("expanded");
+      return;
+    }
     const enterGuideSync = e.target.closest("[data-enter-guide-sync]");
     if (enterGuideSync) {
       enterPlatform(enterGuideSync.dataset.enterGuideSync, "sync");
