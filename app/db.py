@@ -124,6 +124,23 @@ def init_db() -> None:
                 UNIQUE(platform, account_id, cid)
             );
 
+            CREATE TABLE IF NOT EXISTS cli_remote_hosts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                host TEXT NOT NULL,
+                port INTEGER NOT NULL DEFAULT 22,
+                username TEXT NOT NULL,
+                key_path TEXT NOT NULL DEFAULT '',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                last_probe_at TEXT DEFAULT '',
+                last_probe_json TEXT DEFAULT '',
+                last_sync_at TEXT DEFAULT '',
+                last_sync_status TEXT DEFAULT '',
+                last_sync_message TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_conv_account_date ON conversations(account_id, conv_date);
             CREATE INDEX IF NOT EXISTS idx_conv_cid ON conversations(cid);
             CREATE INDEX IF NOT EXISTS idx_sync_runs_started ON sync_runs(started_at DESC);

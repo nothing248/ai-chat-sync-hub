@@ -11,6 +11,7 @@ PLATFORMS: dict[str, dict[str, Any]] = {
         "description": "Google Gemini 网页版对话同步（gemini.google.com）",
         "icon": "G",
         "color": "#2563eb",
+        "source_kind": "web",
         "supports_sync": True,
         "supports_takeout": True,
         "supports_cookie_reuse": False,
@@ -23,10 +24,89 @@ PLATFORMS: dict[str, dict[str, Any]] = {
         "description": "Google Search AI Mode 对话历史增量同步（AimThreadsService）",
         "icon": "A",
         "color": "#059669",
+        "source_kind": "web",
         "supports_sync": True,
         "supports_takeout": True,
         "supports_cookie_reuse": True,
         "cookie_hint": "可与 Gemini 共用同一份 Google Cookie，同步前独立探活并限速防 429",
+    },
+    "antigravity": {
+        "id": "antigravity",
+        "name": "Antigravity",
+        "short_name": "AGY",
+        "description": "Antigravity CLI 本地会话（transcript_full.jsonl）",
+        "icon": "Λ",
+        "color": "#7c3aed",
+        "source_kind": "local_cli",
+        "supports_sync": True,
+        "supports_takeout": False,
+        "supports_cookie_reuse": False,
+        "cookie_hint": "本地/SSH 只读发现 ~/.gemini/antigravity-cli/brain/，无需 Cookie",
+    },
+    "pi": {
+        "id": "pi",
+        "name": "Pi Agent",
+        "short_name": "Pi",
+        "description": "Pi CLI 本地会话（~/.pi/agent/sessions）",
+        "icon": "π",
+        "color": "#0891b2",
+        "source_kind": "local_cli",
+        "supports_sync": True,
+        "supports_takeout": False,
+        "supports_cookie_reuse": False,
+        "cookie_hint": "本地/SSH 只读发现 ~/.pi/agent/sessions/，无需 Cookie",
+    },
+    "claude_code": {
+        "id": "claude_code",
+        "name": "Claude Code",
+        "short_name": "Claude",
+        "description": "Claude Code CLI 本地会话（~/.claude/projects）",
+        "icon": "C",
+        "color": "#d97706",
+        "source_kind": "local_cli",
+        "supports_sync": True,
+        "supports_takeout": False,
+        "supports_cookie_reuse": False,
+        "cookie_hint": "本地/SSH 只读发现 ~/.claude/projects/（严格白名单），无需 Cookie",
+    },
+    "grok": {
+        "id": "grok",
+        "name": "Grok CLI",
+        "short_name": "Grok",
+        "description": "Grok CLI 本地会话（~/.grok/sessions）",
+        "icon": "X",
+        "color": "#111827",
+        "source_kind": "local_cli",
+        "supports_sync": True,
+        "supports_takeout": False,
+        "supports_cookie_reuse": False,
+        "cookie_hint": "本地/SSH 只读发现 ~/.grok/sessions/，无需 Cookie",
+    },
+    "deepseek_dsh": {
+        "id": "deepseek_dsh",
+        "name": "DeepSeek DSH",
+        "short_name": "DSH",
+        "description": "DeepSeek Harness 本地会话（.jsonl.zstd）",
+        "icon": "D",
+        "color": "#1d4ed8",
+        "source_kind": "local_cli",
+        "supports_sync": True,
+        "supports_takeout": False,
+        "supports_cookie_reuse": False,
+        "cookie_hint": "本地/SSH 只读发现 ~/.dsh/sessions/（自动 zstd 解压），无需 Cookie",
+    },
+    "hermes": {
+        "id": "hermes",
+        "name": "Hermes Agent",
+        "short_name": "Hermes",
+        "description": "Hermes Agent 本地会话（~/.hermes/state.db / sessions）",
+        "icon": "H",
+        "color": "#db2777",
+        "source_kind": "local_cli",
+        "supports_sync": True,
+        "supports_takeout": False,
+        "supports_cookie_reuse": False,
+        "cookie_hint": "本地/SSH 只读发现 ~/.hermes/（SQLite/JSONL），无需 Cookie",
     },
 }
 
@@ -35,6 +115,14 @@ DEFAULT_PLATFORM = "gemini"
 
 def is_valid_platform(platform: str | None) -> bool:
     return bool(platform and platform in PLATFORMS)
+
+
+def is_cli_platform(platform: str | None) -> bool:
+    return bool(platform and PLATFORMS.get(platform, {}).get("source_kind") == "local_cli")
+
+
+def list_cli_platform_ids() -> list[str]:
+    return [pid for pid, meta in PLATFORMS.items() if meta.get("source_kind") == "local_cli"]
 
 
 def normalize_platform(platform: str | None) -> str:

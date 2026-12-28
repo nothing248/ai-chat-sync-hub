@@ -62,7 +62,14 @@
         <div class="nav-group-label">平台工作区</div>
         <button class="nav-item nav-platform" data-enter-platform="gemini">Gemini</button>
         <button class="nav-item nav-platform" data-enter-platform="ai_mode">Google AI Mode</button>
+        <button class="nav-item nav-platform" data-enter-platform="antigravity">Antigravity</button>
+        <button class="nav-item nav-platform" data-enter-platform="pi">Pi Agent</button>
+        <button class="nav-item nav-platform" data-enter-platform="claude_code">Claude Code</button>
+        <button class="nav-item nav-platform" data-enter-platform="grok">Grok CLI</button>
+        <button class="nav-item nav-platform" data-enter-platform="deepseek_dsh">DeepSeek DSH</button>
+        <button class="nav-item nav-platform" data-enter-platform="hermes">Hermes Agent</button>
         <div class="nav-group-label">全局</div>
+        <button class="nav-item" data-page="cli">Agent CLI 导入</button>
         <button class="nav-item" data-page="search">全局搜索</button>
         <div class="nav-group-label">系统设置</div>
         <button class="nav-item" data-page="storage">存储设置</button>
@@ -533,6 +540,56 @@
               </label>
               <button type="button" id="btn-purge-execute" class="btn btn-danger">确认全量删除</button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Agent CLI 自动发现与 SSH 远程拉取 -->
+      <section id="page-cli" class="page">
+        <div class="card">
+          <div class="card-header">
+            <h2>本地 Agent CLI 自动发现</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button id="btn-cli-rescan" type="button" class="btn btn-sm btn-secondary">重新探测</button>
+              <button id="btn-cli-import-all" type="button" class="btn btn-sm btn-primary">一键导入全部（增量）</button>
+            </div>
+          </div>
+          <div class="muted small" id="cli-discover-summary" style="margin-bottom:12px;">正在探测本机 Agent CLI 会话目录...</div>
+          <div id="cli-tools-grid" class="platform-cards-grid">
+            <div class="muted">加载中...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>SSH 远程主机拉取</h2>
+            <span class="muted small">使用 rsync 白名单 + 凭证排除规则，仅只读拉取会话文件</span>
+          </div>
+          <form id="form-cli-add-host" class="inline-form" style="margin-bottom:14px;">
+            <input type="text" id="cli-host-name" placeholder="名称（如 dev-laptop）" required />
+            <input type="text" id="cli-host-addr" placeholder="主机地址/IP" required />
+            <input type="number" id="cli-host-port" placeholder="端口" value="22" min="1" max="65535" style="max-width:90px;" />
+            <input type="text" id="cli-host-user" placeholder="SSH 用户名" required />
+            <input type="text" id="cli-host-key" placeholder="私钥路径（选填，如 ~/.ssh/id_ed25519）" />
+            <button type="submit" class="btn btn-primary">添加主机</button>
+          </form>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th>地址</th>
+                  <th>用户</th>
+                  <th>密钥</th>
+                  <th>探测状态</th>
+                  <th>最近同步</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="cli-hosts-body">
+                <tr><td colspan="7" class="empty-cell">暂无远程主机</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </section>

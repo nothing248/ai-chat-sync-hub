@@ -10,12 +10,19 @@
     "cookie-guide": "Cookie 获取引导",
     logs: "日志查看",
     search: "全局跨平台搜索",
+    cli: "Agent CLI 导入",
     privacy: "隐私说明",
   };
 
   const PLATFORM_NAMES = {
     gemini: "Gemini",
     ai_mode: "Google AI Mode",
+    antigravity: "Antigravity",
+    pi: "Pi Agent",
+    claude_code: "Claude Code",
+    grok: "Grok CLI",
+    deepseek_dsh: "DeepSeek DSH",
+    hermes: "Hermes Agent",
   };
   const WORKSPACE_PAGES = new Set(["accounts", "sync", "conversations"]);
 
@@ -279,6 +286,7 @@
         await loadAccountsCacheOnly();
         await loadConversations({ reset: true });
       } else if (currentPage === "search") await loadGlobalSearch();
+      else if (currentPage === "cli") await loadCliCenter();
       else if (currentPage === "storage") {
         await loadStorage();
         await loadPurgeAccounts();
@@ -1561,6 +1569,194 @@
       const res = await api("/api/platforms/ai_mode/backfill/stop", { method: "POST" });
       showToast(res.message);
       await loadBackfillStatus();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  async function loadCliCenter() {
+    const [disc, hostsData] = await Promise.all([
+      api("/api/cli/discover"),
+      api("/api/cli/hosts"),
+    ]);
+    const summaryEl = document.getElementById("cli-discover-summary");
+    if (summaryEl) {
+      summaryEl.textContent = `主目录 ${disc.home} · 已发现 ${disc.detected_tools} 个工具 · 共 ${disc.total_sessions} 个会话文件`;
+    }
+    const grid = document.getElementById("cli-tools-grid");
+    if (grid) {
+      const tools = disc.tools || [];
+      grid.innerHTML = tools
+        .map((t) => {
+          const pname = PLATFORM_NAMES[t.platform] || t.platform;
+          const badge = t.detected
+            ? `<span class="badge badge-ok">已发现</span>`
+            : `<span class="badge badge-muted">未安装/无会话</span>`;
+          return `
+            <div class="platform-card" style="cursor:default;">
+              <div class="platform-card-top">
+                <div style="min-width:0; flex:1;">
+                  <div class="platform-card-title">${esc(pname)} ${badge}</div>
+                  <div class="muted small" style="word-break:break-all;">${esc(t.root_path)}</div>
+                </div>
+              </div>
+              <div class="platform-card-stats" style="margin:10px 0;">
+                <div><strong>${t.session_count}</strong><span>会话</span></div>
+                <div><strong>${esc(fmtBytes(t.total_bytes))}</strong><span>体积</span></div>
+                <div><strong>${esc((t.latest_mtime || "-").slice(0, 10))}</strong><span>最新</span></div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-primary btn-cli-import-one" data-cli-platform="${esc(t.platform)}" ${t.detected ? "" : "disabled"}>增量导入</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-enter-platform="${esc(t.platform)}">进入工作区</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+      grid.querySelectorAll(".btn-cli-import-one").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const pid = btn.dataset.cliPlatform;
+          btn.disabled = true;
+          try {
+            const res = await api("/api/cli/import", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ platforms: [pid], device: "local" }),
+            });
+            showToast(`${PLATFORM_NAMES[pid] || pid}：新增 ${res.added} / 更新 ${res.updated} / 未变 ${res.unchanged}`);
+            await loadCliCenter();
+          } catch (err) {
+            showToast(err.message, "err");
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+      grid.querySelectorAll("[data-enter-platform]").forEach((el) => {
+        el.addEventListener("click", () => enterPlatform(el.dataset.enterPlatform, "conversations"));
+      });
+    }
+
+    const tbody = document.getElementById("cli-hosts-body");
+    if (tbody) {
+      const items = hostsData.items || [];
+      if (!items.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">暂无远程主机</td></tr>';
+      } else {
+        tbody.innerHTML = items
+          .map((h) => {
+            const probeTools = (h.last_probe && h.last_probe.tools) || [];
+            const probeCnt = probeTools.reduce((acc, x) => acc + (x.session_count || 0), 0);
+            const probeText = h.last_probe_at
+              ? `${probeTools.filter((x) => x.detected).length} 工具 / ${probeCnt} 会话`
+              : "未探测";
+            const syncText = h.last_sync_at
+              ? `${badgeForStatus(h.last_sync_status)} <span class="muted small">${esc(h.last_sync_message || h.last_sync_at)}</span>`
+              : '<span class="muted small">未同步</span>';
+            return `
+              <tr>
+                <td><strong>${esc(h.name)}</strong></td>
+                <td class="mono">${esc(h.host)}:${esc(h.port)}</td>
+                <td>${esc(h.username)}</td>
+                <td class="muted small">${h.has_key ? "已配置" : "默认密钥"}</td>
+                <td class="small">${esc(probeText)}</td>
+                <td>${syncText}</td>
+                <td>
+                  <div class="action-btns">
+                    <button type="button" class="btn btn-sm btn-secondary btn-host-probe" data-host-id="${h.id}">探测</button>
+                    <button type="button" class="btn btn-sm btn-primary btn-host-sync" data-host-id="${h.id}">增量拉取</button>
+                    <button type="button" class="btn btn-sm btn-danger btn-host-del" data-host-id="${h.id}">删除</button>
+                  </div>
+                </td>
+              </tr>
+            `;
+          })
+          .join("");
+        tbody.querySelectorAll(".btn-host-probe").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            btn.disabled = true;
+            try {
+              const res = await api(`/api/cli/hosts/${btn.dataset.hostId}/probe`, { method: "POST" });
+              const found = (res.probe.tools || []).filter((t) => t.detected);
+              showToast(`探测完成：发现 ${found.length} 个工具`);
+              await loadCliCenter();
+            } catch (err) {
+              showToast(err.message, "err");
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+        tbody.querySelectorAll(".btn-host-sync").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            btn.disabled = true;
+            try {
+              const res = await api(`/api/cli/hosts/${btn.dataset.hostId}/sync`, { method: "POST" });
+              showToast(res.message || "SSH 拉取完成");
+              await loadCliCenter();
+            } catch (err) {
+              showToast(err.message, "err");
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+        tbody.querySelectorAll(".btn-host-del").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            if (!confirm("确定删除该远程主机配置？")) return;
+            try {
+              await api(`/api/cli/hosts/${btn.dataset.hostId}`, { method: "DELETE" });
+              showToast("已删除远程主机");
+              await loadCliCenter();
+            } catch (err) {
+              showToast(err.message, "err");
+            }
+          });
+        });
+      }
+    }
+  }
+
+  document.getElementById("btn-cli-rescan")?.addEventListener("click", () => {
+    loadCliCenter().then(() => showToast("已重新探测本机目录")).catch((err) => showToast(err.message, "err"));
+  });
+
+  document.getElementById("btn-cli-import-all")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await api("/api/cli/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device: "local" }),
+      });
+      showToast(`全部导入完成：发现 ${res.total_found} · 新增 ${res.added} / 更新 ${res.updated} / 未变 ${res.unchanged}`);
+      await loadCliCenter();
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("form-cli-add-host")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/cli/hosts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: document.getElementById("cli-host-name").value.trim(),
+          host: document.getElementById("cli-host-addr").value.trim(),
+          port: Number(document.getElementById("cli-host-port").value || 22),
+          username: document.getElementById("cli-host-user").value.trim(),
+          key_path: document.getElementById("cli-host-key").value.trim(),
+        }),
+      });
+      e.target.reset();
+      document.getElementById("cli-host-port").value = "22";
+      showToast("已添加远程主机");
+      await loadCliCenter();
     } catch (err) {
       showToast(err.message, "err");
     }
