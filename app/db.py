@@ -40,10 +40,12 @@ def init_db() -> None:
             """
             CREATE TABLE IF NOT EXISTS accounts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                platform TEXT NOT NULL DEFAULT 'gemini',
                 name TEXT NOT NULL UNIQUE,
                 email TEXT NOT NULL DEFAULT '',
                 enabled INTEGER NOT NULL DEFAULT 1,
                 cookie_path TEXT NOT NULL DEFAULT '',
+                shared_cookie_account_id INTEGER,
                 cookie_count INTEGER NOT NULL DEFAULT 0,
                 cookie_updated_at TEXT DEFAULT '',
                 cookie_status TEXT NOT NULL DEFAULT 'missing',
@@ -57,6 +59,7 @@ def init_db() -> None:
 
             CREATE TABLE IF NOT EXISTS conversations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                platform TEXT NOT NULL DEFAULT 'gemini',
                 account_id INTEGER NOT NULL,
                 cid TEXT NOT NULL,
                 title TEXT NOT NULL DEFAULT '',
@@ -66,6 +69,7 @@ def init_db() -> None:
                 file_path TEXT NOT NULL DEFAULT '',
                 turn_count INTEGER NOT NULL DEFAULT 0,
                 change_status TEXT NOT NULL DEFAULT 'new',
+                extra_meta TEXT DEFAULT '',
                 first_synced_at TEXT NOT NULL,
                 last_synced_at TEXT NOT NULL,
                 FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE,
@@ -74,6 +78,7 @@ def init_db() -> None:
 
             CREATE TABLE IF NOT EXISTS sync_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                platform TEXT NOT NULL DEFAULT 'gemini',
                 account_id INTEGER,
                 account_name TEXT NOT NULL DEFAULT '',
                 trigger_type TEXT NOT NULL DEFAULT 'manual',
@@ -115,15 +120,99 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_logs_id ON logs(id DESC);
             """
         )
-        # 兼容旧库平滑迁移：补充 error_category 字段
-        cols = {r["name"] for r in conn.execute("PRAGMA table_info(sync_runs)").fetchall()}
-        if "error_category" not in cols:
+        # 兼容旧库平滑迁移（幂等）
+        acc_cols = {r["name"] for r in conn.execute("PRAGMA table_info(accounts)").fetchall()}
+        if "platform" not in acc_cols:
+            conn.execute("ALTER TABLE accounts ADD COLUMN platform TEXT NOT NULL DEFAULT 'gemini'")
+        if "shared_cookie_account_id" not in acc_cols:
+            conn.execute("ALTER TABLE accounts ADD COLUMN shared_cookie_account_id INTEGER")
+
+        conv_cols = {r["name"] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()}
+        if "platform" not in conv_cols:
+            conn.execute("ALTER TABLE conversations ADD COLUMN platform TEXT NOT NULL DEFAULT 'gemini'")
+        if "extra_meta" not in conv_cols:
+            conn.execute("ALTER TABLE conversations ADD COLUMN extra_meta TEXT DEFAULT ''")
+
+        run_cols = {r["name"] for r in conn.execute("PRAGMA table_info(sync_runs)").fetchall()}
+        if "platform" not in run_cols:
+            conn.execute("ALTER TABLE sync_runs ADD COLUMN platform TEXT NOT NULL DEFAULT 'gemini'")
+        if "error_category" not in run_cols:
             conn.execute("ALTER TABLE sync_runs ADD COLUMN error_category TEXT DEFAULT ''")
+
+        conn.executescript(
+            """
+            CREATE INDEX IF NOT EXISTS idx_accounts_platform ON accounts(platform);
+            CREATE INDEX IF NOT EXISTS idx_conv_platform_date ON conversations(platform, conv_date);
+            CREATE INDEX IF NOT EXISTS idx_conv_platform_ts ON conversations(platform, remote_timestamp DESC);
+            CREATE INDEX IF NOT EXISTS idx_sync_runs_platform ON sync_runs(platform, id DESC);
+            """
+        )
+
         for k, v in DEFAULT_SETTINGS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
                 (k, v),
             )
+
+    migrate_storage_layout()
+
+
+def migrate_storage_layout() -> None:
+    """将旧版 <storage_root>/<account>/ 无损迁移至 <storage_root>/<platform>/<account>/"""
+    import shutil
+    from pathlib import Path
+    from app.config import DEFAULT_STORAGE_ROOT
+    from app.platforms import PLATFORMS
+
+    storage_root = Path(get_setting("storage_root", str(DEFAULT_STORAGE_ROOT))).expanduser().resolve()
+    if not storage_root.exists():
+        return
+
+    platform_dirs = set(PLATFORMS.keys())
+    with get_conn() as conn:
+        accounts = conn.execute("SELECT id, name, platform FROM accounts").fetchall()
+        moved_any = False
+        for child in list(storage_root.iterdir()):
+            if not child.is_dir() or child.name in platform_dirs:
+                continue
+            # 匹配账号目录（默认归属 gemini）
+            target_platform = "gemini"
+            for acc in accounts:
+                if acc["name"] == child.name:
+                    target_platform = acc["platform"] or "gemini"
+                    break
+            dest_dir = storage_root / target_platform / child.name
+            dest_dir.parent.mkdir(parents=True, exist_ok=True)
+            if not dest_dir.exists():
+                shutil.move(str(child), str(dest_dir))
+            else:
+                for item in list(child.iterdir()):
+                    dst_item = dest_dir / item.name
+                    if not dst_item.exists():
+                        shutil.move(str(item), str(dst_item))
+                try:
+                    child.rmdir()
+                except OSError:
+                    pass
+            old_prefix = str(child.resolve())
+            new_prefix = str(dest_dir.resolve())
+            rows = conn.execute(
+                "SELECT id, file_path FROM conversations WHERE file_path LIKE ?",
+                (f"{old_prefix}%",),
+            ).fetchall()
+            for r in rows:
+                fp = r["file_path"]
+                if fp.startswith(old_prefix):
+                    new_fp = new_prefix + fp[len(old_prefix) :]
+                    conn.execute("UPDATE conversations SET file_path = ? WHERE id = ?", (new_fp, r["id"]))
+            moved_any = True
+        if moved_any:
+            try:
+                from app.logging_util import log_event
+
+                log_event("INFO", "migrate", f"已完成存储目录分层无损迁移: {storage_root}/<platform>/<account>/")
+            except Exception:
+                pass
 
 
 def get_setting(key: str, default: str = "") -> str:

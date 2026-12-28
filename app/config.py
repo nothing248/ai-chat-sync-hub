@@ -29,6 +29,8 @@ DEFAULT_SETTINGS = {
     "notify_on_failure": "true",
     "sync_delay_seconds": "0.5",
     "sync_max_retries": "2",
+    "aimode_delay_seconds": "2.5",
+    "aimode_fetch_details": "true",
 }
 
 
