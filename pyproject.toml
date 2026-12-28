@@ -1,6 +1,6 @@
 [project]
 name = "gemini-sync-dashboard"
-version = "0.1.0"
+version = "0.2.0"
 description = "Gemini 多账号会话同步看板"
 requires-python = ">=3.11"
 dependencies = [

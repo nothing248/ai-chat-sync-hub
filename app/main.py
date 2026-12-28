@@ -9,7 +9,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import accounts, auth, backup, conversations, guide, logs, notify_api, overview, storage, sync
+from app import __version__
+from app.api import accounts, auth, backup, conversations, guide, logs, notify_api, overview, storage, sync, version
 from app.auth import SESSION_COOKIE_NAME, is_auth_enabled, is_password_configured, verify_session
 from app.config import BIND_HOST, BIND_PORT, STATIC_DIR, ensure_dirs
 from app.db import init_db
@@ -37,10 +38,11 @@ async def lifespan(app: FastAPI):
         log_event("INFO", "app", "Gemini 多账号会话同步看板已关闭")
 
 
-app = FastAPI(title="Gemini 多账号会话同步看板", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Gemini 多账号会话同步看板", version=__version__, lifespan=lifespan)
 
 PUBLIC_API_PATHS = {
     "/api/health",
+    "/api/version",
     "/api/auth/status",
     "/api/auth/setup",
     "/api/auth/login",
@@ -67,6 +69,7 @@ async def auth_middleware(request: Request, call_next):
 
 
 app.include_router(auth.router)
+app.include_router(version.router)
 app.include_router(backup.router)
 app.include_router(guide.router)
 app.include_router(overview.router)
