@@ -182,7 +182,7 @@ def _write_aimode_markdown(
     lines = [
         f"# {thread['title']}",
         "",
-        f"- platform: ai_mode",
+        "- platform: ai_mode",
         f"- cid: {thread['cid']}",
         f"- mtid: {thread['mtid']}",
         f"- timestamp: {updated_ts}",
@@ -190,6 +190,7 @@ def _write_aimode_markdown(
         f"- updated_at: {_ts_to_iso(updated_ts)}",
         f"- account: {account_name}",
         f"- has_followup: {bool(thread['has_followup'])}",
+        f"- url: https://www.google.com/search?udm=50&mtid={thread['mtid']}&csuir=1",
         "",
         "---",
         "",
@@ -203,12 +204,17 @@ def _write_aimode_markdown(
         lines += ["## user（最新追问）", "", thread["latest_followup"], ""]
         turn_count += 1
     if detail_texts:
-        lines += ["## model（Thread 详情摘要）", ""]
+        lines += ["## model（Thread 详情）", ""]
         for snippet in detail_texts:
             lines += [snippet, ""]
         turn_count += 1
-    elif not turn_count:
-        lines += ["_（列表摘要无正文内容）_", ""]
+    else:
+        lines += [
+            "> 说明：Google AI Mode 的 `AimThreadsService/ListThreads` 与 `GetThread` 接口目前仅返回线程摘要（标题、首轮提问、最新追问、时间），不包含模型完整回复正文。如需查看完整回复，请在已登录浏览器中打开上方 `url` 链接。",
+            "",
+        ]
+        if not turn_count:
+            lines += ["_（列表摘要无正文内容）_", ""]
 
     filepath.write_text("\n".join(lines), encoding="utf-8")
     return str(filepath), turn_count, conv_date
@@ -274,7 +280,7 @@ async def sync_aimode_account(
     storage_root = Path(settings.get("storage_root") or str(DEFAULT_STORAGE_ROOT))
     storage_root.mkdir(parents=True, exist_ok=True)
     delay = max(1.0, float(settings.get("aimode_delay_seconds") or 2.5))
-    fetch_details = settings.get("aimode_fetch_details", "true") == "true"
+    fetch_details = settings.get("aimode_fetch_details", "false") == "true"
 
     added = 0
     updated = 0
