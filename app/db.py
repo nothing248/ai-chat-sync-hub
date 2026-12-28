@@ -110,7 +110,9 @@ def init_db() -> None:
                 timestamp TEXT NOT NULL,
                 level TEXT NOT NULL,
                 source TEXT NOT NULL,
-                message TEXT NOT NULL
+                message TEXT NOT NULL,
+                event_code TEXT NOT NULL DEFAULT '',
+                event_params TEXT NOT NULL DEFAULT ''
             );
 
             CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -170,6 +172,11 @@ def init_db() -> None:
             conn.execute("ALTER TABLE accounts ADD COLUMN last_scheduled_date TEXT NOT NULL DEFAULT ''")
 
         conv_cols = {r["name"] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()}
+        log_cols = {r["name"] for r in conn.execute("PRAGMA table_info(logs)").fetchall()}
+        if "event_code" not in log_cols:
+            conn.execute("ALTER TABLE logs ADD COLUMN event_code TEXT NOT NULL DEFAULT ''")
+        if "event_params" not in log_cols:
+            conn.execute("ALTER TABLE logs ADD COLUMN event_params TEXT NOT NULL DEFAULT ''")
         if "platform" not in conv_cols:
             conn.execute("ALTER TABLE conversations ADD COLUMN platform TEXT NOT NULL DEFAULT 'gemini'")
         if "extra_meta" not in conv_cols:
@@ -310,11 +317,21 @@ def get_blocklisted_cids(platform: str, account_id: int) -> set[str]:
     return {str(r["cid"]).lower() for r in rows}
 
 
-def insert_log(timestamp: str, level: str, source: str, message: str) -> None:
+def insert_log(
+    timestamp: str,
+    level: str,
+    source: str,
+    message: str,
+    event_code: str = "",
+    event_params: dict | None = None,
+) -> None:
+    import json
+
+    params_json = json.dumps(event_params or {}, ensure_ascii=False) if event_params else ""
     with get_conn() as conn:
         conn.execute(
-            "INSERT INTO logs (timestamp, level, source, message) VALUES (?, ?, ?, ?)",
-            (timestamp, level, source, message),
+            "INSERT INTO logs (timestamp, level, source, message, event_code, event_params) VALUES (?, ?, ?, ?, ?, ?)",
+            (timestamp, level, source, message, event_code or "", params_json),
         )
         # 仅保留最近 5000 条
         conn.execute(

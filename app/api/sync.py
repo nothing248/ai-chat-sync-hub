@@ -103,7 +103,13 @@ async def trigger_sync(payload: TriggerRequest):
     else:
         target_label = "全部启用账号"
 
-    log_event("INFO", "sync", f"收到手动同步请求: {target_label}")
+    log_event(
+        "INFO",
+        "sync",
+        f"收到手动同步请求: {target_label}",
+        event_code="sync_manual_requested",
+        event_params={"target": target_label},
+    )
     asyncio.create_task(
         run_sync_job(
             account_id=payload.account_id,
@@ -130,7 +136,12 @@ def stop_sync():
             "message_params": {},
         }
     sync_state["stop_requested"] = True
-    log_event("WARNING", "sync", "已发出停止同步请求，将在当前会话完成后中止")
+    log_event(
+        "WARNING",
+        "sync",
+        "已发出停止同步请求，将在当前会话完成后中止",
+        event_code="sync_stop_requested",
+    )
     return {
         "ok": True,
         "message": "已发送停止信号",

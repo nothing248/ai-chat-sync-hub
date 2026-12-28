@@ -45,22 +45,37 @@ def setup_logging() -> logging.Logger:
     return logger
 
 
-def log_event(level: str, source: str, message: str) -> None:
+def log_event(
+    level: str,
+    source: str,
+    message: str,
+    *,
+    event_code: str = "",
+    event_params: dict[str, Any] | None = None,
+) -> None:
     """记录一条结构化日志到内存缓冲区、日志文件（及 SQLite）"""
     logger = setup_logging()
     lvl = level.upper()
     ts = utc_now_iso()
-    entry = {"timestamp": ts, "level": lvl, "source": source, "message": message}
+    entry = {
+        "timestamp": ts,
+        "level": lvl,
+        "source": source,
+        "message": message,
+        "event_code": event_code or "",
+        "event_params": event_params or {},
+    }
     with _mem_lock:
         _mem_logs.append(entry)
 
     log_fn = getattr(logger, lvl.lower(), logger.info)
-    log_fn(f"[{source}] {message}")
+    code_prefix = f"({event_code}) " if event_code else ""
+    log_fn(f"[{source}] {code_prefix}{message}")
 
     try:
         from app.db import insert_log
 
-        insert_log(ts, lvl, source, message)
+        insert_log(ts, lvl, source, message, event_code=event_code, event_params=event_params)
     except Exception:
         # 避免日志写入失败导致主流程中断
         pass

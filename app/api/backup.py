@@ -185,6 +185,13 @@ async def restore_full_backup(file: UploadFile = File(...)):
         "INFO",
         "backup",
         f"备份恢复完成: db={restored_db}, cookies={restored_cookies}, exports={restored_exports}, rollback={snapshot_dir.name}",
+        event_code="backup_restored",
+        event_params={
+            "db": restored_db,
+            "cookies": restored_cookies,
+            "exports": restored_exports,
+            "rollback": snapshot_dir.name,
+        },
     )
     return {
         "ok": True,

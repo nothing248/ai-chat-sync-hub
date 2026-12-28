@@ -1404,6 +1404,17 @@ body {
 .log-line-WARNING { color: #fcd34d; }
 .log-line-INFO { color: #cbd5e1; }
 
+.log-legacy-tag {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 1.2;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+  vertical-align: middle;
+}
+
 .toast {
   position: fixed;
   bottom: 24px;

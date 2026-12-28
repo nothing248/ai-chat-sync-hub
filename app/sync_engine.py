@@ -802,7 +802,7 @@ async def run_sync_job(
 ) -> list[dict[str, Any]]:
     """执行单账号、单平台或全部启用账号同步任务（按 platform 分发引擎）"""
     if _sync_run_lock.locked():
-        log_event("WARNING", "sync", "已有同步任务在运行中，跳过重复触发")
+        log_event("WARNING", "sync", "已有同步任务在运行中，跳过重复触发", event_code="sync_skip_running")
         return []
 
     async with _sync_run_lock:

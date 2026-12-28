@@ -1053,10 +1053,27 @@
       return;
     }
     viewer.innerHTML = data.items
-      .map(
-        (l) =>
-          `<div class="log-line-${esc(l.level)}">${esc(l.timestamp)} [${esc(l.level)}] [${esc(l.source)}] ${esc(l.message)}</div>`
-      )
+      .map((l) => {
+        let msg = l.message || "";
+        let tagHtml = "";
+        if (l.event_code) {
+          const key = `log.${l.event_code}`;
+          let tpl = tr(key, "");
+          if (tpl && tpl !== key) {
+            const p = l.event_params || {};
+            for (const [k, v] of Object.entries(p)) {
+              tpl = tpl.replaceAll(`{${k}}`, String(v ?? ""));
+            }
+            msg = tpl;
+          }
+        } else {
+          const hasZh = /[\u4e00-\u9fff]/.test(msg);
+          if (hasZh && window.gsdI18n && window.gsdI18n.getLang() === "en-US") {
+            tagHtml = ` <span class="log-legacy-tag">${esc(tr("log.legacy_badge", "[Legacy]"))}</span>`;
+          }
+        }
+        return `<div class="log-line-${esc(l.level)}">${esc(l.timestamp)} [${esc(l.level)}] [${esc(l.source)}]${tagHtml} ${esc(msg)}</div>`;
+      })
       .join("");
     viewer.scrollTop = viewer.scrollHeight;
   }
