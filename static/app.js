@@ -434,6 +434,7 @@
       else if (currentPage === "storage") {
         await loadStorage();
         await loadPurgeAccounts();
+        await loadSyncStatus().catch(() => {});
       } else if (currentPage === "trash") await loadTrashPage();
       else if (currentPage === "notify") await loadNotify();
       else if (currentPage === "logs") await loadLogs();
@@ -656,6 +657,13 @@
     document.getElementById("schedule-last-date").textContent = sched.last_scheduled_date
       ? `上次全局触发日期：${sched.last_scheduled_date}`
       : "尚未触发过全局定时任务";
+
+    const globalHintEl = document.getElementById("account-schedule-global-hint");
+    if (globalHintEl) {
+      globalHintEl.innerHTML =
+        `全局默认：<strong>${sched.enabled ? `已启用（${esc(sched.time || "03:00")}）` : "已停用"}</strong>` +
+        ` · 可前往 <a href="#" data-goto="storage">系统设置 → 存储设置</a> 修改默认值`;
+    }
 
     const accListEl = document.getElementById("account-schedules-list");
     if (accListEl) {
