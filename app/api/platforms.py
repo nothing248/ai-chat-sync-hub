@@ -191,11 +191,11 @@ def list_platforms():
                 (pid,),
             ).fetchone()[0]
             conv_total = conn.execute(
-                "SELECT COUNT(*) FROM conversations WHERE platform = ?", (pid,)
+                "SELECT COUNT(*) FROM conversations WHERE platform = ? AND (deleted_at IS NULL OR deleted_at = '')", (pid,)
             ).fetchone()[0]
             if pid == "ai_mode":
                 complete_count = conn.execute(
-                    "SELECT COUNT(*) FROM conversations WHERE platform = ? AND extra_meta LIKE '%\"has_model_reply\": true%'",
+                    "SELECT COUNT(*) FROM conversations WHERE platform = ? AND (deleted_at IS NULL OR deleted_at = '') AND extra_meta LIKE '%\"has_model_reply\": true%'",
                     (pid,),
                 ).fetchone()[0]
             else:

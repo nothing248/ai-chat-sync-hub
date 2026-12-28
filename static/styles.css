@@ -245,6 +245,37 @@ body {
   font-size: 13px;
 }
 
+.batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+
+.conv-item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.conv-select-cb {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.danger-zone-card {
+  border-color: #fecaca;
+  background: #fff5f5;
+}
+
 .wizard-card {
   border-color: #bfdbfe;
   background: #eff6ff;

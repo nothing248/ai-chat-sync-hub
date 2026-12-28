@@ -461,6 +461,10 @@ async def sync_single_account(
         sync_state["current_total"] = len(chats)
         log_event("INFO", "sync", f"账号 {account_name} 发现 {total_found} 个会话，本次待检查 {len(chats)} 个")
 
+        from app.db import get_blocklisted_cids
+
+        blocklisted = get_blocklisted_cids("gemini", account_id)
+
         with get_conn() as conn:
             rows = conn.execute(
                 "SELECT cid, remote_timestamp, file_path FROM conversations WHERE account_id = ?",
@@ -477,6 +481,10 @@ async def sync_single_account(
 
             sync_state["current_progress"] = idx
             sync_state["last_message"] = f"同步 {account_name}: {idx}/{len(chats)} - {ch.title or ch.cid}"
+
+            if (ch.cid or "").lower() in blocklisted:
+                unchanged += 1
+                continue
 
             old = existing_map.get(ch.cid)
             new_ts = float(ch.timestamp or 0.0)

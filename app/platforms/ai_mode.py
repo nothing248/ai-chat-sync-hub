@@ -660,6 +660,10 @@ async def sync_aimode_account(
         if not probe["valid"]:
             raise RuntimeError(probe["message"])
 
+        from app.db import get_blocklisted_cids
+
+        blocklisted = get_blocklisted_cids("ai_mode", account_id)
+
         with get_conn() as conn:
             existing_rows = conn.execute(
                 "SELECT cid, remote_timestamp, file_path FROM conversations WHERE account_id = ? AND platform = 'ai_mode'",
@@ -716,6 +720,11 @@ async def sync_aimode_account(
                         continue
                     seen_mtids.add(parsed["mtid"])
                     total_found += 1
+
+                    if parsed["cid"].lower() in blocklisted:
+                        unchanged += 1
+                        unchanged_streak += 1
+                        continue
 
                     old = existing_map.get(parsed["cid"])
                     if old and old.get("file_path") and Path(old["file_path"]).exists():

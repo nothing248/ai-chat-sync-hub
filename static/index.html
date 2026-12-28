@@ -66,6 +66,7 @@
         <button class="nav-item" data-page="search">全局搜索</button>
         <div class="nav-group-label">系统设置</div>
         <button class="nav-item" data-page="storage">存储设置</button>
+        <button class="nav-item" data-page="trash">回收站与名单</button>
         <button class="nav-item" data-page="notify">推送设置</button>
         <button class="nav-item" data-page="cookie-guide">Cookie 引导</button>
         <button class="nav-item" data-page="logs">日志查看</button>
@@ -379,7 +380,17 @@
           <div class="card conv-list-card">
             <div class="card-header">
               <h2>会话列表</h2>
-              <span id="conv-total-label" class="muted">共 0 条</span>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span id="conv-total-label" class="muted">共 0 条</span>
+                <button id="btn-conv-batch-toggle" type="button" class="btn btn-sm btn-secondary">多选</button>
+              </div>
+            </div>
+            <div id="conv-batch-bar" class="batch-bar hidden">
+              <span id="conv-batch-count" class="small">已选 0 条</span>
+              <div style="display:flex; gap:6px;">
+                <button id="btn-conv-select-all" type="button" class="btn btn-sm btn-secondary">全选当前</button>
+                <button id="btn-conv-batch-delete" type="button" class="btn btn-sm btn-danger">批量删除</button>
+              </div>
             </div>
             <div id="conv-list" class="conv-list">
               <div class="empty-cell">暂无会话</div>
@@ -388,8 +399,11 @@
 
           <div class="card conv-viewer-card">
             <div class="card-header">
-              <h2 id="conv-view-title">选择左侧会话查看内容</h2>
-              <div id="conv-view-meta" class="muted small"></div>
+              <div style="min-width:0; flex:1;">
+                <h2 id="conv-view-title">选择左侧会话查看内容</h2>
+                <div id="conv-view-meta" class="muted small"></div>
+              </div>
+              <button id="btn-conv-delete-current" type="button" class="btn btn-sm btn-danger hidden">删除</button>
             </div>
             <div id="conv-view-body" class="markdown-body">
               <p class="muted">支持查看完整 Markdown 对话内容与元信息。</p>
@@ -439,8 +453,11 @@
 
           <div class="card conv-viewer-card">
             <div class="card-header">
-              <h2 id="global-view-title">选择左侧结果查看内容</h2>
-              <div id="global-view-meta" class="muted small"></div>
+              <div style="min-width:0; flex:1;">
+                <h2 id="global-view-title">选择左侧结果查看内容</h2>
+                <div id="global-view-meta" class="muted small"></div>
+              </div>
+              <button id="btn-global-delete-current" type="button" class="btn btn-sm btn-danger hidden">删除</button>
             </div>
             <div id="global-view-body" class="markdown-body">
               <p class="muted">点击任意平台搜索结果即可预览 Markdown 内容。</p>
@@ -485,6 +502,89 @@
             <input type="file" id="input-backup-file" accept=".zip,application/zip" style="display:none;" />
           </div>
           <p class="muted small" style="margin:10px 0 0;">恢复前会自动在本地 <code>data/backup_before_restore_*</code> 生成回滚快照，Cookie 文件自动恢复 <code>600</code> 权限。</p>
+        </div>
+
+        <div class="card danger-zone-card">
+          <div class="card-header">
+            <h2 style="color:var(--danger);">危险操作区：按平台 / 账号全量删除</h2>
+            <span class="muted small">彻底删除本地会话与 Markdown（保留账号与 Cookie）</span>
+          </div>
+          <div class="inline-form">
+            <select id="purge-scope-type">
+              <option value="platform">按平台全量删除</option>
+              <option value="account">按账号全量删除</option>
+            </select>
+            <select id="purge-scope-platform">
+              <option value="ai_mode">Google AI Mode</option>
+              <option value="gemini">Gemini</option>
+            </select>
+            <select id="purge-scope-account" class="hidden">
+              <option value="">选择账号</option>
+            </select>
+            <button type="button" id="btn-purge-preview" class="btn btn-secondary">预览影响数量</button>
+          </div>
+          <div id="purge-preview-box" class="hidden" style="margin-top:12px;">
+            <p id="purge-preview-text" class="small" style="margin:0 0 8px; color:var(--danger);"></p>
+            <div class="inline-form">
+              <input type="text" id="purge-confirm-input" placeholder="请输入上方确认词" />
+              <label class="switch-row small">
+                <input type="checkbox" id="purge-add-blocklist" checked />
+                <span>加入防拉回名单</span>
+              </label>
+              <button type="button" id="btn-purge-execute" class="btn btn-danger">确认全量删除</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 回收站与防拉回删除名单 -->
+      <section id="page-trash" class="page">
+        <div class="card">
+          <div class="card-header">
+            <h2>回收站（已软删会话）</h2>
+            <span id="trash-total-label" class="muted">共 0 条</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>平台</th>
+                  <th>账号</th>
+                  <th>标题</th>
+                  <th>日期</th>
+                  <th>删除时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="trash-body">
+                <tr><td colspan="6" class="empty-cell">回收站为空</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>删除名单（防同步 / Takeout 拉回）</h2>
+            <span id="blocklist-total-label" class="muted">共 0 条</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>平台</th>
+                  <th>账号</th>
+                  <th>CID</th>
+                  <th>标题</th>
+                  <th>加入时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="blocklist-body">
+                <tr><td colspan="6" class="empty-cell">删除名单为空</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 

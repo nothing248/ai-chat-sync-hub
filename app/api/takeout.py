@@ -194,12 +194,15 @@ def import_takeout_zip_file(zip_path: Path, account_id: int, platform: str = "ge
     if not sessions:
         raise ValueError("未在 MyActivity.json 中解析到带 /app/<cid> 链接的会话")
 
-    # 读取已有会话 cid 集合（去重键统一为 c_<hex> 小写）
+    # 读取已有会话 cid 集合与删除名单（去重键统一为 c_<hex> 小写）
+    from app.db import get_blocklisted_cids
+
+    blocklisted = get_blocklisted_cids(target_platform, account_id)
     with get_conn() as conn:
         existing_rows = conn.execute(
             "SELECT cid FROM conversations WHERE account_id = ?", (account_id,)
         ).fetchall()
-    existing_cids = {str(r["cid"]).lower() for r in existing_rows}
+    existing_cids = {str(r["cid"]).lower() for r in existing_rows} | blocklisted
 
     settings = get_all_settings()
     storage_root = Path(settings.get("storage_root") or str(DEFAULT_STORAGE_ROOT))

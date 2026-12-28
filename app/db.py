@@ -114,6 +114,16 @@ def init_db() -> None:
                 expires_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS deleted_blocklist (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                platform TEXT NOT NULL,
+                account_id INTEGER NOT NULL,
+                cid TEXT NOT NULL,
+                title TEXT DEFAULT '',
+                deleted_at TEXT NOT NULL,
+                UNIQUE(platform, account_id, cid)
+            );
+
             CREATE INDEX IF NOT EXISTS idx_conv_account_date ON conversations(account_id, conv_date);
             CREATE INDEX IF NOT EXISTS idx_conv_cid ON conversations(cid);
             CREATE INDEX IF NOT EXISTS idx_sync_runs_started ON sync_runs(started_at DESC);
@@ -132,6 +142,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE conversations ADD COLUMN platform TEXT NOT NULL DEFAULT 'gemini'")
         if "extra_meta" not in conv_cols:
             conn.execute("ALTER TABLE conversations ADD COLUMN extra_meta TEXT DEFAULT ''")
+        if "deleted_at" not in conv_cols:
+            conn.execute("ALTER TABLE conversations ADD COLUMN deleted_at TEXT DEFAULT ''")
 
         run_cols = {r["name"] for r in conn.execute("PRAGMA table_info(sync_runs)").fetchall()}
         if "platform" not in run_cols:
@@ -255,6 +267,15 @@ def set_settings(values: dict[str, Any]) -> None:
                 "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (k, str(v)),
             )
+
+
+def get_blocklisted_cids(platform: str, account_id: int) -> set[str]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT cid FROM deleted_blocklist WHERE platform = ? AND account_id = ?",
+            (platform, account_id),
+        ).fetchall()
+    return {str(r["cid"]).lower() for r in rows}
 
 
 def insert_log(timestamp: str, level: str, source: str, message: str) -> None:

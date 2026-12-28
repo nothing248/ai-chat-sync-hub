@@ -5,6 +5,7 @@
     sync: "同步管理",
     conversations: "会话浏览",
     storage: "存储设置",
+    trash: "回收站与名单",
     notify: "推送设置",
     "cookie-guide": "Cookie 获取引导",
     logs: "日志查看",
@@ -42,6 +43,9 @@
   let globalLoading = false;
   let globalRequestSeq = 0;
   let globalSortOrder = "desc";
+  let convBatchMode = false;
+  let convSelectedIds = new Set();
+  let lastPurgePreview = null;
   let isAuthenticated = false;
   let authEnabled = true;
 
@@ -275,7 +279,10 @@
         await loadAccountsCacheOnly();
         await loadConversations({ reset: true });
       } else if (currentPage === "search") await loadGlobalSearch();
-      else if (currentPage === "storage") await loadStorage();
+      else if (currentPage === "storage") {
+        await loadStorage();
+        await loadPurgeAccounts();
+      } else if (currentPage === "trash") await loadTrashPage();
       else if (currentPage === "notify") await loadNotify();
       else if (currentPage === "logs") await loadLogs();
     } catch (err) {
@@ -588,13 +595,18 @@
         .map(
           (c) => `
           <div class="conv-item ${c.id === activeConvId ? "active" : ""}" data-conv-id="${c.id}">
-            <div class="conv-item-title">${c.is_pinned ? "📌 " : ""}${esc(c.title || "无标题会话")}</div>
-            <div class="conv-item-meta">
-              <span>${esc(c.account_name)}</span>
-              <span>${esc(c.conv_date)}</span>
-              ${badgeForStatus(c.change_status)}
-              ${c.is_complete === false ? '<span class="badge badge-warn">回复未同步</span>' : ""}
-              <span>${c.turn_count} 轮</span>
+            <div class="conv-item-row">
+              ${convBatchMode ? `<input type="checkbox" class="conv-select-cb" data-select-id="${c.id}" ${convSelectedIds.has(c.id) ? "checked" : ""} />` : ""}
+              <div style="min-width:0; flex:1;">
+                <div class="conv-item-title">${c.is_pinned ? "📌 " : ""}${esc(c.title || "无标题会话")}</div>
+                <div class="conv-item-meta">
+                  <span>${esc(c.account_name)}</span>
+                  <span>${esc(c.conv_date)}</span>
+                  ${badgeForStatus(c.change_status)}
+                  ${c.is_complete === false ? '<span class="badge badge-warn">回复未同步</span>' : ""}
+                  <span>${c.turn_count} 轮</span>
+                </div>
+              </div>
             </div>
           </div>`
         )
@@ -630,6 +642,7 @@
       : "";
     const viewBody = document.getElementById("conv-view-body");
     viewBody.innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
+    document.getElementById("btn-conv-delete-current")?.classList.remove("hidden");
     if (window.innerWidth <= 768) {
       viewBody.closest(".conv-viewer-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -839,12 +852,227 @@
       : "";
     const gBody = document.getElementById("global-view-body");
     gBody.innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
+    document.getElementById("btn-global-delete-current")?.classList.remove("hidden");
     if (window.innerWidth <= 768) {
       gBody.closest(".conv-viewer-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
 
+  // 回收站与删除名单
+  async function loadPurgeAccounts() {
+    const data = await api("/api/accounts");
+    const sel = document.getElementById("purge-scope-account");
+    if (!sel) return;
+    sel.innerHTML =
+      '<option value="">选择账号</option>' +
+      (data.accounts || []).map((a) => `<option value="${a.id}">[${esc(PLATFORM_NAMES[a.platform] || a.platform)}] ${esc(a.name)}</option>`).join("");
+  }
+
+  function updateBatchBar() {
+    const bar = document.getElementById("conv-batch-bar");
+    const cnt = document.getElementById("conv-batch-count");
+    if (bar) bar.classList.toggle("hidden", !convBatchMode);
+    if (cnt) cnt.textContent = `已选 ${convSelectedIds.size} 条`;
+  }
+
+  async function loadTrashPage() {
+    const [trashData, blData] = await Promise.all([
+      api("/api/trash"),
+      api("/api/trash/blocklist"),
+    ]);
+    document.getElementById("trash-total-label").textContent = `共 ${trashData.total} 条`;
+    const tb = document.getElementById("trash-body");
+    if (!trashData.items.length) {
+      tb.innerHTML = '<tr><td colspan="6" class="empty-cell">回收站为空</td></tr>';
+    } else {
+      tb.innerHTML = trashData.items
+        .map(
+          (r) => `
+          <tr>
+            <td><span class="platform-badge-sm ${esc(r.platform)}">${esc(PLATFORM_NAMES[r.platform] || r.platform)}</span></td>
+            <td>${esc(r.account_name || "-")}</td>
+            <td>${esc(r.title || r.cid)}</td>
+            <td class="small">${esc(r.conv_date)}</td>
+            <td class="small muted">${esc(r.deleted_at)}</td>
+            <td>
+              <div class="actions-cell">
+                <button class="btn btn-sm btn-primary" data-trash-act="restore" data-id="${r.id}">恢复</button>
+                <button class="btn btn-sm btn-danger" data-trash-act="purge" data-id="${r.id}">彻底删除</button>
+              </div>
+            </td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    document.getElementById("blocklist-total-label").textContent = `共 ${blData.total} 条`;
+    const bb = document.getElementById("blocklist-body");
+    if (!blData.items.length) {
+      bb.innerHTML = '<tr><td colspan="6" class="empty-cell">删除名单为空</td></tr>';
+    } else {
+      bb.innerHTML = blData.items
+        .map(
+          (b) => `
+          <tr>
+            <td><span class="platform-badge-sm ${esc(b.platform)}">${esc(PLATFORM_NAMES[b.platform] || b.platform)}</span></td>
+            <td>${esc(b.account_name || "-")}</td>
+            <td class="small"><code>${esc(b.cid)}</code></td>
+            <td>${esc(b.title || "-")}</td>
+            <td class="small muted">${esc(b.deleted_at)}</td>
+            <td><button class="btn btn-sm btn-secondary" data-bl-revoke="${b.id}">撤销名单</button></td>
+          </tr>`
+        )
+        .join("");
+    }
+  }
+
   // 事件绑定
+  document.getElementById("btn-conv-batch-toggle")?.addEventListener("click", () => {
+    convBatchMode = !convBatchMode;
+    convSelectedIds.clear();
+    updateBatchBar();
+    document.getElementById("btn-conv-batch-toggle").textContent = convBatchMode ? "退出多选" : "多选";
+    loadConversations({ reset: true });
+  });
+  document.getElementById("btn-conv-select-all")?.addEventListener("click", () => {
+    document.querySelectorAll(".conv-select-cb").forEach((cb) => {
+      cb.checked = true;
+      convSelectedIds.add(Number(cb.dataset.selectId));
+    });
+    updateBatchBar();
+  });
+  document.getElementById("btn-conv-batch-delete")?.addEventListener("click", async () => {
+    if (!convSelectedIds.size) {
+      showToast("请先勾选要删除的会话", "err");
+      return;
+    }
+    if (!confirm(`确认批量删除已选的 ${convSelectedIds.size} 条会话？（移入回收站并加入防拉回名单）`)) return;
+    try {
+      const res = await api("/api/conversations/batch-delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: Array.from(convSelectedIds), permanent: false }),
+      });
+      showToast(`已软删 ${res.deleted_count} 条会话到回收站`);
+      convSelectedIds.clear();
+      updateBatchBar();
+      await loadConversations({ reset: true });
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+  document.getElementById("btn-conv-delete-current")?.addEventListener("click", async () => {
+    if (!activeConvId) return;
+    if (!confirm("确认将该会话移入回收站并加入防拉回名单？")) return;
+    try {
+      await api(`/api/conversations/${activeConvId}`, { method: "DELETE" });
+      showToast("已移入回收站");
+      activeConvId = null;
+      document.getElementById("btn-conv-delete-current").classList.add("hidden");
+      document.getElementById("conv-view-title").textContent = "选择左侧会话查看内容";
+      document.getElementById("conv-view-meta").textContent = "";
+      document.getElementById("conv-view-body").innerHTML = '<p class="muted">支持查看完整 Markdown 对话内容与元信息。</p>';
+      await loadConversations({ reset: true });
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+  document.getElementById("btn-global-delete-current")?.addEventListener("click", async () => {
+    if (!activeGlobalConvId) return;
+    if (!confirm("确认将该会话移入回收站并加入防拉回名单？")) return;
+    try {
+      await api(`/api/conversations/${activeGlobalConvId}`, { method: "DELETE" });
+      showToast("已移入回收站");
+      activeGlobalConvId = null;
+      document.getElementById("btn-global-delete-current").classList.add("hidden");
+      document.getElementById("global-view-title").textContent = "选择左侧结果查看内容";
+      document.getElementById("global-view-meta").textContent = "";
+      document.getElementById("global-view-body").innerHTML = '<p class="muted">点击任意平台搜索结果即可预览 Markdown 内容。</p>';
+      await loadGlobalSearch({ reset: true });
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+  document.getElementById("trash-body")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-trash-act]");
+    if (!btn) return;
+    const id = Number(btn.dataset.id);
+    const act = btn.dataset.trashAct;
+    try {
+      if (act === "restore") {
+        await api(`/api/trash/${id}/restore`, { method: "POST" });
+        showToast("已恢复并撤销防拉回名单");
+      } else if (act === "purge") {
+        if (!confirm("确认彻底删除该会话及其本地 Markdown 文件？（不可恢复）")) return;
+        await api(`/api/trash/${id}/purge`, { method: "DELETE" });
+        showToast("已彻底删除");
+      }
+      await loadTrashPage();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+  document.getElementById("blocklist-body")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-bl-revoke]");
+    if (!btn) return;
+    try {
+      await api(`/api/trash/blocklist/${Number(btn.dataset.blRevoke)}`, { method: "DELETE" });
+      showToast("已撤销删除名单");
+      await loadTrashPage();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+  document.getElementById("purge-scope-type")?.addEventListener("change", (e) => {
+    const isAcc = e.target.value === "account";
+    document.getElementById("purge-scope-platform").classList.toggle("hidden", isAcc);
+    document.getElementById("purge-scope-account").classList.toggle("hidden", !isAcc);
+    document.getElementById("purge-preview-box").classList.add("hidden");
+  });
+  document.getElementById("btn-purge-preview")?.addEventListener("click", async () => {
+    const scope = document.getElementById("purge-scope-type").value;
+    const body = scope === "platform"
+      ? { scope, platform: document.getElementById("purge-scope-platform").value }
+      : { scope, account_id: Number(document.getElementById("purge-scope-account").value || 0) || null };
+    try {
+      const res = await api("/api/trash/purge-scope/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      lastPurgePreview = { ...body, ...res };
+      document.getElementById("purge-preview-text").textContent =
+        `将彻底删除 ${res.count} 条会话及本地 Markdown 文件。请输入确认词：${res.confirm_word}`;
+      document.getElementById("purge-confirm-input").value = "";
+      document.getElementById("purge-preview-box").classList.remove("hidden");
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+  document.getElementById("btn-purge-execute")?.addEventListener("click", async () => {
+    if (!lastPurgePreview) return;
+    const confirmText = document.getElementById("purge-confirm-input").value.trim();
+    const addToBl = document.getElementById("purge-add-blocklist").checked;
+    try {
+      const res = await api("/api/trash/purge-scope", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: lastPurgePreview.scope,
+          platform: lastPurgePreview.platform || null,
+          account_id: lastPurgePreview.account_id || null,
+          confirm_text: confirmText,
+          add_to_blocklist: addToBl,
+        }),
+      });
+      showToast(`已完成全量删除：${res.deleted_count} 条`);
+      document.getElementById("purge-preview-box").classList.add("hidden");
+      await loadStorage();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
   document.getElementById("btn-mobile-menu")?.addEventListener("click", () => {
     const sb = document.getElementById("sidebar");
     if (sb?.classList.contains("open")) closeMobileSidebar();
@@ -1151,8 +1379,29 @@
     }
   });
   convListEl.addEventListener("click", (e) => {
+    const cb = e.target.closest(".conv-select-cb");
+    if (cb) {
+      const id = Number(cb.dataset.selectId);
+      if (cb.checked) convSelectedIds.add(id);
+      else convSelectedIds.delete(id);
+      updateBatchBar();
+      return;
+    }
     const item = e.target.closest("[data-conv-id]");
-    if (item) viewConversation(Number(item.dataset.convId)).catch((err) => showToast(err.message, "err"));
+    if (item) {
+      if (convBatchMode) {
+        const innerCb = item.querySelector(".conv-select-cb");
+        if (innerCb) {
+          innerCb.checked = !innerCb.checked;
+          const id = Number(innerCb.dataset.selectId);
+          if (innerCb.checked) convSelectedIds.add(id);
+          else convSelectedIds.delete(id);
+          updateBatchBar();
+        }
+        return;
+      }
+      viewConversation(Number(item.dataset.convId)).catch((err) => showToast(err.message, "err"));
+    }
   });
 
   // 存储设置

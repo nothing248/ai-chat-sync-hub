@@ -24,6 +24,7 @@ from app.api import (
     storage,
     sync,
     takeout,
+    trash,
     version,
 )
 from app.auth import SESSION_COOKIE_NAME, is_auth_enabled, is_password_configured, verify_session
@@ -94,6 +95,7 @@ app.include_router(search.router)
 app.include_router(accounts.router)
 app.include_router(sync.router)
 app.include_router(conversations.router)
+app.include_router(trash.router)
 app.include_router(storage.router)
 app.include_router(notify_api.router)
 app.include_router(logs.router)

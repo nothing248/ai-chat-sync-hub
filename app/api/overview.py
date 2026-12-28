@@ -21,13 +21,13 @@ def get_overview():
             "SELECT COUNT(*) FROM accounts WHERE cookie_status IN ('invalid', 'error') OR last_sync_status = 'failed'"
         ).fetchone()[0]
 
-        conv_total = conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]
+        conv_total = conn.execute("SELECT COUNT(*) FROM conversations WHERE (deleted_at IS NULL OR deleted_at = '')").fetchone()[0]
         today_added = conn.execute(
-            "SELECT COUNT(*) FROM conversations WHERE substr(first_synced_at, 1, 10) = ?",
+            "SELECT COUNT(*) FROM conversations WHERE (deleted_at IS NULL OR deleted_at = '') AND substr(first_synced_at, 1, 10) = ?",
             (today,),
         ).fetchone()[0]
         today_updated = conn.execute(
-            "SELECT COUNT(*) FROM conversations WHERE change_status = 'updated' AND substr(last_synced_at, 1, 10) = ?",
+            "SELECT COUNT(*) FROM conversations WHERE (deleted_at IS NULL OR deleted_at = '') AND change_status = 'updated' AND substr(last_synced_at, 1, 10) = ?",
             (today,),
         ).fetchone()[0]
 

@@ -27,7 +27,7 @@ def global_search(
     limit: int = 50,
     offset: int = 0,
 ):
-    where = []
+    where = ["(c.deleted_at IS NULL OR c.deleted_at = '')"]
     params: list = []
 
     if is_valid_platform(platform):

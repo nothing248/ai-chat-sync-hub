@@ -54,7 +54,7 @@ def list_conversations(
     limit: int = 100,
     offset: int = 0,
 ):
-    where = []
+    where = ["(c.deleted_at IS NULL OR c.deleted_at = '')"]
     params: list = []
 
     if is_valid_platform(platform):
@@ -167,6 +167,7 @@ def get_conversation_detail(conv_id: int):
             ),
             "first_synced_at": row["first_synced_at"],
             "last_synced_at": row["last_synced_at"],
+            "deleted_at": row["deleted_at"] if "deleted_at" in row.keys() else "",
         },
         "markdown": content,
     }
