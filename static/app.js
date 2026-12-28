@@ -2206,7 +2206,8 @@
   // 初始化
   api("/api/version", { skipAuthRedirect: true })
     .then((v) => {
-      document.getElementById("app-version-label").textContent = `版本 v${v.version}`;
+      const verEl = document.getElementById("app-version-label");
+      if (verEl) verEl.textContent = `版本 v${v.version}`;
     })
     .catch(() => {});
   checkAuthAndBoot().catch((err) => showToast(err.message, "err"));
