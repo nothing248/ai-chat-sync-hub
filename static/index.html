@@ -23,11 +23,11 @@
         <p class="muted small" data-i18n="auth.setup_desc">为了防止局域网误访问，请设置一个本地访问密码（至少 6 位）。密码仅以 scrypt 哈希保存在本机 SQLite 中。</p>
         <label class="field">
           <span data-i18n="auth.new_pwd">新密码</span>
-          <input type="password" id="auth-setup-password" placeholder="至少 6 位" minlength="6" required autocomplete="new-password" />
+          <input type="password" id="auth-setup-password" data-i18n-placeholder="ph.auth_pwd_min" placeholder="至少 6 位" minlength="6" required autocomplete="new-password" />
         </label>
         <label class="field">
           <span data-i18n="auth.confirm_pwd">确认密码</span>
-          <input type="password" id="auth-setup-confirm" placeholder="再次输入密码" minlength="6" required autocomplete="new-password" />
+          <input type="password" id="auth-setup-confirm" data-i18n-placeholder="ph.auth_pwd_confirm" placeholder="再次输入密码" minlength="6" required autocomplete="new-password" />
         </label>
         <div id="auth-setup-error" class="auth-error hidden"></div>
         <button type="submit" class="btn btn-primary" data-i18n="auth.setup_btn">完成设置并进入看板</button>
@@ -38,7 +38,7 @@
         <p class="muted small" data-i18n="auth.login_desc">请输入本地访问密码以继续操作。</p>
         <label class="field">
           <span data-i18n="auth.admin_pwd">管理员密码</span>
-          <input type="password" id="auth-login-password" placeholder="输入密码" required autocomplete="current-password" />
+          <input type="password" id="auth-login-password" data-i18n-placeholder="ph.auth_pwd_enter" placeholder="输入密码" required autocomplete="current-password" />
         </label>
         <div id="auth-login-error" class="auth-error hidden"></div>
         <button type="submit" class="btn btn-primary" data-i18n="auth.login_btn">登录</button>
@@ -635,7 +635,7 @@
           <div id="purge-preview-box" class="hidden" style="margin-top:12px;">
             <p id="purge-preview-text" class="small" style="margin:0 0 8px; color:var(--danger);"></p>
             <div class="inline-form">
-              <input type="text" id="purge-confirm-input" placeholder="请输入上方确认词" />
+              <input type="text" id="purge-confirm-input" data-i18n-placeholder="ph.purge_confirm" placeholder="请输入上方确认词" />
               <label class="switch-row small">
                 <input type="checkbox" id="purge-add-blocklist" checked />
                 <span data-i18n="danger.blocklist_lbl">加入防拉回名单</span>
@@ -654,11 +654,11 @@
             <span class="muted small" data-i18n="cli.sub">在此统一维护远程主机，各 Agent CLI 平台工作区可直接下拉共用；同步操作请前往对应平台账户内执行</span>
           </div>
           <form id="form-cli-add-host" class="inline-form" style="margin-bottom:14px;">
-            <input type="text" id="cli-host-name" placeholder="名称（如 dev-laptop）" required />
-            <input type="text" id="cli-host-addr" placeholder="主机地址/IP" required />
-            <input type="number" id="cli-host-port" class="port-input" placeholder="端口" value="22" min="1" max="65535" />
-            <input type="text" id="cli-host-user" placeholder="SSH 用户名" required />
-            <input type="text" id="cli-host-key" placeholder="私钥路径（选填，留空保持不变）" />
+            <input type="text" id="cli-host-name" data-i18n-placeholder="ph.cli_name" placeholder="名称（如 dev-laptop）" required />
+            <input type="text" id="cli-host-addr" data-i18n-placeholder="ph.cli_host" placeholder="主机地址/IP" required />
+            <input type="number" id="cli-host-port" class="port-input" data-i18n-placeholder="ph.cli_port" placeholder="端口" value="22" min="1" max="65535" />
+            <input type="text" id="cli-host-user" data-i18n-placeholder="ph.cli_user" placeholder="SSH 用户名" required />
+            <input type="text" id="cli-host-key" data-i18n-placeholder="ph.cli_key" placeholder="私钥路径（选填，留空保持不变）" />
             <button type="submit" id="btn-cli-host-submit" class="btn btn-primary" data-i18n="cli.add_btn">添加主机</button>
             <button type="button" id="btn-cli-host-cancel" class="btn btn-secondary hidden" data-i18n="cli.cancel_btn">取消编辑</button>
           </form>
@@ -744,12 +744,12 @@
           <form id="form-notify" class="stack-form" style="max-width:560px;">
             <label class="field">
               <span data-i18n="notify.token_lbl">Bot Token（留空保持不变）</span>
-              <input type="password" id="notify-token" placeholder="输入新的 Telegram Bot Token" autocomplete="off" />
+              <input type="password" id="notify-token" data-i18n-placeholder="ph.notify_token" placeholder="输入新的 Telegram Bot Token" autocomplete="off" />
               <span class="muted small" id="notify-token-status">当前状态：未配置</span>
             </label>
             <label class="field">
               <span>Chat ID</span>
-              <input type="text" id="notify-chat-id" placeholder="如 123456789" />
+              <input type="text" id="notify-chat-id" data-i18n-placeholder="ph.notify_chat_id" placeholder="如 123456789" />
             </label>
             <div class="switch-group">
               <label class="switch-row">

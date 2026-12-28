@@ -769,7 +769,7 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ enabled, time: timeVal }),
               });
-              showToast("已保存该账号独立定时计划");
+              showToast(tr("toast.acc_sched_saved"));
               await loadSyncStatus();
             } catch (err) {
               showToast(err.message, "err");
@@ -1268,7 +1268,7 @@
   });
   document.getElementById("btn-conv-batch-delete")?.addEventListener("click", async () => {
     if (!convSelectedIds.size) {
-      showToast("请先勾选要删除的会话", "err");
+      showToast(tr("toast.select_conv_first"), "err");
       return;
     }
     if (!confirm(`确认批量删除已选的 ${convSelectedIds.size} 条会话？（移入回收站并加入防拉回名单）`)) return;
@@ -1278,7 +1278,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ids: Array.from(convSelectedIds), permanent: false }),
       });
-      showToast(`已软删 ${res.deleted_count} 条会话到回收站`);
+      showToast(tr("toast.batch_trashed").replace("{n}", res.deleted_count));
       convSelectedIds.clear();
       updateBatchBar();
       await loadConversations({ reset: true });
@@ -1291,7 +1291,7 @@
     if (!confirm("确认将该会话移入回收站并加入防拉回名单？")) return;
     try {
       await api(`/api/conversations/${activeConvId}`, { method: "DELETE" });
-      showToast("已移入回收站");
+      showToast(tr("toast.trashed"));
       activeConvId = null;
       document.getElementById("btn-conv-delete-current").classList.add("hidden");
       document.getElementById("conv-view-title").textContent = "选择左侧会话查看内容";
@@ -1307,7 +1307,7 @@
     if (!confirm("确认将该会话移入回收站并加入防拉回名单？")) return;
     try {
       await api(`/api/conversations/${activeGlobalConvId}`, { method: "DELETE" });
-      showToast("已移入回收站");
+      showToast(tr("toast.trashed"));
       activeGlobalConvId = null;
       document.getElementById("btn-global-delete-current").classList.add("hidden");
       document.getElementById("global-view-title").textContent = "选择左侧结果查看内容";
@@ -1326,11 +1326,11 @@
     try {
       if (act === "restore") {
         await api(`/api/trash/${id}/restore`, { method: "POST" });
-        showToast("已恢复并撤销防拉回名单");
+        showToast(tr("toast.restored"));
       } else if (act === "purge") {
         if (!confirm("确认彻底删除该会话及其本地 Markdown 文件？（不可恢复）")) return;
         await api(`/api/trash/${id}/purge`, { method: "DELETE" });
-        showToast("已彻底删除");
+        showToast(tr("toast.deleted_perm"));
       }
       await loadTrashPage();
     } catch (err) {
@@ -1342,7 +1342,7 @@
     if (!btn) return;
     try {
       await api(`/api/trash/blocklist/${Number(btn.dataset.blRevoke)}`, { method: "DELETE" });
-      showToast("已撤销删除名单");
+      showToast(tr("toast.blocklist_removed"));
       await loadTrashPage();
     } catch (err) {
       showToast(err.message, "err");
@@ -1390,7 +1390,7 @@
           add_to_blocklist: addToBl,
         }),
       });
-      showToast(`已完成全量删除：${res.deleted_count} 条`);
+      showToast(tr("toast.purged").replace("{n}", res.deleted_count));
       document.getElementById("purge-preview-box").classList.add("hidden");
       await loadStorage();
     } catch (err) {
@@ -1584,7 +1584,7 @@
       : "";
     if (!name) return;
     if (cliMode && sourceMode === "ssh" && !remoteHostId) {
-      showToast("请选择一个已配置的全局 SSH 主机", "err");
+      showToast(tr("toast.select_ssh_host"), "err");
       return;
     }
     try {
@@ -1608,7 +1608,7 @@
       if (document.getElementById("acc-ssh-host-select")) {
         document.getElementById("acc-ssh-host-select").value = "";
       }
-      showToast(`已新增 ${PLATFORM_NAMES[currentPlatform] || currentPlatform} 账号 ${name}`);
+      showToast(tr("toast.acc_added").replace("{p}", PLATFORM_NAMES[currentPlatform] || currentPlatform).replace("{name}", name));
       await loadAccounts();
     } catch (err) {
       showToast(err.message, "err");
@@ -1629,7 +1629,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ enabled: !cur }),
         });
-        showToast(`账号已${cur ? "停用" : "启用"}`);
+        showToast(cur ? tr("toast.acc_disabled") : tr("toast.acc_enabled"));
         await loadAccounts();
       } else if (act === "upload") {
         uploadTargetAccountId = id;
@@ -1648,7 +1648,7 @@
         btn.textContent = "同步中...";
         try {
           const res = await api(`/api/accounts/${id}/sync-cli`, { method: "POST" });
-          showToast(res.message || "拉取同步完成", res.status === "partial" ? "err" : "ok");
+          showToast(res.message || tr("toast.pull_done"), res.status === "partial" ? "err" : "ok");
           await loadAccounts();
         } finally {
           btn.disabled = false;
@@ -1672,7 +1672,7 @@
       } else if (act === "delete") {
         if (!confirm(`确认删除账号「${btn.dataset.name}」及其会话台账和 cookie 文件？`)) return;
         await api(`/api/accounts/${id}`, { method: "DELETE" });
-        showToast("账号已删除");
+        showToast(tr("toast.acc_deleted"));
         await loadAccounts();
       }
     } catch (err) {
@@ -1692,7 +1692,7 @@
         method: "POST",
         body: fd,
       });
-      showToast(`Cookie 上传成功（共 ${res.cookie_count} 条）`);
+      showToast(tr("toast.cookie_uploaded").replace("{n}", res.cookie_count));
       await loadAccounts();
     } catch (err) {
       showToast(err.message, "err");
@@ -1737,7 +1737,7 @@
     const btn = document.getElementById("btn-takeout-import");
     const resEl = document.getElementById("takeout-result");
     if (!accountId || !file) {
-      showToast((currentPlatform === "chatgpt" || currentPlatform === "claude_web") ? "请选择目标账号和导出文件（.zip / .json）" : "请选择目标账号和 Takeout ZIP 文件", "err");
+      showToast((currentPlatform === "chatgpt" || currentPlatform === "claude_web") ? tr("toast.select_export_file") : tr("toast.select_takeout_zip"), "err");
       return;
     }
     const fd = new FormData();
@@ -1766,7 +1766,7 @@
         `<br/>时间范围：${esc(data.time_range_min || "-")} ~ ${esc(data.time_range_max || "-")}` +
         (data.added_count && data.added_time_range_min ? `<br/>本次新增范围：${esc(data.added_time_range_min)} ~ ${esc(data.added_time_range_max)}` : "") +
         compInfo;
-      showToast(`导入完成：新增 ${data.added_count} 条，跳过 ${data.skipped_count} 条`);
+      showToast(tr("toast.import_done").replace("{a}", data.added_count).replace("{s}", data.skipped_count));
       document.getElementById("takeout-zip-input").value = "";
       await loadSyncPage();
     } catch (err) {
@@ -1789,7 +1789,7 @@
           time: document.getElementById("schedule-time").value,
         }),
       });
-      showToast("定时计划已保存");
+      showToast(tr("toast.schedule_saved"));
       await loadSyncStatus();
     } catch (err) {
       showToast(err.message, "err");
@@ -1869,7 +1869,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ storage_root: document.getElementById("storage-root-input").value.trim() }),
       });
-      showToast("存储根目录已更新");
+      showToast(tr("toast.storage_updated"));
       await loadStorage();
     } catch (err) {
       showToast(err.message, "err");
@@ -1890,7 +1890,7 @@
     fd.append("file", file);
     try {
       const res = await api("/api/backup/restore", { method: "POST", body: fd });
-      showToast(`恢复完成（Cookie ${res.restored_cookies} 个，会话文件 ${res.restored_exports} 个）`);
+      showToast(tr("toast.backup_restored").replace("{c}", res.restored_cookies).replace("{e}", res.restored_exports));
       await loadStorage();
       await checkAuthAndBoot().catch(() => {});
     } catch (err) {
@@ -1914,7 +1914,7 @@
           notify_on_failure: document.getElementById("notify-on-failure").checked,
         }),
       });
-      showToast("推送设置已保存");
+      showToast(tr("toast.notify_saved"));
       await loadNotify();
     } catch (err) {
       showToast(err.message, "err");
@@ -1953,7 +1953,7 @@
       isAuthenticated = true;
       document.getElementById("form-auth-setup").reset();
       hideAuthOverlay();
-      showToast("管理员密码已设置");
+      showToast(tr("toast.pwd_set"));
       refreshCurrentPage();
       loadSyncStatus().catch(() => {});
     } catch (err) {
@@ -1975,7 +1975,7 @@
       isAuthenticated = true;
       document.getElementById("form-auth-login").reset();
       hideAuthOverlay();
-      showToast("登录成功");
+      showToast(tr("toast.login_ok"));
       refreshCurrentPage();
       loadSyncStatus().catch(() => {});
     } catch (err) {
@@ -2066,7 +2066,7 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ platforms: [pid], device: "local" }),
             });
-            showToast(`${PLATFORM_NAMES[pid] || pid}：新增 ${res.added} / 更新 ${res.updated} / 未变 ${res.unchanged}`);
+            showToast(tr("toast.cli_import_one").replace("{p}", PLATFORM_NAMES[pid] || pid).replace("{a}", res.added).replace("{u}", res.updated).replace("{n}", res.unchanged));
             await loadCliCenter();
           } catch (err) {
             showToast(err.message, "err");
@@ -2137,7 +2137,7 @@
             try {
               const res = await api(`/api/cli/hosts/${btn.dataset.hostId}/probe`, { method: "POST" });
               const found = (res.probe.tools || []).filter((t) => t.detected);
-              showToast(`探测完成：发现 ${found.length} 个工具`);
+              showToast(tr("toast.host_probed").replace("{n}", found.length));
               await loadCliCenter();
             } catch (err) {
               showToast(err.message, "err");
@@ -2151,7 +2151,7 @@
             btn.disabled = true;
             try {
               const res = await api(`/api/cli/hosts/${btn.dataset.hostId}/sync`, { method: "POST" });
-              showToast(res.message || "SSH 拉取完成");
+              showToast(res.message || tr("toast.ssh_pull_done"));
               await loadCliCenter();
             } catch (err) {
               showToast(err.message, "err");
@@ -2165,7 +2165,7 @@
             if (!confirm("确定删除该远程主机配置？")) return;
             try {
               await api(`/api/cli/hosts/${btn.dataset.hostId}`, { method: "DELETE" });
-              showToast("已删除远程主机");
+              showToast(tr("toast.host_deleted"));
               await loadCliCenter();
             } catch (err) {
               showToast(err.message, "err");
@@ -2177,7 +2177,7 @@
   }
 
   document.getElementById("btn-cli-rescan")?.addEventListener("click", () => {
-    loadCliCenter().then(() => showToast("已重新探测本机目录")).catch((err) => showToast(err.message, "err"));
+    loadCliCenter().then(() => showToast(tr("toast.local_rescanned"))).catch((err) => showToast(err.message, "err"));
   });
 
   document.getElementById("btn-cli-import-all")?.addEventListener("click", async (e) => {
@@ -2189,7 +2189,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ device: "local" }),
       });
-      showToast(`全部导入完成：发现 ${res.total_found} · 新增 ${res.added} / 更新 ${res.updated} / 未变 ${res.unchanged}`);
+      showToast(tr("toast.cli_import_all").replace("{t}", res.total_found).replace("{a}", res.added).replace("{u}", res.updated).replace("{n}", res.unchanged));
       await loadCliCenter();
     } catch (err) {
       showToast(err.message, "err");
@@ -2228,14 +2228,14 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
-        showToast("已更新全局 SSH 主机");
+        showToast(tr("toast.host_updated"));
       } else {
         await api("/api/cli/hosts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
-        showToast("已添加全局 SSH 主机");
+        showToast(tr("toast.host_added"));
       }
       resetCliHostForm();
       await loadCliCenter();
