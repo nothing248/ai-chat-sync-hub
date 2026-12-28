@@ -125,6 +125,8 @@ _EN_LOG_TEMPLATES: dict[str, str] = {
     "webdav_endpoint_created": "Created WebDAV endpoint {account} (slug={slug}, dir={dir})",
     "webdav_endpoint_deleted": "Deleted WebDAV endpoint {account} (slug={slug})",
     "webdav_endpoint_updated": "Updated WebDAV endpoint {account} (slug={slug})",
+    "webdav_index_deferred": "WebDAV file saved but indexing deferred for {path}: {error}",
+    "webdav_put_failed": "WebDAV PUT failed for {path}: {error}",
     "webdav_scan_done": "WebDAV scan finished for {account}: found={found} add={added} upd={updated} unch={unchanged} rm={removed}",
 }
 

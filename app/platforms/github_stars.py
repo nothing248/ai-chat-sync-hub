@@ -287,7 +287,7 @@ async def check_github_account(cookie_path: str | None) -> dict[str, Any]:
     return await verify_github_token(tok)
 
 
-async def fetch_starred_repos(token: str, max_pages: int = 10) -> list[dict[str, Any]]:
+async def fetch_starred_repos(token: str, max_pages: int = 50) -> list[dict[str, Any]]:
     repos: list[dict[str, Any]] = []
     async with httpx.AsyncClient(timeout=30) as hc:
         for page in range(1, max_pages + 1):

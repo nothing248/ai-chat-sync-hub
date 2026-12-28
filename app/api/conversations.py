@@ -13,7 +13,14 @@ router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 
 
 def is_conversation_complete(platform: str | None, extra_meta: str | None) -> bool:
-    if (platform or "gemini") != "ai_mode":
+    plat = platform or "gemini"
+    if plat == "github":
+        try:
+            meta = json.loads(extra_meta or "{}")
+            return bool(meta.get("deepwiki_indexed"))
+        except Exception:
+            return False
+    if plat != "ai_mode":
         return True
     try:
         meta = json.loads(extra_meta or "{}")
@@ -25,9 +32,16 @@ def is_conversation_complete(platform: str | None, extra_meta: str | None) -> bo
 def completeness_where_clause(completeness: str | None) -> str:
     val = (completeness or "").strip().lower()
     if val == "complete":
-        return "(c.platform != 'ai_mode' OR c.extra_meta LIKE '%\"has_model_reply\": true%')"
+        return (
+            "((c.platform NOT IN ('ai_mode', 'github')) "
+            "OR (c.platform = 'ai_mode' AND c.extra_meta LIKE '%\"has_model_reply\": true%') "
+            "OR (c.platform = 'github' AND c.extra_meta LIKE '%\"deepwiki_indexed\": true%'))"
+        )
     if val == "incomplete":
-        return "(c.platform = 'ai_mode' AND (c.extra_meta IS NULL OR c.extra_meta NOT LIKE '%\"has_model_reply\": true%'))"
+        return (
+            "((c.platform = 'ai_mode' AND (c.extra_meta IS NULL OR c.extra_meta NOT LIKE '%\"has_model_reply\": true%')) "
+            "OR (c.platform = 'github' AND (c.extra_meta IS NULL OR c.extra_meta NOT LIKE '%\"deepwiki_indexed\": true%')))"
+        )
     return ""
 
 SORT_COLUMN_MAP = {
@@ -118,8 +132,13 @@ def list_conversations(
         if raw_meta:
             try:
                 m_obj = json.loads(raw_meta)
-                if isinstance(m_obj, dict) and m_obj.get("rel_path"):
-                    rel_path = str(m_obj["rel_path"])
+                if isinstance(m_obj, dict):
+                    if m_obj.get("rel_path"):
+                        rel_path = str(m_obj["rel_path"])
+                    if plat == "github":
+                        d["deepwiki_indexed"] = bool(m_obj.get("deepwiki_indexed"))
+                        if m_obj.get("deepwiki_url"):
+                            d["deepwiki_url"] = str(m_obj["deepwiki_url"])
             except Exception:
                 pass
         if rel_path:

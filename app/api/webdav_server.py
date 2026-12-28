@@ -24,6 +24,7 @@ from urllib.parse import quote, unquote, urlparse
 from fastapi import APIRouter, Request, Response
 
 from app.db import get_conn, now_str
+from app.logging_util import log_event
 from app.platforms.webdav_notes import (
     MAX_UPLOAD_BYTES,
     index_note_file,
@@ -43,9 +44,26 @@ _AUTH_CACHE_MAX = 256
 _AUTH_CACHE_LOCK = threading.Lock()
 _AUTH_CACHE: dict[tuple[str, str, str, str], tuple[str, float]] = {}
 
-# last_access_at 写库节流间隔（秒），降低高并发上传时的 SQLite 写锁竞争
+# last_access_at / last_write_at 写库节流间隔（秒），降低高并发上传时的 SQLite 写锁竞争
 _ACCESS_UPDATE_INTERVAL = 5.0
+_WRITE_UPDATE_INTERVAL = 5.0
 _LAST_ACCESS_WRITE: dict[int, float] = {}
+_LAST_WRITE_UPDATE: dict[int, float] = {}
+
+
+def _touch_last_write_throttled(ep_id: int) -> None:
+    now_m = time.monotonic()
+    if (now_m - _LAST_WRITE_UPDATE.get(ep_id, 0.0)) < _WRITE_UPDATE_INTERVAL:
+        return
+    _LAST_WRITE_UPDATE[ep_id] = now_m
+    try:
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE webdav_endpoints SET last_write_at = ?, updated_at = ? WHERE id = ?",
+                (now_str(), now_str(), ep_id),
+            )
+    except Exception:
+        pass
 
 
 def _auth_challenge(realm: str = "WebDAV Notes") -> Response:
@@ -353,16 +371,28 @@ async def _handle_webdav(request: Request, slug: str, rel_path: str) -> Response
         try:
             tmp_path.write_bytes(data)
             tmp_path.replace(target)
-        except Exception:
+        except Exception as exc:
             if tmp_path.exists():
                 tmp_path.unlink(missing_ok=True)
-            raise
-        index_note_file(account_id, root_dir, target)
-        with get_conn() as conn:
-            conn.execute(
-                "UPDATE webdav_endpoints SET last_write_at = ?, updated_at = ? WHERE id = ?",
-                (now_str(), now_str(), ep["id"]),
+            log_event(
+                "ERROR",
+                "webdav",
+                f"WebDAV PUT failed for {rel_path}: {exc}",
+                event_code="webdav_put_failed",
+                event_params={"path": rel_path[:120], "error": str(exc)[:180]},
             )
+            raise
+        try:
+            await asyncio.to_thread(index_note_file, account_id, root_dir, target)
+        except Exception as exc:
+            log_event(
+                "WARNING",
+                "webdav",
+                f"WebDAV file saved but indexing deferred for {rel_path}: {exc}",
+                event_code="webdav_index_deferred",
+                event_params={"path": rel_path[:120], "error": str(exc)[:180]},
+            )
+        _touch_last_write_throttled(int(ep["id"]))
         st = target.stat()
         return Response(
             status_code=204 if existed else 201,

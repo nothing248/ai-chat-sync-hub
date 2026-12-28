@@ -1035,7 +1035,11 @@
                   <span>${esc(c.account_name)}</span>
                   <span>${esc(c.conv_date)}</span>
                   ${badgeForStatus(c.change_status)}
-                  ${c.is_complete === false ? `<span class="badge badge-warn">${esc(tr("conv.incomplete_badge", "回复未同步"))}</span>` : ""}
+                  ${c.platform === "github"
+                    ? (c.deepwiki_indexed
+                        ? `<span class="badge badge-ok">${esc(tr("gh.index.yes", "已索引"))}</span>`
+                        : `<span class="badge badge-warn">${esc(tr("gh.index.no", "未索引"))}</span>${c.deepwiki_url ? ` <a class="small" href="${esc(c.deepwiki_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">${esc(tr("gh.index.manual_link", "手动索引 ↗"))}</a>` : ""}`)
+                    : (c.is_complete === false ? `<span class="badge badge-warn">${esc(tr("conv.incomplete_badge", "回复未同步"))}</span>` : "")}
                   <span>${esc(tr("conv.turns_tpl", "{n} 轮").replace("{n}", c.turn_count))}</span>
                 </div>
               </div>
