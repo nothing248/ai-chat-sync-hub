@@ -31,6 +31,8 @@ DEFAULT_SETTINGS = {
     "sync_max_retries": "2",
     "aimode_delay_seconds": "2.5",
     "aimode_fetch_details": "true",
+    "keepalive_enabled": "true",
+    "keepalive_interval_minutes": "30",
 }
 
 
