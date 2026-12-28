@@ -49,18 +49,21 @@
   <div class="layout">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-logo">G</div>
+        <div class="brand-logo">AI</div>
         <div>
-          <div class="brand-title">Gemini Sync</div>
-          <div class="brand-sub">多账号会话看板</div>
+          <div class="brand-title">AI Sync Hub</div>
+          <div class="brand-sub">多平台会话同步看板</div>
         </div>
       </div>
 
       <nav class="nav">
         <button class="nav-item active" data-page="overview">总览</button>
-        <button class="nav-item" data-page="accounts">账号管理</button>
-        <button class="nav-item" data-page="sync">同步管理</button>
-        <button class="nav-item" data-page="conversations">会话浏览</button>
+        <div class="nav-group-label">平台工作区</div>
+        <button class="nav-item nav-platform" data-enter-platform="gemini">Gemini</button>
+        <button class="nav-item nav-platform" data-enter-platform="ai_mode">Google AI Mode</button>
+        <div class="nav-group-label">全局</div>
+        <button class="nav-item" data-page="search">全局搜索</button>
+        <div class="nav-group-label">系统设置</div>
         <button class="nav-item" data-page="storage">存储设置</button>
         <button class="nav-item" data-page="notify">推送设置</button>
         <button class="nav-item" data-page="cookie-guide">Cookie 引导</button>
@@ -86,8 +89,24 @@
 
       <div id="toast" class="toast hidden"></div>
 
+      <!-- 平台工作区头部 Tab 栏（在账号/同步/会话浏览页面显示） -->
+      <div id="workspace-header" class="workspace-header hidden">
+        <div class="workspace-title-row">
+          <div id="workspace-platform-badge" class="platform-badge">Gemini</div>
+          <span id="workspace-platform-desc" class="muted small"></span>
+        </div>
+        <div class="workspace-tabs">
+          <button class="ws-tab active" data-page="accounts">账号</button>
+          <button class="ws-tab" data-page="sync">同步</button>
+          <button class="ws-tab" data-page="conversations">会话浏览</button>
+        </div>
+      </div>
+
       <!-- 1. 总览 -->
       <section id="page-overview" class="page active">
+        <div id="platform-cards-grid" class="platform-cards-grid">
+          <div class="card muted">加载平台卡片中...</div>
+        </div>
         <div id="wizard-card" class="card wizard-card hidden">
           <div class="card-header">
             <h2>快速开始向导</h2>
@@ -180,8 +199,12 @@
           <form id="form-add-account" class="inline-form">
             <input type="text" id="acc-name" placeholder="账号名称（必填，如 my-account）" required />
             <input type="text" id="acc-email" placeholder="邮箱标识（选填，如 user@gmail.com）" />
+            <select id="acc-reuse-cookie" title="可选：复用已有账号的 Google Cookie">
+              <option value="">不复用（稍后上传 Cookie）</option>
+            </select>
             <button type="submit" class="btn btn-primary">添加账号</button>
           </form>
+          <div id="acc-platform-hint" class="muted small" style="margin-top:8px;"></div>
         </div>
 
         <div class="card">
@@ -342,6 +365,51 @@
             </div>
             <div id="conv-view-body" class="markdown-body">
               <p class="muted">支持查看完整 Markdown 对话内容与元信息。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 全局跨平台搜索 -->
+      <section id="page-search" class="page">
+        <div class="card">
+          <div class="inline-form">
+            <input type="text" id="global-search-keyword" placeholder="输入关键词搜索全平台标题或 cid..." style="flex:1; min-width:220px;" />
+            <select id="global-search-platform">
+              <option value="">全部平台</option>
+              <option value="gemini">Gemini</option>
+              <option value="ai_mode">Google AI Mode</option>
+            </select>
+            <input type="date" id="global-search-date" />
+            <select id="global-search-sort">
+              <option value="date">按日期</option>
+              <option value="title">按标题</option>
+              <option value="turns">按轮次</option>
+            </select>
+            <button id="btn-global-search" class="btn btn-primary">搜索</button>
+            <button id="btn-global-search-reset" class="btn btn-secondary">重置</button>
+          </div>
+          <div id="global-search-stats" class="muted small" style="margin-top:10px;">支持跨平台统一检索 Gemini 与 Google AI Mode 会话</div>
+        </div>
+
+        <div class="conv-split">
+          <div class="card conv-list-card">
+            <div class="card-header">
+              <h2>搜索结果</h2>
+              <span id="global-search-total" class="muted">共 0 条</span>
+            </div>
+            <div id="global-search-list" class="conv-list">
+              <div class="empty-cell">输入关键词开始跨平台搜索</div>
+            </div>
+          </div>
+
+          <div class="card conv-viewer-card">
+            <div class="card-header">
+              <h2 id="global-view-title">选择左侧结果查看内容</h2>
+              <div id="global-view-meta" class="muted small"></div>
+            </div>
+            <div id="global-view-body" class="markdown-body">
+              <p class="muted">点击任意平台搜索结果即可预览 Markdown 内容。</p>
             </div>
           </div>
         </div>

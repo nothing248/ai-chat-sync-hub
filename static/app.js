@@ -8,12 +8,22 @@
     notify: "推送设置",
     "cookie-guide": "Cookie 获取引导",
     logs: "日志查看",
+    search: "全局跨平台搜索",
     privacy: "隐私说明",
   };
 
+  const PLATFORM_NAMES = {
+    gemini: "Gemini",
+    ai_mode: "Google AI Mode",
+  };
+  const WORKSPACE_PAGES = new Set(["accounts", "sync", "conversations"]);
+
   let currentPage = "overview";
+  let currentPlatform = "gemini";
+  let platformMetaMap = {};
   let uploadTargetAccountId = null;
   let activeConvId = null;
+  let activeGlobalConvId = null;
   let cachedAccounts = [];
 
   const CONV_PAGE_SIZE = 100;
@@ -149,16 +159,47 @@
     return text;
   }
 
+  function updateWorkspaceHeader() {
+    const inWorkspace = WORKSPACE_PAGES.has(currentPage);
+    const hdr = document.getElementById("workspace-header");
+    if (!hdr) return;
+    hdr.classList.toggle("hidden", !inWorkspace);
+    if (!inWorkspace) return;
+    const badge = document.getElementById("workspace-platform-badge");
+    const desc = document.getElementById("workspace-platform-desc");
+    const pdef = platformMetaMap[currentPlatform];
+    badge.textContent = pdef ? pdef.name : (PLATFORM_NAMES[currentPlatform] || currentPlatform);
+    badge.className = `platform-badge ${currentPlatform}`;
+    desc.textContent = pdef ? pdef.description : "";
+    document.querySelectorAll(".ws-tab").forEach((t) => {
+      t.classList.toggle("active", t.dataset.page === currentPage);
+    });
+    const hint = document.getElementById("acc-platform-hint");
+    if (hint) hint.textContent = pdef ? pdef.cookie_hint : "";
+  }
+
+  function enterPlatform(platformId, tab = "accounts") {
+    currentPlatform = PLATFORM_NAMES[platformId] ? platformId : "gemini";
+    switchPage(tab);
+  }
+
   function switchPage(page) {
     if (!PAGE_TITLES[page]) return;
     currentPage = page;
+    const inWorkspace = WORKSPACE_PAGES.has(page);
     document.querySelectorAll(".nav-item").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.page === page);
+      if (btn.dataset.enterPlatform) {
+        btn.classList.toggle("active", inWorkspace && btn.dataset.enterPlatform === currentPlatform);
+      } else {
+        btn.classList.toggle("active", btn.dataset.page === page);
+      }
     });
     document.querySelectorAll(".page").forEach((sec) => {
       sec.classList.toggle("active", sec.id === `page-${page}`);
     });
-    document.getElementById("page-title").textContent = PAGE_TITLES[page];
+    const prefix = inWorkspace ? `${PLATFORM_NAMES[currentPlatform] || currentPlatform} · ` : "";
+    document.getElementById("page-title").textContent = prefix + PAGE_TITLES[page];
+    updateWorkspaceHeader();
     refreshCurrentPage();
   }
 
@@ -169,8 +210,9 @@
       else if (currentPage === "sync") await loadSyncPage();
       else if (currentPage === "conversations") {
         await loadAccountsCacheOnly();
-        await loadConversations();
-      } else if (currentPage === "storage") await loadStorage();
+        await loadConversations({ reset: true });
+      } else if (currentPage === "search") await loadGlobalSearch();
+      else if (currentPage === "storage") await loadStorage();
       else if (currentPage === "notify") await loadNotify();
       else if (currentPage === "logs") await loadLogs();
     } catch (err) {
@@ -178,8 +220,50 @@
     }
   }
 
+  async function loadPlatformCards() {
+    const grid = document.getElementById("platform-cards-grid");
+    if (!grid) return;
+    const data = await api("/api/platforms");
+    const list = data.platforms || [];
+    platformMetaMap = {};
+    list.forEach((p) => {
+      platformMetaMap[p.id] = p;
+    });
+    if (!list.length) {
+      grid.innerHTML = '<div class="card muted">暂无注册平台</div>';
+      return;
+    }
+    grid.innerHTML = list
+      .map((p) => {
+        const s = p.stats || {};
+        const last = p.last_run
+          ? `最近：${badgeForStatus(p.last_run.status)} ${esc(p.last_run.started_at || "")}`
+          : "尚未同步";
+        return `
+          <div class="platform-card" data-enter-platform="${esc(p.id)}">
+            <div class="platform-card-top">
+              <div class="platform-icon" style="background:${esc(p.color || "#2563eb")}">${esc(p.icon || "P")}</div>
+              <div style="min-width:0; flex:1;">
+                <div class="platform-card-title">${esc(p.name)}</div>
+                <div class="muted small">${esc(p.description)}</div>
+              </div>
+              <span class="btn btn-sm btn-secondary">进入工作区</span>
+            </div>
+            <div class="platform-card-metrics">
+              <div><div class="metric-num">${s.accounts_total || 0}</div><div class="metric-lbl">账号（有效 ${s.accounts_valid || 0}）</div></div>
+              <div><div class="metric-num">${s.conversations_total || 0}</div><div class="metric-lbl">会话总数</div></div>
+              <div><div class="metric-num">${s.today_added || 0}/${s.today_updated || 0}</div><div class="metric-lbl">今日新增/变更</div></div>
+              <div><div class="metric-num ${s.accounts_error ? "stat-danger" : ""}">${s.accounts_error || 0}</div><div class="metric-lbl">异常账号</div></div>
+            </div>
+            <div class="muted small" style="margin-top:10px;">${last}</div>
+          </div>`;
+      })
+      .join("");
+  }
+
   // 1. 总览
   async function loadOverview() {
+    await loadPlatformCards().catch(() => {});
     const data = await api("/api/overview");
     document.getElementById("stat-accounts").textContent = data.accounts_total;
     document.getElementById("stat-accounts-sub").textContent = `启用 ${data.accounts_enabled} · 有效 ${data.accounts_valid}`;
@@ -215,10 +299,29 @@
       .join("");
   }
 
-  // 2. 账号管理
+  // 2. 账号管理（按当前平台过滤，支持复用已有 Google Cookie）
   async function loadAccountsCacheOnly() {
-    const data = await api("/api/accounts");
-    cachedAccounts = data.accounts || [];
+    const [curData, allData] = await Promise.all([
+      api(`/api/accounts?platform=${encodeURIComponent(currentPlatform)}`),
+      api("/api/accounts"),
+    ]);
+    cachedAccounts = curData.accounts || [];
+    const allWithCookie = (allData.accounts || []).filter((a) => a.has_cookie);
+
+    const reuseSel = document.getElementById("acc-reuse-cookie");
+    if (reuseSel) {
+      const prevReuse = reuseSel.value;
+      reuseSel.innerHTML =
+        '<option value="">不复用（稍后上传 Cookie）</option>' +
+        allWithCookie
+          .map(
+            (a) =>
+              `<option value="${a.id}">复用 [${esc(PLATFORM_NAMES[a.platform] || a.platform)}] ${esc(a.name)} 的 Cookie</option>`
+          )
+          .join("");
+      reuseSel.value = prevReuse;
+    }
+
     const syncSel = document.getElementById("sync-account-select");
     const convSel = document.getElementById("conv-filter-account");
     const takeoutSel = document.getElementById("takeout-account-select");
@@ -226,7 +329,7 @@
     const prevConv = convSel.value;
     const prevTakeout = takeoutSel ? takeoutSel.value : "";
     const accOpts = cachedAccounts.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
-    syncSel.innerHTML = '<option value="">全部启用账号</option>' + accOpts;
+    syncSel.innerHTML = `<option value="">全部启用账号（${esc(PLATFORM_NAMES[currentPlatform] || currentPlatform)}）</option>` + accOpts;
     convSel.innerHTML = '<option value="">全部账号</option>' + accOpts;
     if (takeoutSel) {
       takeoutSel.innerHTML = '<option value="">选择目标账号</option>' + accOpts;
@@ -303,7 +406,7 @@
   async function loadSyncPage() {
     await loadAccountsCacheOnly();
     await loadSyncStatus();
-    const data = await api("/api/sync/history?limit=50");
+    const data = await api(`/api/sync/history?platform=${encodeURIComponent(currentPlatform)}&limit=50`);
     const tbody = document.getElementById("sync-history-body");
     if (!data.history.length) {
       tbody.innerHTML = '<tr><td colspan="12" class="empty-cell">暂无同步历史</td></tr>';
@@ -383,6 +486,7 @@
     const chg = document.getElementById("conv-filter-change").value;
     const kw = document.getElementById("conv-filter-keyword").value.trim();
     const sortField = document.getElementById("conv-sort-field").value || "date";
+    params.set("platform", currentPlatform);
     if (accId) params.set("account_id", accId);
     if (date) params.set("date", date);
     if (chg) params.set("change_status", chg);
@@ -523,14 +627,105 @@
     viewer.scrollTop = viewer.scrollHeight;
   }
 
+  // 全局跨平台搜索
+  async function loadGlobalSearch() {
+    const params = new URLSearchParams();
+    const kw = document.getElementById("global-search-keyword").value.trim();
+    const plat = document.getElementById("global-search-platform").value;
+    const date = document.getElementById("global-search-date").value;
+    const sort = document.getElementById("global-search-sort").value || "date";
+    if (kw) params.set("keyword", kw);
+    if (plat) params.set("platform", plat);
+    if (date) params.set("date", date);
+    params.set("sort", sort);
+    params.set("order", "desc");
+    params.set("limit", "100");
+
+    const data = await api(`/api/search?${params.toString()}`);
+    document.getElementById("global-search-total").textContent = `共 ${data.total} 条`;
+    const cp = data.counts_by_platform || {};
+    document.getElementById("global-search-stats").textContent =
+      `跨平台命中：Gemini ${cp.gemini || 0} 条 · Google AI Mode ${cp.ai_mode || 0} 条`;
+
+    const listEl = document.getElementById("global-search-list");
+    if (!data.items.length) {
+      listEl.innerHTML = '<div class="empty-cell">未找到匹配的跨平台会话</div>';
+      return;
+    }
+    listEl.innerHTML = data.items
+      .map(
+        (c) => `
+        <div class="conv-item ${c.id === activeGlobalConvId ? "active" : ""}" data-global-conv-id="${c.id}">
+          <div class="conv-item-title">${esc(c.title || "无标题会话")}</div>
+          <div class="conv-item-meta">
+            <span class="platform-badge-sm ${esc(c.platform)}">${esc(PLATFORM_NAMES[c.platform] || c.platform)}</span>
+            <span>${esc(c.account_name)}</span>
+            <span>${esc(c.conv_date)}</span>
+            <span>${c.turn_count} 轮</span>
+          </div>
+        </div>`
+      )
+      .join("");
+  }
+
+  async function viewGlobalConversation(id) {
+    activeGlobalConvId = id;
+    document.querySelectorAll("[data-global-conv-id]").forEach((el) => {
+      el.classList.toggle("active", Number(el.dataset.globalConvId) === id);
+    });
+    const data = await api(`/api/conversations/${id}`);
+    const c = data.conversation;
+    document.getElementById("global-view-title").textContent = c.title || "无标题会话";
+    document.getElementById("global-view-meta").textContent =
+      `平台: ${PLATFORM_NAMES[c.platform] || c.platform} · 账号: ${c.account_name} · 日期: ${c.conv_date} · CID: ${c.cid}`;
+    document.getElementById("global-view-body").innerHTML = renderMarkdownSafe(data.markdown);
+  }
+
   // 事件绑定
   document.querySelectorAll(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.enterPlatform) {
+        enterPlatform(btn.dataset.enterPlatform, "accounts");
+      } else if (btn.dataset.page) {
+        switchPage(btn.dataset.page);
+      }
+    });
+  });
+
+  document.querySelectorAll(".ws-tab").forEach((btn) => {
     btn.addEventListener("click", () => switchPage(btn.dataset.page));
   });
 
   document.body.addEventListener("click", (e) => {
+    const enterCard = e.target.closest("[data-enter-platform]");
+    if (enterCard && !enterCard.classList.contains("nav-item")) {
+      enterPlatform(enterCard.dataset.enterPlatform, "accounts");
+      return;
+    }
     const goto = e.target.closest("[data-goto]");
     if (goto) switchPage(goto.dataset.goto);
+  });
+
+  document.getElementById("btn-global-search").addEventListener("click", () => loadGlobalSearch().catch((err) => showToast(err.message, "err")));
+  document.getElementById("global-search-keyword").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      loadGlobalSearch().catch((err) => showToast(err.message, "err"));
+    }
+  });
+  ["global-search-platform", "global-search-date", "global-search-sort"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", () => loadGlobalSearch().catch((err) => showToast(err.message, "err")));
+  });
+  document.getElementById("btn-global-search-reset").addEventListener("click", () => {
+    document.getElementById("global-search-keyword").value = "";
+    document.getElementById("global-search-platform").value = "";
+    document.getElementById("global-search-date").value = "";
+    document.getElementById("global-search-sort").value = "date";
+    loadGlobalSearch().catch((err) => showToast(err.message, "err"));
+  });
+  document.getElementById("global-search-list").addEventListener("click", (e) => {
+    const item = e.target.closest("[data-global-conv-id]");
+    if (item) viewGlobalConversation(Number(item.dataset.globalConvId)).catch((err) => showToast(err.message, "err"));
   });
 
   document.getElementById("btn-global-refresh").addEventListener("click", () => {
@@ -557,16 +752,25 @@
     e.preventDefault();
     const name = document.getElementById("acc-name").value.trim();
     const email = document.getElementById("acc-email").value.trim();
+    const reuseId = document.getElementById("acc-reuse-cookie")?.value || "";
     if (!name) return;
     try {
       await api("/api/accounts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email }),
+        body: JSON.stringify({
+          name,
+          email,
+          platform: currentPlatform,
+          reuse_cookie_from_id: reuseId ? Number(reuseId) : null,
+        }),
       });
       document.getElementById("acc-name").value = "";
       document.getElementById("acc-email").value = "";
-      showToast(`已新增账号 ${name}`);
+      if (document.getElementById("acc-reuse-cookie")) {
+        document.getElementById("acc-reuse-cookie").value = "";
+      }
+      showToast(`已新增 ${PLATFORM_NAMES[currentPlatform] || currentPlatform} 账号 ${name}`);
       await loadAccounts();
     } catch (err) {
       showToast(err.message, "err");
@@ -647,7 +851,10 @@
       const res = await api("/api/sync/trigger", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ account_id: val ? Number(val) : null }),
+        body: JSON.stringify({
+          account_id: val ? Number(val) : null,
+          platform: val ? null : currentPlatform,
+        }),
       });
       showToast(res.message);
       await loadSyncPage();
@@ -678,6 +885,7 @@
     }
     const fd = new FormData();
     fd.append("account_id", accountId);
+    fd.append("platform", currentPlatform);
     fd.append("file", file);
     btn.disabled = true;
     btn.textContent = "解析导入中...";
