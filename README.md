@@ -98,6 +98,7 @@ uv run gemini-sync-dashboard
 - [更新日志](CHANGELOG.md) — 版本历史与变更说明
 - [系统设计文档](docs/design.md) — 架构设计、模块说明与同步引擎机制
 - [开发者与 Agent 指南](AGENTS.md) — 项目结构与开发约定
+- [过程文档归档](docs/archive/README.md) — 历史调研、排查与审计记录
 
 ## 许可证
 

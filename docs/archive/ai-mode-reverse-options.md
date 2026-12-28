@@ -80,4 +80,4 @@
 - 按每批 `15` 条、冷却 `30` 分钟估算：`768 / 15 ≈ 52` 批，**后台静默运行约 26 小时即可零挑战绕过、低风险补全全部 768 条完整多轮回复与每轮引用来源**。
 
 ### 辅助方案（长期兜底）
-- 如未来挑战窗口进一步收紧，启用 [docs/ai-mode-client-sync.md](ai-mode-client-sync.md) 中的 **方案 A（浏览器扩展/油猴脚本同源回传 `POST /api/platforms/ai_mode/ingest`）**。
+- 如未来挑战窗口进一步收紧，启用 [docs/archive/ai-mode-client-sync.md](ai-mode-client-sync.md) 中的 **方案 A（浏览器扩展/油猴脚本同源回传 `POST /api/platforms/ai_mode/ingest`）**。
