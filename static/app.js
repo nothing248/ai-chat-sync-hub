@@ -137,13 +137,13 @@
   }
 
   async function checkAuthAndBoot() {
-    const st = await api("/api/auth/status", { skipAuthRedirect: true });
+    const st = await api("/api/auth/status", { skipAuthRedirect: true, cache: "no-store" });
     authEnabled = !!st.auth_enabled;
     isAuthenticated = !!st.authenticated;
     if (!st.auth_enabled || st.authenticated) {
       hideAuthOverlay();
-      loadOverview().catch((err) => showToast(err.message, "err"));
       loadSyncStatus().catch(() => {});
+      loadOverview().catch((err) => showToast(err.message, "err"));
       return;
     }
     showAuthOverlay(st.configured ? "login" : "setup");
@@ -733,18 +733,24 @@
 
   // 3. 同步管理
   let lastSyncRunning = false;
+  let syncStatusSeq = 0;
 
-  async function loadSyncStatus() {
-    const data = await api(`/api/sync/status?platform=${encodeURIComponent(currentPlatform)}`);
-    const st = data.state;
+  function applySyncState(st) {
+    if (!st || typeof st !== "object") return false;
     const isRunning = !!st.running;
+    const isStopping = isRunning && !!st.stop_requested;
     const justFinished = lastSyncRunning && !isRunning;
     lastSyncRunning = isRunning;
+
     const pill = document.getElementById("sidebar-sync-indicator");
-    const pillText = isRunning ? pillTextRunning(st.current_account || "") : pillTextIdle();
-    pill.textContent = pillText;
-    pill.title = tr("status.pill_title", "同步状态：{s}").replace("{s}", pillText);
-    pill.className = `status-pill ${isRunning ? "running" : "idle"}`;
+    if (pill) {
+      const pillText = isStopping
+        ? `${tr("status.stopping", "正在停止")}${st.current_account ? " " + st.current_account : ""}`
+        : (isRunning ? pillTextRunning(st.current_account || "") : pillTextIdle());
+      pill.textContent = pillText;
+      pill.title = tr("status.pill_title", "同步状态：{s}").replace("{s}", pillText);
+      pill.className = `status-pill ${isRunning ? "running" : "idle"}`;
+    }
 
     const syncBar = document.getElementById("global-sync-bar");
     if (syncBar) {
@@ -752,8 +758,8 @@
     }
     const badgeEl = document.getElementById("sync-state-badge");
     if (badgeEl) {
-      badgeEl.textContent = tr("status.running", "同步中");
-      badgeEl.className = "badge badge-info";
+      badgeEl.textContent = isStopping ? tr("status.stopping", "正在停止") : tr("status.running", "同步中");
+      badgeEl.className = `badge ${isStopping ? "badge-warn" : "badge-info"}`;
     }
     const runEl = document.getElementById("sync-state-running");
     if (runEl) {
@@ -774,15 +780,36 @@
       }
     }
     const msgEl = document.getElementById("sync-state-msg");
-    if (msgEl) msgEl.textContent = formatBackendMsg(st.last_message_code, st.last_message_params, st.last_message || tr("status.idle", "空闲"));
-    document.getElementById("btn-sync-stop")?.classList.toggle("hidden", !isRunning);
+    if (msgEl) {
+      msgEl.textContent = formatBackendMsg(st.last_message_code, st.last_message_params, st.last_message || tr("status.idle", "空闲"));
+    }
+    const stopBtn = document.getElementById("btn-sync-stop");
+    if (stopBtn) {
+      stopBtn.classList.toggle("hidden", !isRunning);
+      stopBtn.disabled = isStopping;
+      stopBtn.textContent = isStopping ? tr("sync.action.stopping", "停止中...") : tr("sync.action.stop", "停止");
+    }
+    return justFinished;
+  }
 
-    const sched = data.schedule;
-    document.getElementById("schedule-enabled").checked = !!sched.enabled;
-    document.getElementById("schedule-time").value = sched.time || "03:00";
-    document.getElementById("schedule-last-date").textContent = sched.last_scheduled_date
-      ? tr("sched.last_global_tpl", "上次全局触发日期：{d}").replace("{d}", sched.last_scheduled_date)
-      : tr("sched.last_global_none", "尚未触发过全局定时任务");
+  async function loadSyncStatus() {
+    const seq = ++syncStatusSeq;
+    const data = await api(`/api/sync/status?platform=${encodeURIComponent(currentPlatform)}`, { cache: "no-store" });
+    if (seq !== syncStatusSeq) return;
+    const st = data.state || {};
+    const justFinished = applySyncState(st);
+
+    const sched = data.schedule || {};
+    const schedEnabledEl = document.getElementById("schedule-enabled");
+    if (schedEnabledEl) schedEnabledEl.checked = !!sched.enabled;
+    const schedTimeEl = document.getElementById("schedule-time");
+    if (schedTimeEl) schedTimeEl.value = sched.time || "03:00";
+    const schedLastEl = document.getElementById("schedule-last-date");
+    if (schedLastEl) {
+      schedLastEl.textContent = sched.last_scheduled_date
+        ? tr("sched.last_global_tpl", "上次全局触发日期：{d}").replace("{d}", sched.last_scheduled_date)
+        : tr("sched.last_global_none", "尚未触发过全局定时任务");
+    }
 
     const globalHintEl = document.getElementById("account-schedule-global-hint");
     if (globalHintEl) {
@@ -1818,9 +1845,8 @@
       showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
       await loadSyncStatus();
     } catch (err) {
-      showToast(err.message, "err");
-    } finally {
       btn.disabled = false;
+      showToast(err.message, "err");
     }
   });
 
@@ -2374,7 +2400,7 @@
 
   // 定时轮询同步状态（轻量）
   setInterval(() => {
-    if (isAuthenticated) {
+    if (!authEnabled || isAuthenticated) {
       loadSyncStatus().catch(() => {});
       if (WORKSPACE_PAGES.has(currentPage) && currentPlatform === "ai_mode") {
         loadBackfillStatus().catch(() => {});

@@ -4,10 +4,10 @@ from __future__ import annotations
 import asyncio
 import re
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from app.db import get_all_settings, get_conn, set_settings
+from app.db import get_all_settings, get_conn, now_str, set_settings
 from app.logging_util import log_event
 from app.platforms import is_valid_platform
 from app.sync_engine import run_sync_job, sync_state
@@ -51,7 +51,8 @@ def _resolve_effective_schedule(row: dict, global_enabled: bool, global_time: st
 
 
 @router.get("/status")
-def get_status(platform: str | None = None):
+def get_status(response: Response, platform: str | None = None):
+    response.headers["Cache-Control"] = "no-store"
     settings = get_all_settings()
     global_enabled = settings.get("schedule_enabled", "false") == "true"
     global_time = (settings.get("schedule_time") or "03:00").strip()
@@ -110,6 +111,24 @@ async def trigger_sync(payload: TriggerRequest):
         event_code="sync_manual_requested",
         event_params={"target": target_label},
     )
+    sync_state.update(
+        {
+            "running": True,
+            "trigger_type": "manual",
+            "current_account": target_label,
+            "accounts_done": 0,
+            "accounts_total": 0,
+            "current_progress": 0,
+            "current_total": 0,
+            "batch_current": 0,
+            "batch_total": 0,
+            "started_at": now_str(),
+            "last_message": "准备同步...",
+            "last_message_code": "sync_started",
+            "last_message_params": {"target": target_label},
+            "stop_requested": False,
+        }
+    )
     asyncio.create_task(
         run_sync_job(
             account_id=payload.account_id,
@@ -123,6 +142,7 @@ async def trigger_sync(payload: TriggerRequest):
         "message": f"已启动后台同步任务（{target_label}）",
         "message_code": "sync_started",
         "message_params": {"target": target_label},
+        "state": dict(sync_state),
     }
 
 

@@ -137,7 +137,7 @@ def index():
     index_file = STATIC_DIR / "index.html"
     if not index_file.exists():
         return {"message": "Gemini Sync Dashboard API running"}
-    return FileResponse(str(index_file))
+    return FileResponse(str(index_file), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/health")
