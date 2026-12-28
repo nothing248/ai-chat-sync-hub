@@ -339,6 +339,11 @@
               <option value="new">新增</option>
               <option value="updated">已变更</option>
             </select>
+            <select id="conv-filter-completeness" title="完整性筛选">
+              <option value="">全部完整性</option>
+              <option value="complete">已完整同步</option>
+              <option value="incomplete">未同步完成</option>
+            </select>
             <input type="text" id="conv-filter-keyword" placeholder="搜索标题或 cid..." />
             <select id="conv-sort-field" title="排序字段">
               <option value="date">按日期</option>
@@ -383,6 +388,11 @@
               <option value="">全部平台</option>
               <option value="gemini">Gemini</option>
               <option value="ai_mode">Google AI Mode</option>
+            </select>
+            <select id="global-search-completeness" title="完整性筛选">
+              <option value="">全部完整性</option>
+              <option value="complete">已完整同步</option>
+              <option value="incomplete">未同步完成</option>
             </select>
             <input type="date" id="global-search-date" />
             <select id="global-search-sort" title="排序字段">

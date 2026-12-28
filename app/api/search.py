@@ -3,7 +3,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.conversations import SORT_COLUMN_MAP, SORT_ORDER_MAP, is_conversation_complete
+from app.api.conversations import (
+    SORT_COLUMN_MAP,
+    SORT_ORDER_MAP,
+    completeness_where_clause,
+    is_conversation_complete,
+)
 from app.db import get_conn
 from app.platforms import PLATFORMS, is_valid_platform
 
@@ -16,6 +21,7 @@ def global_search(
     platform: str | None = None,
     account_id: int | None = None,
     date: str | None = None,
+    completeness: str | None = None,
     sort: str = "date",
     order: str = "desc",
     limit: int = 50,
@@ -33,6 +39,9 @@ def global_search(
     if date:
         where.append("c.conv_date = ?")
         params.append(date.strip())
+    comp_clause = completeness_where_clause(completeness)
+    if comp_clause:
+        where.append(comp_clause)
     kw = (keyword or "").strip()
     if kw:
         like_kw = f"%{kw}%"

@@ -21,6 +21,15 @@ def is_conversation_complete(platform: str | None, extra_meta: str | None) -> bo
     except Exception:
         return False
 
+
+def completeness_where_clause(completeness: str | None) -> str:
+    val = (completeness or "").strip().lower()
+    if val == "complete":
+        return "(c.platform != 'ai_mode' OR c.extra_meta LIKE '%\"has_model_reply\": true%')"
+    if val == "incomplete":
+        return "(c.platform = 'ai_mode' AND (c.extra_meta IS NULL OR c.extra_meta NOT LIKE '%\"has_model_reply\": true%'))"
+    return ""
+
 SORT_COLUMN_MAP = {
     "date": "c.remote_timestamp",
     "title": "c.title COLLATE NOCASE",
@@ -39,6 +48,7 @@ def list_conversations(
     date: str | None = None,
     keyword: str | None = None,
     change_status: str | None = None,
+    completeness: str | None = None,
     sort: str = "date",
     order: str = "desc",
     limit: int = 100,
@@ -59,6 +69,9 @@ def list_conversations(
     if change_status in ("new", "updated"):
         where.append("c.change_status = ?")
         params.append(change_status)
+    comp_clause = completeness_where_clause(completeness)
+    if comp_clause:
+        where.append(comp_clause)
     if keyword:
         kw = f"%{keyword.strip()}%"
         where.append("(c.title LIKE ? OR c.cid LIKE ?)")

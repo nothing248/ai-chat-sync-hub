@@ -507,12 +507,14 @@
     const accId = document.getElementById("conv-filter-account").value;
     const date = document.getElementById("conv-filter-date").value;
     const chg = document.getElementById("conv-filter-change").value;
+    const comp = document.getElementById("conv-filter-completeness")?.value || "";
     const kw = document.getElementById("conv-filter-keyword").value.trim();
     const sortField = document.getElementById("conv-sort-field").value || "date";
     params.set("platform", currentPlatform);
     if (accId) params.set("account_id", accId);
     if (date) params.set("date", date);
     if (chg) params.set("change_status", chg);
+    if (comp) params.set("completeness", comp);
     if (kw) params.set("keyword", kw);
     params.set("sort", sortField);
     params.set("order", convSortOrder);
@@ -712,10 +714,12 @@
     const params = new URLSearchParams();
     const kw = document.getElementById("global-search-keyword").value.trim();
     const plat = document.getElementById("global-search-platform").value;
+    const comp = document.getElementById("global-search-completeness")?.value || "";
     const date = document.getElementById("global-search-date").value;
     const sort = document.getElementById("global-search-sort").value || "date";
     if (kw) params.set("keyword", kw);
     if (plat) params.set("platform", plat);
+    if (comp) params.set("completeness", comp);
     if (date) params.set("date", date);
     params.set("sort", sort);
     params.set("order", globalSortOrder);
@@ -838,7 +842,7 @@
       loadGlobalSearch({ reset: true });
     }
   });
-  ["global-search-platform", "global-search-date", "global-search-sort"].forEach((id) => {
+  ["global-search-platform", "global-search-completeness", "global-search-date", "global-search-sort"].forEach((id) => {
     document.getElementById(id).addEventListener("change", () => loadGlobalSearch({ reset: true }));
   });
   document.getElementById("btn-global-search-order").addEventListener("click", () => {
@@ -849,6 +853,7 @@
   document.getElementById("btn-global-search-reset").addEventListener("click", () => {
     document.getElementById("global-search-keyword").value = "";
     document.getElementById("global-search-platform").value = "";
+    document.getElementById("global-search-completeness").value = "";
     document.getElementById("global-search-date").value = "";
     document.getElementById("global-search-sort").value = "date";
     globalSortOrder = "desc";
@@ -1080,7 +1085,7 @@
     btn.textContent = convSortOrder === "asc" ? "↑ 升序" : "↓ 降序";
   }
 
-  ["conv-filter-account", "conv-filter-date", "conv-filter-change", "conv-sort-field"].forEach((id) => {
+  ["conv-filter-account", "conv-filter-date", "conv-filter-change", "conv-filter-completeness", "conv-sort-field"].forEach((id) => {
     document.getElementById(id).addEventListener("change", () => loadConversations({ reset: true }));
   });
   document.getElementById("btn-conv-sort-order").addEventListener("click", () => {
@@ -1092,6 +1097,7 @@
     document.getElementById("conv-filter-account").value = "";
     document.getElementById("conv-filter-date").value = "";
     document.getElementById("conv-filter-change").value = "";
+    document.getElementById("conv-filter-completeness").value = "";
     document.getElementById("conv-filter-keyword").value = "";
     document.getElementById("conv-sort-field").value = "date";
     convSortOrder = "desc";
