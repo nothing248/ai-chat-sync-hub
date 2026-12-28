@@ -36,6 +36,19 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _parse_iso_ts(value: str | None) -> float:
+    raw = (value or "").strip()
+    if not raw:
+        return 0.0
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return 0.0
+
+
 def _mask_token(token: str) -> str:
     t = (token or "").strip()
     if not t:
@@ -436,8 +449,9 @@ async def sync_github_account(
 
     with get_conn() as conn:
         cur = conn.execute(
-            "INSERT INTO sync_runs (account_id, trigger_type, status, started_at) VALUES (?, ?, 'running', ?)",
-            (account_id, trigger_type, started_at),
+            """INSERT INTO sync_runs (platform, account_id, account_name, trigger_type, status, started_at)
+               VALUES ('github', ?, ?, ?, 'running', ?)""",
+            (account_id, account_name, trigger_type, started_at),
         )
         run_id = int(cur.lastrowid)
 
@@ -503,13 +517,13 @@ async def sync_github_account(
 
         with get_conn() as conn:
             existing_rows = conn.execute(
-                "SELECT id, cid, remote_timestamp, file_path FROM conversations WHERE account_id = ? AND platform = 'github'",
+                "SELECT id, cid, remote_timestamp, file_path, extra_meta FROM conversations WHERE account_id = ? AND platform = 'github'",
                 (account_id,),
             ).fetchall()
         existing = {r["cid"]: dict(r) for r in existing_rows}
 
         # 仅对新增或 pushed_at 有更新的公开仓库计入本批配额（有更新才更新）
-        to_fetch: list[tuple[dict[str, Any], dict[str, Any] | None, str, str, str]] = []
+        to_fetch: list[tuple[dict[str, Any], dict[str, Any] | None, str, str, float, str]] = []
         for repo in public_repos:
             full_name = repo.get("full_name") or ""
             if not full_name:
@@ -518,13 +532,22 @@ async def sync_github_account(
             if cid.lower() in deleted_cids:
                 unchanged += 1
                 continue
-            pushed_at = (repo.get("pushed_at") or repo.get("updated_at") or "")[:19].replace("T", " ")
+            raw_pushed = repo.get("pushed_at") or repo.get("updated_at") or ""
+            pushed_at = raw_pushed[:19].replace("T", " ")
+            remote_ts = _parse_iso_ts(raw_pushed)
             conv_date = pushed_at[:10] if pushed_at else _utc_now()[:10]
             prev = existing.get(cid)
-            if prev and prev.get("remote_timestamp") == pushed_at and prev.get("file_path") and Path(prev["file_path"]).exists():
-                unchanged += 1
-                continue
-            to_fetch.append((repo, prev, cid, pushed_at, conv_date))
+            if prev and prev.get("file_path") and Path(prev["file_path"]).exists():
+                prev_ts = prev.get("remote_timestamp")
+                same_ts = False
+                if isinstance(prev_ts, (int, float)) and remote_ts > 0:
+                    same_ts = abs(float(prev_ts) - remote_ts) <= 1e-6
+                elif prev_ts == pushed_at:
+                    same_ts = True
+                if same_ts:
+                    unchanged += 1
+                    continue
+            to_fetch.append((repo, prev, cid, pushed_at, remote_ts, conv_date))
 
         targets = to_fetch[:batch_limit]
         remaining_pending = max(0, len(to_fetch) - len(targets))
@@ -537,7 +560,7 @@ async def sync_github_account(
                 event_params={"account": account_name, "batch": len(targets), "pending": len(to_fetch), "deferred": remaining_pending},
             )
 
-        for idx, (repo, prev, cid, pushed_at, conv_date) in enumerate(targets, 1):
+        for idx, (repo, prev, cid, pushed_at, remote_ts, conv_date) in enumerate(targets, 1):
             if sync_state and sync_state.get("stop_requested"):
                 status = "partial"
                 break
@@ -565,6 +588,7 @@ async def sync_github_account(
                 fpath = out_dir / fname
                 fpath.write_text(md, encoding="utf-8")
 
+                content_hash = hashlib.sha256(md.encode("utf-8")).hexdigest()[:16]
                 meta = {
                     "repo": full_name,
                     "url": repo.get("html_url") or "",
@@ -573,7 +597,9 @@ async def sync_github_account(
                     "stars": repo.get("stargazers_count") or 0,
                     "forks": repo.get("forks_count") or 0,
                     "language": repo.get("language") or "",
+                    "pushed_at": pushed_at,
                     "summary_source": wiki_source,
+                    "content_hash": content_hash,
                     "has_model_reply": deepwiki_indexed,
                 }
                 title = full_name
@@ -582,15 +608,14 @@ async def sync_github_account(
                         conn.execute(
                             """UPDATE conversations
                                SET title=?, conv_date=?, remote_timestamp=?, turn_count=?, file_path=?,
-                                   content_hash=?, last_change_status='updated', last_synced_at=?, extra_meta=?
+                                   change_status='updated', last_synced_at=?, extra_meta=?, deleted_at=''
                                WHERE id=?""",
                             (
                                 title,
                                 conv_date,
-                                pushed_at,
+                                remote_ts,
                                 1,
                                 str(fpath),
-                                hashlib.sha256(md.encode("utf-8")).hexdigest()[:16],
                                 now_ts,
                                 json.dumps(meta, ensure_ascii=False),
                                 prev["id"],
@@ -600,19 +625,19 @@ async def sync_github_account(
                     else:
                         conn.execute(
                             """INSERT INTO conversations
-                               (account_id, platform, cid, title, conv_date, remote_timestamp, turn_count,
-                                file_path, content_hash, last_change_status, last_synced_at, extra_meta)
-                               VALUES (?, 'github', ?, ?, ?, ?, 1, ?, ?, 'new', ?, ?)""",
+                               (platform, account_id, cid, title, is_pinned, remote_timestamp, conv_date,
+                                file_path, turn_count, change_status, extra_meta, first_synced_at, last_synced_at)
+                               VALUES ('github', ?, ?, ?, 0, ?, ?, ?, 1, 'new', ?, ?, ?)""",
                             (
                                 account_id,
                                 cid,
                                 title,
+                                remote_ts,
                                 conv_date,
-                                pushed_at,
                                 str(fpath),
-                                hashlib.sha256(md.encode("utf-8")).hexdigest()[:16],
-                                now_ts,
                                 json.dumps(meta, ensure_ascii=False),
+                                now_ts,
+                                now_ts,
                             ),
                         )
                         added += 1
