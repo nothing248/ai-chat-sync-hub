@@ -606,17 +606,38 @@ body {
 
 .inline-form input[type="text"],
 .inline-form input[type="date"],
+.inline-form input[type="time"],
 .inline-form input[type="number"],
 .inline-form select {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
+  font-family: inherit;
   font-size: 14px;
   min-width: 150px;
   min-height: 38px;
   background: var(--surface);
   color: var(--text);
   box-sizing: border-box;
+}
+
+.inline-form input[type="time"],
+.field input[type="time"],
+.acc-sched-time {
+  font-family: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  min-height: 38px;
+  background: var(--surface);
+  color: var(--text);
+  box-sizing: border-box;
+}
+
+.inline-form input[type="time"] {
+  min-width: 120px;
 }
 
 .inline-form input[type="number"].port-input,
@@ -1582,6 +1603,7 @@ body {
 
   .inline-form input[type="text"],
   .inline-form input[type="date"],
+  .inline-form input[type="time"],
   .inline-form input[type="number"],
   .inline-form input[type="file"],
   .inline-form select,
@@ -1589,7 +1611,8 @@ body {
   .inline-form a,
   #storage-root-input,
   .inline-form input[type="number"].port-input,
-  #cli-host-port {
+  #cli-host-port,
+  .field input[type="time"] {
     width: 100%;
     min-width: 0;
     max-width: none;
