@@ -7,7 +7,7 @@
     storage: "存储设置",
     trash: "回收站与名单",
     notify: "推送设置",
-    "cookie-guide": "Cookie 与导出引导",
+    "cookie-guide": "使用引导",
     logs: "日志查看",
     search: "全局跨平台搜索",
     cli: "SSH 主机管理",
@@ -306,6 +306,7 @@
     web_platforms: false,
     agent_platforms: false,
     settings: true,
+    help: true,
   };
 
   function readSidebarCollapsed() {
