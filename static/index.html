@@ -151,6 +151,7 @@
         </div>
         <div class="topbar-right">
           <div id="sidebar-sync-indicator" class="status-pill idle" title="同步状态：空闲">空闲</div>
+          <button id="btn-topbar-lang" type="button" class="btn-icon-topbar topbar-lang-btn" title="切换语言 (中 / EN)" aria-label="切换语言">EN</button>
           <div class="topbar-menu-wrap">
             <button id="btn-topbar-settings" type="button" class="btn-icon-topbar" data-topbar-menu="topbar-settings-dropdown" title="设置" aria-label="设置" aria-expanded="false">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
@@ -162,13 +163,6 @@
               <button type="button" class="topbar-dropdown-item" data-goto="trash" data-i18n="nav.trash">回收站</button>
               <button type="button" class="topbar-dropdown-item" data-goto="notify" data-i18n="nav.notify">消息推送</button>
               <button type="button" class="topbar-dropdown-item" data-goto="logs" data-i18n="nav.logs">运行日志</button>
-              <div class="topbar-dropdown-lang">
-                <label for="lang-select" class="small muted" data-i18n="lang.label">显示语言</label>
-                <select id="lang-select" aria-label="显示语言">
-                  <option value="zh-CN">简体中文</option>
-                  <option value="en-US">English</option>
-                </select>
-              </div>
             </div>
           </div>
           <div class="topbar-menu-wrap">
@@ -269,17 +263,17 @@
             <table class="table">
               <thead>
                 <tr>
-                  <th>ID</th>
-                  <th>账号</th>
-                  <th>触发方式</th>
-                  <th>状态</th>
-                  <th>开始时间</th>
-                  <th>新增/变更/未变/失败</th>
-                  <th>备注/失败原因</th>
+                  <th data-i18n="th.id">ID</th>
+                  <th data-i18n="th.account">账号</th>
+                  <th data-i18n="th.trigger">触发方式</th>
+                  <th data-i18n="th.status">状态</th>
+                  <th data-i18n="th.started_at">开始时间</th>
+                  <th data-i18n="th.summary_counts">新增/变更/未变/失败</th>
+                  <th data-i18n="th.reason">备注/失败原因</th>
                 </tr>
               </thead>
               <tbody id="overview-runs-body">
-                <tr><td colspan="7" class="empty-cell">暂无同步记录</td></tr>
+                <tr><td colspan="7" class="empty-cell" data-i18n="overview.empty_runs">暂无同步记录</td></tr>
               </tbody>
             </table>
           </div>
@@ -328,11 +322,11 @@
       <section id="page-accounts" class="page">
         <div class="card">
           <div class="card-header">
-            <h2>新增账号</h2>
+            <h2 data-i18n="accounts.add.title">新增账号</h2>
           </div>
           <form id="form-add-account" class="inline-form">
-            <input type="text" id="acc-name" placeholder="账号名称（必填，如 my-account）" required />
-            <input type="text" id="acc-email" placeholder="邮箱标识（选填，如 user@gmail.com）" />
+            <input type="text" id="acc-name" data-i18n-placeholder="accounts.add.name_ph" placeholder="账号名称（必填，如 my-account）" required />
+            <input type="text" id="acc-email" data-i18n-placeholder="accounts.add.email_ph" placeholder="邮箱标识（选填，如 user@gmail.com）" />
             <select id="acc-reuse-cookie" title="可选：复用已有账号的 Google Cookie">
               <option value="">不复用（稍后上传 Cookie）</option>
             </select>
@@ -353,25 +347,25 @@
 
         <div class="card">
           <div class="card-header">
-            <h2>账号列表</h2>
-            <span id="accounts-table-note" class="muted">Cookie 文件以 600 权限存储，页面永不回显 cookie 值</span>
+            <h2 data-i18n="accounts.list.title">账号列表</h2>
+            <span id="accounts-table-note" class="muted" data-i18n="accounts.list.note">Cookie 文件以 600 权限存储，页面永不回显 cookie 值</span>
           </div>
           <div class="table-wrap">
             <table class="table">
               <thead>
                 <tr>
-                  <th>名称</th>
-                  <th>邮箱标识</th>
-                  <th>启用</th>
-                  <th data-cookie-col="1">Cookie</th>
-                  <th data-cookie-col="1">检测状态</th>
-                  <th>会话数</th>
-                  <th>最近同步</th>
-                  <th>操作</th>
+                  <th data-i18n="th.name">名称</th>
+                  <th data-i18n="th.email">邮箱标识</th>
+                  <th data-i18n="th.enabled">启用</th>
+                  <th data-cookie-col="1" data-i18n="th.cookie">Cookie</th>
+                  <th data-cookie-col="1" data-i18n="th.check_status">检测状态</th>
+                  <th data-i18n="th.conv_count">会话数</th>
+                  <th data-i18n="th.last_sync">最近同步</th>
+                  <th data-i18n="th.actions">操作</th>
                 </tr>
               </thead>
               <tbody id="accounts-body">
-                <tr><td colspan="8" class="empty-cell">暂无账号，请先添加账号</td></tr>
+                <tr><td colspan="8" class="empty-cell" data-i18n="accounts.empty">暂无账号，请先添加账号</td></tr>
               </tbody>
             </table>
           </div>
@@ -382,7 +376,7 @@
       <section id="page-sync" class="page">
         <div class="card">
           <div class="card-header">
-            <h2>本平台账号定时计划</h2>
+            <h2 data-i18n="sync.schedule.platform_title">本平台账号定时计划</h2>
           </div>
           <div id="account-schedule-global-hint" class="muted small" style="margin-bottom:10px;">全局默认：加载中...</div>
           <div id="account-schedules-list" class="stack-form">
@@ -410,28 +404,28 @@
 
         <div class="card">
           <div class="card-header">
-            <h2>同步历史</h2>
+            <h2 data-i18n="sync.history.title">同步历史</h2>
           </div>
           <div class="table-wrap">
             <table class="table">
               <thead>
                 <tr>
-                  <th>ID</th>
-                  <th>账号</th>
-                  <th>触发</th>
-                  <th>状态</th>
-                  <th>开始时间</th>
-                  <th>结束时间</th>
-                  <th>列表总数</th>
-                  <th>新增</th>
-                  <th>变更</th>
-                  <th>未变</th>
-                  <th>失败</th>
-                  <th>失败原因</th>
+                  <th data-i18n="th.id">ID</th>
+                  <th data-i18n="th.account">账号</th>
+                  <th data-i18n="th.trigger">触发</th>
+                  <th data-i18n="th.status">状态</th>
+                  <th data-i18n="th.started_at">开始时间</th>
+                  <th data-i18n="th.finished_at">结束时间</th>
+                  <th data-i18n="th.total_found">列表总数</th>
+                  <th data-i18n="th.added">新增</th>
+                  <th data-i18n="th.updated">变更</th>
+                  <th data-i18n="th.unchanged">未变</th>
+                  <th data-i18n="th.failed">失败</th>
+                  <th data-i18n="th.fail_reason">失败原因</th>
                 </tr>
               </thead>
               <tbody id="sync-history-body">
-                <tr><td colspan="12" class="empty-cell">暂无同步历史</td></tr>
+                <tr><td colspan="12" class="empty-cell" data-i18n="sync.history.empty">暂无同步历史</td></tr>
               </tbody>
             </table>
           </div>
@@ -456,7 +450,7 @@
               <option value="complete">已完整同步</option>
               <option value="incomplete">未同步完成</option>
             </select>
-            <input type="text" id="conv-filter-keyword" placeholder="搜索标题或 cid..." />
+            <input type="text" id="conv-filter-keyword" data-i18n-placeholder="conv.search_ph" placeholder="搜索标题或 cid..." />
             <select id="conv-sort-field" title="排序字段">
               <option value="date">按日期</option>
               <option value="title">按标题</option>
@@ -508,7 +502,7 @@
       <section id="page-search" class="page">
         <div class="card">
           <div class="inline-form">
-            <input type="text" id="global-search-keyword" placeholder="输入关键词搜索全平台标题或 cid..." style="flex:1; min-width:220px;" />
+            <input type="text" id="global-search-keyword" data-i18n-placeholder="search.input_ph" placeholder="输入关键词搜索全平台标题或 cid..." style="flex:1; min-width:220px;" />
             <select id="global-search-platform">
               <option value="">全部平台</option>
               <option value="gemini">Gemini</option>
@@ -587,20 +581,20 @@
 
         <div class="card">
           <div class="card-header">
-            <h2>每日定时计划（全局默认）</h2>
-            <span class="muted small">未单独配置的账号将继承此默认值；单账号独立开关请在各平台「同步」页设置</span>
+            <h2 data-i18n="sync.schedule.global_title">每日定时计划（全局默认）</h2>
+            <span class="muted small" data-i18n="sync.schedule.global_desc">未单独配置的账号将继承此默认值；单账号独立开关请在各平台「同步」页设置</span>
           </div>
           <form id="form-schedule" class="stack-form" style="max-width:460px;">
             <label class="switch-row">
               <input type="checkbox" id="schedule-enabled" />
-              <span>全局默认启用每日自动同步</span>
+              <span data-i18n="sync.schedule.global_enable">全局默认启用每日自动同步</span>
             </label>
             <label class="field">
-              <span>全局默认执行时间（服务器本地时间 24 小时制）</span>
+              <span data-i18n="sync.schedule.global_time">全局默认执行时间（服务器本地时间 24 小时制）</span>
               <input type="time" id="schedule-time" value="03:00" required />
             </label>
             <div class="muted small" id="schedule-last-date"></div>
-            <button type="submit" class="btn btn-primary">保存全局默认</button>
+            <button type="submit" class="btn btn-primary" data-i18n="sync.schedule.global_save">保存全局默认</button>
           </form>
         </div>
 
@@ -656,7 +650,7 @@
       <section id="page-cli" class="page">
         <div class="card">
           <div class="card-header">
-            <h2>全局 SSH 主机列表（增删改共用）</h2>
+            <h2 data-i18n="cli.title">全局 SSH 主机列表（增删改共用）</h2>
             <span class="muted small">在此统一维护远程主机，各 Agent CLI 平台工作区可直接下拉共用；同步操作请前往对应平台账户内执行</span>
           </div>
           <form id="form-cli-add-host" class="inline-form" style="margin-bottom:14px;">
@@ -693,7 +687,7 @@
       <section id="page-trash" class="page">
         <div class="card">
           <div class="card-header">
-            <h2>回收站（已软删会话）</h2>
+            <h2 data-i18n="trash.title">回收站（已软删会话）</h2>
             <span id="trash-total-label" class="muted">共 0 条</span>
           </div>
           <div class="table-wrap">
@@ -717,7 +711,7 @@
 
         <div class="card">
           <div class="card-header">
-            <h2>删除名单（防同步 / Takeout 拉回）</h2>
+            <h2 data-i18n="blocklist.title">删除名单（防同步 / Takeout 拉回）</h2>
             <span id="blocklist-total-label" class="muted">共 0 条</span>
           </div>
           <div class="table-wrap">
@@ -744,7 +738,7 @@
       <section id="page-notify" class="page">
         <div class="card">
           <div class="card-header">
-            <h2>Telegram 推送配置</h2>
+            <h2 data-i18n="notify.title">Telegram 推送配置</h2>
             <span class="muted">凭证保存至 ~/.config/notify/（600 权限）</span>
           </div>
           <form id="form-notify" class="stack-form" style="max-width:560px;">
@@ -992,7 +986,7 @@ uv run --with browser-cookie3 python export_gemini_cookies.py --platform chatgpt
         </div>
         <div class="card">
           <div class="card-header">
-            <h2>运行日志</h2>
+            <h2 data-i18n="logs.title">运行日志</h2>
             <span id="log-count" class="muted">0 条</span>
           </div>
           <div id="log-viewer" class="log-viewer">暂无日志</div>

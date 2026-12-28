@@ -78,11 +78,11 @@
   if (window.gsdI18n) {
     window.gsdI18n.applyI18n(document);
   }
-  document.getElementById("lang-select")?.addEventListener("change", (e) => {
-    const lang = e.target.value;
+  document.getElementById("btn-topbar-lang")?.addEventListener("click", () => {
     if (window.gsdI18n) {
-      window.gsdI18n.setLang(lang);
+      window.gsdI18n.toggleLang();
       updatePageTitle(currentPage);
+      refreshCurrentPage();
       loadSyncStatus().catch(() => {});
       showToast(tr("lang.switched", "Language updated"));
     }
@@ -175,15 +175,15 @@
 
   function badgeForStatus(status) {
     const map = {
-      valid: ["有效", "badge-ok"],
-      success: ["成功", "badge-ok"],
-      new: ["新增", "badge-info"],
-      updated: ["已变更", "badge-warn"],
-      partial: ["部分成功", "badge-warn"],
-      running: ["运行中", "badge-info"],
-      unchecked: ["待检测", "badge-muted"],
-      missing: ["未上传", "badge-muted"],
-      invalid: ["已失效", "badge-err"],
+      valid: [tr("status.valid", "有效"), "badge-ok"],
+      success: [tr("status.success", "成功"), "badge-ok"],
+      new: [tr("th.added", "新增"), "badge-info"],
+      updated: [tr("th.updated", "已变更"), "badge-warn"],
+      partial: [tr("status.partial", "部分成功"), "badge-warn"],
+      running: [tr("status.running", "运行中"), "badge-info"],
+      unchecked: [tr("status.unchecked", "待检测"), "badge-muted"],
+      missing: [tr("status.missing", "未上传"), "badge-muted"],
+      invalid: [tr("status.invalid", "已失效"), "badge-err"],
       error: ["异常", "badge-err"],
       failed: ["失败", "badge-err"],
       cookie_invalid: ["Cookie失效", "badge-err"],
@@ -508,7 +508,7 @@
                 <div class="platform-card-title">${esc(p.name)}</div>
                 <div class="muted small">${esc(p.description)}</div>
               </div>
-              <span class="btn btn-sm btn-secondary">进入工作区</span>
+              <span class="btn btn-sm btn-secondary">${tr("ws.action.enter", "进入工作区")}</span>
             </div>
             <div class="platform-card-metrics">
               <div><div class="metric-num">${s.accounts_total || 0}</div><div class="metric-lbl">账号（有效 ${s.accounts_valid || 0}）</div></div>
@@ -548,7 +548,7 @@
 
     const tbody = document.getElementById("overview-runs-body");
     if (!data.recent_runs.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">暂无同步记录</td></tr>';
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">${tr("overview.empty_runs", "暂无同步记录")}</td></tr>`;
       return;
     }
     tbody.innerHTML = data.recent_runs
@@ -645,12 +645,12 @@
             <div class="muted small">${esc(a.cookie_message || "")}</div>
           </td>`;
         const actionsHtml = cliMode
-          ? `<button class="btn btn-sm btn-primary" data-act="sync-cli" data-id="${a.id}">${a.source_mode === "ssh" ? "SSH拉取同步" : "本地发现同步"}</button>
-             <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">删除</button>`
-          : `<button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">传 Cookie</button>
-             <button class="btn btn-sm btn-secondary" data-act="check" data-id="${a.id}">检测</button>
-             <button class="btn btn-sm btn-primary" data-act="sync" data-id="${a.id}">同步</button>
-             <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">删除</button>`;
+          ? `<button class="btn btn-sm btn-primary" data-act="sync-cli" data-id="${a.id}">${a.source_mode === "ssh" ? tr("accounts.btn.sync_cli_ssh", "SSH拉取同步") : tr("accounts.btn.sync_cli_local", "本地发现同步")}</button>
+             <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">${tr("accounts.btn.delete", "删除")}</button>`
+          : `<button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">${tr("accounts.btn.upload", "传 Cookie")}</button>
+             <button class="btn btn-sm btn-secondary" data-act="check" data-id="${a.id}">${tr("accounts.btn.check", "检测")}</button>
+             <button class="btn btn-sm btn-primary" data-act="sync" data-id="${a.id}">${tr("accounts.btn.sync", "同步")}</button>
+             <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">${tr("accounts.btn.delete", "删除")}</button>`;
         const cliSourceBadge = cliMode
           ? (a.source_mode === "ssh" && a.remote_host
               ? `<div class="muted small">SSH: ${esc(a.remote_host.username)}@${esc(a.remote_host.host)}:${esc(a.remote_host.port)}${a.remote_host.has_key ? " · 密钥" : ""}</div>`
@@ -662,7 +662,7 @@
           <td class="muted">${esc(a.email || "-")}</td>
           <td>
             <button class="btn btn-sm ${a.enabled ? "btn-secondary" : "btn-primary"}" data-act="toggle" data-id="${a.id}" data-enabled="${a.enabled}">
-              ${a.enabled ? "已启用" : "已停用"}
+              ${a.enabled ? tr("status.enabled", "已启用") : tr("status.disabled", "已停用")}
             </button>
           </td>
           ${cookieCols}
@@ -797,7 +797,7 @@
     const tbody = document.getElementById("sync-history-body");
     if (!tbody) return;
     if (!history.length) {
-      tbody.innerHTML = '<tr><td colspan="12" class="empty-cell">暂无同步历史</td></tr>';
+      tbody.innerHTML = `<tr><td colspan="12" class="empty-cell">${tr("sync.history.empty", "暂无同步历史")}</td></tr>`;
       return;
     }
     tbody.innerHTML = history

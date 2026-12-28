@@ -472,6 +472,12 @@ body {
   background: #f1f5f9;
 }
 
+.topbar-lang-btn {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
 .topbar-avatar-btn {
   border-radius: 999px;
   padding: 0;
