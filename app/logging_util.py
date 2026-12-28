@@ -45,6 +45,89 @@ def setup_logging() -> logging.Logger:
     return logger
 
 
+_EN_LOG_TEMPLATES: dict[str, str] = {
+    "account_cookie_uploaded": "Account {account} uploaded/updated cookies ({count} entries)",
+    "account_created": "Account created [{platform}] ({source}): {name}",
+    "account_deleted": "Deleted account {account}",
+    "account_toggled": "Account {account} toggled (enabled={enabled})",
+    "aimode_folwr_fallback": "folwr fetch error (saved summary) mtid={mtid}: {error}",
+    "aimode_folwr_paused": "search/folwr hit {reason}; remaining threads saved as summaries",
+    "aimode_schema_drift": "Skipped ListThreads entry with suspected schema drift",
+    "app_started": "Multi-Platform Sync Hub started on {host}:{port}",
+    "app_stopped": "Multi-Platform Sync Hub stopped",
+    "auth_login_failed": "Login failed: incorrect password",
+    "auth_login_ok": "Admin signed in",
+    "auth_password_changed": "Admin password changed; other sessions revoked",
+    "auth_setup_done": "Initial admin password configured and signed in",
+    "backfill_finished_log": "AI Mode backfill finished: filled {filled}, failed {failed}, target {target}, rate_limited={rate_limited}",
+    "backfill_item_failed": "Backfill failed for mtid={mtid}: {error}",
+    "backfill_login_invalid": "Backfill aborted: login session invalid",
+    "backfill_paused_challenge": "Backfill paused at {idx}/{total} due to {reason} ({filled} filled)",
+    "backfill_rate_limited": "Backfill listing hit HTTP 429; stopped pagination",
+    "backfill_started_log": "Started backfilling {account} replies ({pending} pending, delay {delay}s)",
+    "backup_exported": "Full backup exported {file} (cookies={cookies}, exports={exports})",
+    "backup_restored": "Backup restore completed: db={db}, cookies={cookies}, exports={exports}, rollback={rollback}",
+    "blocklist_revoked": "Removed from blocklist [{platform}] {cid}",
+    "cli_import_done": "Agent CLI import completed (device={device}): found={found} add={added} upd={updated} unch={unchanged} fail={failed}",
+    "cli_ssh_pulled": "SSH pull completed for host={host}: {detail}",
+    "cli_sync_failed": "Agent CLI account {account} [{platform}] sync failed: {error}",
+    "cli_sync_finished": "Agent CLI account {account} [{platform}] ({source}) finished ({status}): added {added}, updated {updated}, unchanged {unchanged}, failed {failed}",
+    "cookie_checked": "Account {account} cookie check result: {status}",
+    "daemon_error": "Backfill daemon error: {detail}",
+    "daemon_resume_failed": "Failed to auto-resume backfill daemon: {error}",
+    "daemon_resumed": "Detected unfinished cooling backfill task; daemon auto-resumed",
+    "export_import_done": "[{platform}] Data Export import complete: total {total}, added {added}, updated {updated}, skipped {skipped}, failed {failed}",
+    "export_item_failed": "[{platform}] Failed to import conversation {cid}: {error}",
+    "export_item_skipped": "[{platform}] Skipped malformed export item: {error}",
+    "fetch_http_warn": "Fetching conversation {cid} returned HTTP {status}",
+    "keepalive_ok": "[{provider}] Accounts [{accounts}] keepalive succeeded",
+    "keepalive_rotate_error": "RotateCookies request error: {error}",
+    "keepalive_warn": "[{provider}] Accounts [{accounts}] keepalive warning",
+    "notify_config_updated": "Telegram notification settings updated",
+    "notify_error": "Telegram notification error ({event_type}): {error}",
+    "notify_failed": "Telegram notification failed ({event_type}): {error}",
+    "notify_sent": "Telegram notification sent ({event_type})",
+    "probe_ok": "Account {account} [{platform}] probe succeeded (client={client})",
+    "schedule_account_updated": "Account [{platform}] {account} schedule updated: time={time}",
+    "schedule_global_updated": "Global default schedule updated: enabled={enabled}, time={time}",
+    "scheduler_error": "Scheduler error: {error}",
+    "scheduler_started": "Scheduler & cookie keepalive started (per-account schedules enabled)",
+    "scheduler_stopped": "Scheduler stopped",
+    "scheduler_triggered": "Account {account} reached schedule {time}; triggering sync",
+    "storage_exported": "Exported {count} files -> {file}",
+    "storage_migrated": "Storage migration/repair completed (moved={moved}, repaired={repaired})",
+    "storage_root_updated": "Storage root updated to: {path}",
+    "sync_aborted": "Account {account} sync aborted manually ({done}/{total})",
+    "sync_account_failed": "Account {account} sync failed [{category}]: {error}",
+    "sync_account_finished": "Finished syncing [{platform}] account {account} ({status}): added {added}, updated {updated}, unchanged {unchanged}, failed {failed}, total {total}",
+    "sync_account_started": "Started syncing [{platform}] account {account} (trigger={trigger}, run_id={run_id})",
+    "sync_discovered": "Account {account} found {total} conversations; {pending} to check",
+    "sync_early_stop": "Account {account} [{platform}] hit unchanged page; stopped pagination early",
+    "sync_item_failed": "Account {account} failed to fetch conversation ({cid}): {error}",
+    "sync_manual_requested": "Manual sync requested: {target}",
+    "sync_retry": "{label} failed (attempt {attempt}/{max_attempts}, category={category}); retrying in {wait}s: {error}",
+    "sync_skip_running": "A sync job is already running; skipped duplicate trigger",
+    "sync_stop_requested": "Stop sync requested; will abort after current conversation",
+    "sync_warning": "[{platform}] {detail}",
+    "takeout_import_done": "[{platform}] Takeout import complete: total {total}, added {added}, skipped {skipped}, failed {failed}",
+    "takeout_item_failed": "Takeout import failed for {cid}: {error}",
+    "trash_batch_deleted": "Batch deleted {count} conversations (permanent={permanent})",
+    "trash_danger_purge": "Bulk purge completed (scope={scope}, count={count}, blocklisted={blocklisted})",
+    "trash_purged": "Permanently deleted conversation [{platform}] {title} ({cid})",
+    "trash_restored": "Restored conversation from Trash [{platform}] {title} ({cid})",
+    "trash_soft_deleted": "Moved conversation to Trash [{platform}] {title} ({cid})",
+}
+
+
+def _format_en_log(event_code: str, event_params: dict[str, Any] | None, fallback: str) -> str:
+    tpl = _EN_LOG_TEMPLATES.get(event_code)
+    if not tpl:
+        return fallback
+    out = tpl
+    for k, v in (event_params or {}).items():
+        out = out.replace(f"{{{k}}}", str(v if v is not None else ""))
+    return out
+
 def log_event(
     level: str,
     source: str,
@@ -57,11 +140,12 @@ def log_event(
     logger = setup_logging()
     lvl = level.upper()
     ts = utc_now_iso()
+    en_message = _format_en_log(event_code, event_params, message)
     entry = {
         "timestamp": ts,
         "level": lvl,
         "source": source,
-        "message": message,
+        "message": en_message,
         "event_code": event_code or "",
         "event_params": event_params or {},
     }
@@ -70,12 +154,12 @@ def log_event(
 
     log_fn = getattr(logger, lvl.lower(), logger.info)
     code_prefix = f"({event_code}) " if event_code else ""
-    log_fn(f"[{source}] {code_prefix}{message}")
+    log_fn(f"[{source}] {code_prefix}{en_message}")
 
     try:
         from app.db import insert_log
 
-        insert_log(ts, lvl, source, message, event_code=event_code, event_params=event_params)
+        insert_log(ts, lvl, source, en_message, event_code=event_code, event_params=event_params)
     except Exception:
         # 避免日志写入失败导致主流程中断
         pass

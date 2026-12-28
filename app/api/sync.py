@@ -97,16 +97,16 @@ async def trigger_sync(payload: TriggerRequest):
             row = conn.execute("SELECT id, name, platform FROM accounts WHERE id = ?", (payload.account_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="账号不存在")
-        target_label = f"账号 {row['name']} ({row['platform'] or 'gemini'})"
+        target_label = f"account {row['name']} ({row['platform'] or 'gemini'})"
     elif platform:
-        target_label = f"平台 {platform} 全部启用账号"
+        target_label = f"platform {platform} (all enabled)"
     else:
-        target_label = "全部启用账号"
+        target_label = "all enabled accounts"
 
     log_event(
         "INFO",
         "sync",
-        f"收到手动同步请求: {target_label}",
+        f"Manual sync requested: {target_label}",
         event_code="sync_manual_requested",
         event_params={"target": target_label},
     )
