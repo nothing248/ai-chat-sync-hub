@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import random
 import re
@@ -210,9 +211,31 @@ def parse_chatgpt_conversation_tree(
 
     返回 [(role, markdown_text, sources), ...]，其中 role 统一为 "user" 或 "model"。
     """
+    # 兼容部分导出中的平铺 messages 列表格式
     mapping = conv.get("mapping")
     if not isinstance(mapping, dict) or not mapping:
-        return []
+        raw_msgs = conv.get("messages")
+        if not isinstance(raw_msgs, list) or not raw_msgs:
+            return []
+        turns_flat: list[tuple[str, str, list[tuple[str, str]]]] = []
+        for msg in raw_msgs:
+            if not isinstance(msg, dict):
+                continue
+            raw_role = str((msg.get("author") or {}).get("role") or msg.get("role") or "").lower()
+            if raw_role == "user":
+                role = "user"
+            elif raw_role == "assistant":
+                role = "model"
+            else:
+                continue
+            if isinstance(msg.get("content"), dict):
+                text, sources = _extract_message_content(msg)
+            else:
+                text = _clean_chatgpt_text(str(msg.get("content") or msg.get("text") or ""))
+                sources = []
+            if text:
+                turns_flat.append((role, text, sources))
+        return turns_flat
 
     node_chain: list[dict[str, Any]] = []
     curr_id = conv.get("current_node")
@@ -903,16 +926,48 @@ async def sync_chatgpt_account(
     }
 
 
+def _resolve_chatgpt_conv_id(conv: dict[str, Any]) -> str:
+    """兼容多种 ChatGPT Data Export 主键字段，缺失时生成稳定确定性 ID 以确保幂等去重。"""
+    for key in ("conversation_id", "id", "uuid", "thread_id", "conv_id", "session_id"):
+        val = conv.get(key)
+        if val is not None and str(val).strip():
+            return str(val).strip()
+
+    # 兜底：部分导出快照不包含顶层 id，基于稳定元信息 + 节点键生成确定性 ID
+    title = str(conv.get("title") or "").strip()
+    create_time = str(conv.get("create_time") or "")
+    current_node = str(conv.get("current_node") or "")
+    mapping = conv.get("mapping")
+    node_keys = sorted(str(k) for k in mapping.keys())[:20] if isinstance(mapping, dict) else []
+    seed = f"{title}|{create_time}|{current_node}|{','.join(node_keys)}"
+    if seed.strip("|,"):
+        digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:16]
+        return f"exp_{digest}"
+    return ""
+
+
+def _unwrap_conversations_payload(parsed: Any) -> list[dict[str, Any]]:
+    """兼容数组、单会话对象及 dict 包装格式（conversations/items/data）。"""
+    if isinstance(parsed, list):
+        return [x for x in parsed if isinstance(x, dict)]
+    if isinstance(parsed, dict):
+        if isinstance(parsed.get("mapping"), dict) or isinstance(parsed.get("messages"), list):
+            return [parsed]
+        for key in ("conversations", "items", "data"):
+            if isinstance(parsed.get(key), list):
+                return [x for x in parsed[key] if isinstance(x, dict)]
+    return []
+
+
 def _load_chatgpt_conversations_from_file(export_path: Path, filename: str = "") -> tuple[list[dict[str, Any]], str]:
     """从 ChatGPT Data Export ZIP 或 conversations.json 中提取会话列表"""
     name_low = (filename or export_path.name).lower()
     if name_low.endswith(".json"):
-        data = json.loads(export_path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("mapping"), dict):
-            return [data], export_path.name
-        if not isinstance(data, list):
-            raise ValueError("JSON 文件格式不符合 ChatGPT conversations.json 规范（应为数组）")
-        return data, export_path.name
+        data = json.loads(export_path.read_text(encoding="utf-8-sig"))
+        convs = _unwrap_conversations_payload(data)
+        if not convs:
+            raise ValueError("JSON 文件格式不符合 ChatGPT conversations.json 规范（应为会话数组或包含 mapping 的对象）")
+        return convs, export_path.name
 
     try:
         zf = zipfile.ZipFile(str(export_path), mode="r")
@@ -931,10 +986,9 @@ def _load_chatgpt_conversations_from_file(export_path: Path, filename: str = "")
         entries.sort()
         all_convs: list[dict[str, Any]] = []
         for entry in entries:
-            raw = zf.read(entry).decode("utf-8")
+            raw = zf.read(entry).decode("utf-8-sig")
             parsed = json.loads(raw)
-            if isinstance(parsed, list):
-                all_convs.extend(x for x in parsed if isinstance(x, dict))
+            all_convs.extend(_unwrap_conversations_payload(parsed))
         return all_convs, ", ".join(entries)
 
 
@@ -968,14 +1022,20 @@ def import_chatgpt_export_file(export_path: Path, account_id: int, filename: str
     skipped_count = 0
     failed_count = 0
     empty_count = 0
+    fail_samples: list[str] = []
     all_ts: list[float] = []
     added_ts: list[float] = []
     ts_now = now_str()
 
-    for conv in conversations:
-        conv_id = str(conv.get("conversation_id") or conv.get("id") or "").strip()
+    for idx, conv in enumerate(conversations):
+        conv_id = _resolve_chatgpt_conv_id(conv)
         if not conv_id:
             failed_count += 1
+            keys_desc = sorted(str(k) for k in conv.keys())[:10]
+            msg = f"第 {idx + 1} 条缺少可识别 ID 与有效节点（keys={keys_desc}）"
+            log_event("WARNING", "chatgpt", f"导出解析跳过异常条目: {msg}")
+            if len(fail_samples) < 2:
+                fail_samples.append(msg)
             continue
         cid_full = f"chatgpt_{conv_id}"
         if cid_full.lower() in blocklisted or conv_id.lower() in blocklisted:
@@ -1099,7 +1159,9 @@ def import_chatgpt_export_file(export_path: Path, account_id: int, filename: str
                 updated_count,
                 skipped_count,
                 failed_count,
-                f"{failed_count} 个失败" if failed_count else "",
+                f"{failed_count} 个失败" + (f"（{'; '.join(fail_samples)}）" if fail_samples else "")
+                if failed_count
+                else "",
             ),
         )
 

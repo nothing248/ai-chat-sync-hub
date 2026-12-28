@@ -211,7 +211,7 @@ async def run_keepalive_once() -> list[dict[str, Any]]:
     """按 cookie_path 去重对所有启用账号执行一次保活心跳与 Set-Cookie 回写。"""
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, name, platform, cookie_path, cookie_status FROM accounts WHERE enabled = 1 AND cookie_path != ''"
+            "SELECT id, name, platform, cookie_path, cookie_status FROM accounts WHERE enabled = 1 AND cookie_path != '' AND platform IN ('gemini', 'ai_mode')"
         ).fetchall()
 
     by_path: dict[str, list[dict[str, Any]]] = {}
