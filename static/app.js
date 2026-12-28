@@ -1538,7 +1538,7 @@
     document.getElementById("global-search-keyword").value = "";
     document.getElementById("global-search-platform").value = "";
     document.getElementById("global-search-completeness").value = "";
-    document.getElementById("global-search-date").value = "";
+    setDatePickerValue("global-search-date", "");
     document.getElementById("global-search-sort").value = "date";
     globalSortOrder = "desc";
     updateGlobalSortOrderBtn();
@@ -1877,7 +1877,7 @@
   });
   document.getElementById("btn-conv-reset").addEventListener("click", () => {
     document.getElementById("conv-filter-account").value = "";
-    document.getElementById("conv-filter-date").value = "";
+    setDatePickerValue("conv-filter-date", "");
     document.getElementById("conv-filter-change").value = "";
     document.getElementById("conv-filter-completeness").value = "";
     document.getElementById("conv-filter-keyword").value = "";
@@ -2311,6 +2311,217 @@
       }
     }
   }, 4000);
+
+  // 自定义国际化日期选择器（替代原生 input[type="date"]）
+  let activeDpInput = null;
+  let dpViewYear = new Date().getFullYear();
+  let dpViewMonth = new Date().getMonth();
+  let dpBackdrop = null;
+  let dpPopover = null;
+
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function fmtDateISO(y, m, d) {
+    return `${y}-${pad2(m + 1)}-${pad2(d)}`;
+  }
+
+  function parseDateISO(str) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((str || "").trim());
+    if (!m) return null;
+    const y = Number(m[1]);
+    const mo = Number(m[2]) - 1;
+    const d = Number(m[3]);
+    if (mo < 0 || mo > 11 || d < 1 || d > 31) return null;
+    return { y, m: mo, d };
+  }
+
+  function syncDatePickerUI(id) {
+    const inp = document.getElementById(id);
+    if (!inp) return;
+    const wrap = inp.closest(".datepicker-wrap");
+    const clr = wrap?.querySelector(".datepicker-clear");
+    const hasVal = !!inp.value;
+    wrap?.classList.toggle("has-value", hasVal);
+    clr?.classList.toggle("hidden", !hasVal);
+  }
+
+  function setDatePickerValue(id, val, emit = false) {
+    const inp = document.getElementById(id);
+    if (!inp) return;
+    inp.value = val || "";
+    syncDatePickerUI(id);
+    if (emit) inp.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function closeDatePicker() {
+    activeDpInput = null;
+    if (dpBackdrop) { dpBackdrop.remove(); dpBackdrop = null; }
+    if (dpPopover) { dpPopover.remove(); dpPopover = null; }
+  }
+
+  function positionDatePicker() {
+    if (!dpPopover || !activeDpInput || window.innerWidth <= 640) return;
+    const rect = activeDpInput.getBoundingClientRect();
+    const popW = dpPopover.offsetWidth || 276;
+    const popH = dpPopover.offsetHeight || 320;
+    let left = rect.left;
+    let top = rect.bottom + 6;
+    if (left + popW > window.innerWidth - 12) {
+      left = Math.max(12, window.innerWidth - popW - 12);
+    }
+    if (top + popH > window.innerHeight - 12 && rect.top - popH - 6 > 12) {
+      top = rect.top - popH - 6;
+    }
+    dpPopover.style.left = `${Math.max(12, left)}px`;
+    dpPopover.style.top = `${Math.max(12, top)}px`;
+  }
+
+  function renderDatePicker() {
+    if (!dpPopover || !activeDpInput) return;
+    const months = tr("dp.months", "1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月").split(",");
+    const weekdays = tr("dp.weekdays", "一,二,三,四,五,六,日").split(",");
+    const titleText = tr("dp.header_tpl", "{y}年 {m}")
+      .replace("{y}", String(dpViewYear))
+      .replace("{m}", months[dpViewMonth] || String(dpViewMonth + 1));
+
+    const firstDay = new Date(dpViewYear, dpViewMonth, 1);
+    const startOffset = (firstDay.getDay() + 6) % 7;
+    const daysInMonth = new Date(dpViewYear, dpViewMonth + 1, 0).getDate();
+    const prevMonthDays = new Date(dpViewYear, dpViewMonth, 0).getDate();
+
+    const now = new Date();
+    const todayStr = fmtDateISO(now.getFullYear(), now.getMonth(), now.getDate());
+    const selStr = activeDpInput.value || "";
+
+    const cells = [];
+    for (let i = startOffset - 1; i >= 0; i--) {
+      const d = prevMonthDays - i;
+      const dt = new Date(dpViewYear, dpViewMonth - 1, d);
+      cells.push({ y: dt.getFullYear(), m: dt.getMonth(), d, outside: true });
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      cells.push({ y: dpViewYear, m: dpViewMonth, d, outside: false });
+    }
+    while (cells.length % 7 !== 0) {
+      const d = cells.length - startOffset - daysInMonth + 1;
+      const dt = new Date(dpViewYear, dpViewMonth + 1, d);
+      cells.push({ y: dt.getFullYear(), m: dt.getMonth(), d, outside: true });
+    }
+
+    dpPopover.innerHTML = `
+      <div class="dp-header">
+        <button type="button" class="dp-nav" data-dp-nav="-1" title="${esc(tr("dp.prev_month", "上个月"))}" aria-label="${esc(tr("dp.prev_month", "上个月"))}">‹</button>
+        <span class="dp-title">${esc(titleText)}</span>
+        <button type="button" class="dp-nav" data-dp-nav="1" title="${esc(tr("dp.next_month", "下个月"))}" aria-label="${esc(tr("dp.next_month", "下个月"))}">›</button>
+      </div>
+      <div class="dp-weekdays">${weekdays.map((w) => `<div class="dp-weekday">${esc(w)}</div>`).join("")}</div>
+      <div class="dp-days">
+        ${cells.map((c) => {
+          const val = fmtDateISO(c.y, c.m, c.d);
+          const cls = ["dp-day"];
+          if (c.outside) cls.push("outside");
+          if (val === todayStr) cls.push("today");
+          if (val === selStr) cls.push("selected");
+          return `<button type="button" class="${cls.join(" ")}" data-dp-val="${val}">${c.d}</button>`;
+        }).join("")}
+      </div>
+      <div class="dp-footer">
+        <button type="button" class="dp-footer-btn" data-dp-act="clear">${esc(tr("dp.clear", "清除"))}</button>
+        <button type="button" class="dp-footer-btn primary" data-dp-act="today">${esc(tr("dp.today", "今天"))}</button>
+        <button type="button" class="dp-footer-btn" data-dp-act="close">${esc(tr("dp.close", "关闭"))}</button>
+      </div>
+    `;
+
+    dpPopover.querySelectorAll("[data-dp-nav]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const delta = Number(btn.dataset.dpNav);
+        const dt = new Date(dpViewYear, dpViewMonth + delta, 1);
+        dpViewYear = dt.getFullYear();
+        dpViewMonth = dt.getMonth();
+        renderDatePicker();
+      });
+    });
+    dpPopover.querySelectorAll("[data-dp-val]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!activeDpInput) return;
+        const id = activeDpInput.id;
+        setDatePickerValue(id, btn.dataset.dpVal, true);
+        closeDatePicker();
+      });
+    });
+    dpPopover.querySelectorAll("[data-dp-act]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const act = btn.dataset.dpAct;
+        if (act === "clear" && activeDpInput) {
+          setDatePickerValue(activeDpInput.id, "", true);
+          closeDatePicker();
+        } else if (act === "today" && activeDpInput) {
+          setDatePickerValue(activeDpInput.id, todayStr, true);
+          closeDatePicker();
+        } else {
+          closeDatePicker();
+        }
+      });
+    });
+
+    positionDatePicker();
+  }
+
+  function openDatePicker(inp) {
+    if (!inp) return;
+    if (activeDpInput === inp) {
+      closeDatePicker();
+      return;
+    }
+    closeDatePicker();
+    activeDpInput = inp;
+    const parsed = parseDateISO(inp.value);
+    const now = new Date();
+    dpViewYear = parsed ? parsed.y : now.getFullYear();
+    dpViewMonth = parsed ? parsed.m : now.getMonth();
+
+    dpBackdrop = document.createElement("div");
+    dpBackdrop.className = "dp-backdrop";
+    dpBackdrop.addEventListener("click", closeDatePicker);
+
+    dpPopover = document.createElement("div");
+    dpPopover.className = "dp-popover";
+    dpPopover.setAttribute("role", "dialog");
+
+    document.body.appendChild(dpBackdrop);
+    document.body.appendChild(dpPopover);
+    renderDatePicker();
+  }
+
+  document.querySelectorAll(".datepicker-input").forEach((inp) => {
+    syncDatePickerUI(inp.id);
+    inp.addEventListener("click", () => openDatePicker(inp));
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openDatePicker(inp);
+      } else if (e.key === "Escape") {
+        closeDatePicker();
+      }
+    });
+    inp.addEventListener("change", () => syncDatePickerUI(inp.id));
+  });
+  document.querySelectorAll("[data-dp-clear]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setDatePickerValue(btn.dataset.dpClear, "", true);
+      closeDatePicker();
+    });
+  });
+  window.addEventListener("resize", positionDatePicker);
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && activeDpInput) closeDatePicker();
+  });
+  window.addEventListener("gsd:locale-change", () => {
+    if (activeDpInput) renderDatePicker();
+  });
 
   // 初始化
   api("/api/version", { skipAuthRedirect: true })

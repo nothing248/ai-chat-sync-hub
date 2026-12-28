@@ -443,7 +443,10 @@
             <select id="conv-filter-account">
               <option value="" data-i18n="common.all_accounts">全部账号</option>
             </select>
-            <input type="date" id="conv-filter-date" lang="zh-CN" data-i18n-title="filter.date_title" title="按日期筛选" />
+            <div class="datepicker-wrap" data-datepicker-for="conv-filter-date">
+              <input type="text" id="conv-filter-date" class="datepicker-input" readonly autocomplete="off" data-i18n-placeholder="dp.placeholder" data-i18n-title="filter.date_title" placeholder="选择日期" title="按日期筛选" />
+              <button type="button" class="datepicker-clear hidden" data-dp-clear="conv-filter-date" data-i18n-title="dp.clear" title="清除日期" aria-label="Clear">×</button>
+            </div>
             <select id="conv-filter-change">
               <option value="" data-i18n="filter.all_status">全部状态</option>
               <option value="new" data-i18n="filter.new">新增</option>
@@ -519,7 +522,10 @@
               <option value="complete" data-i18n="filter.complete">已完整同步</option>
               <option value="incomplete" data-i18n="filter.incomplete">未同步完成</option>
             </select>
-            <input type="date" id="global-search-date" lang="zh-CN" data-i18n-title="filter.date_title" title="按日期筛选" />
+            <div class="datepicker-wrap" data-datepicker-for="global-search-date">
+              <input type="text" id="global-search-date" class="datepicker-input" readonly autocomplete="off" data-i18n-placeholder="dp.placeholder" data-i18n-title="filter.date_title" placeholder="选择日期" title="按日期筛选" />
+              <button type="button" class="datepicker-clear hidden" data-dp-clear="global-search-date" data-i18n-title="dp.clear" title="清除日期" aria-label="Clear">×</button>
+            </div>
             <select id="global-search-sort" title="排序字段">
               <option value="date" data-i18n="sort.date">按日期</option>
               <option value="title" data-i18n="sort.title">按标题</option>
