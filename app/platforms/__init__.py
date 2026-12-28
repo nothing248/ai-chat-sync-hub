@@ -58,7 +58,7 @@ PLATFORMS: dict[str, dict[str, Any]] = {
     },
     "github": {
         "id": "github",
-        "name": "GitHub Stars",
+        "name": "GitHub",
         "short_name": "GitHub",
         "description": "GitHub 收藏仓库监听与 DeepWiki MCP Markdown 摘要落盘",
         "icon": "★",
@@ -71,7 +71,7 @@ PLATFORMS: dict[str, dict[str, Any]] = {
     },
     "webdav": {
         "id": "webdav",
-        "name": "WebDAV Notes",
+        "name": "WebDAV",
         "short_name": "WebDAV",
         "description": "内置 WebDAV 服务端，供 Obsidian / Joplin / Logseq 等笔记工具同步落盘并纳入全局搜索",
         "icon": "W",

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Gemini 多账号会话同步看板</title>
-  <link rel="stylesheet" href="/static/styles.css?v=0.3.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.3.2" />
 </head>
 <body>
   <!-- 本地单用户认证遮罩（首次设置向导 / 登录） -->
@@ -102,13 +102,13 @@
               <span class="nav-platform-dot" style="background:#c2410c;" aria-hidden="true">✦</span>
               <span class="nav-label">Claude Web</span>
             </button>
-            <button class="nav-item nav-platform" data-enter-platform="github" title="GitHub Stars">
+            <button class="nav-item nav-platform" data-enter-platform="github" title="GitHub">
               <span class="nav-platform-dot" style="background:#24292f;" aria-hidden="true">★</span>
-              <span class="nav-label">GitHub Stars</span>
+              <span class="nav-label">GitHub</span>
             </button>
-            <button class="nav-item nav-platform" data-enter-platform="webdav" title="WebDAV Notes">
+            <button class="nav-item nav-platform" data-enter-platform="webdav" title="WebDAV">
               <span class="nav-platform-dot" style="background:#0284c7;" aria-hidden="true">W</span>
-              <span class="nav-label">WebDAV Notes</span>
+              <span class="nav-label">WebDAV</span>
             </button>
           </div>
         </div>
@@ -631,8 +631,8 @@
               <option value="ai_mode">Google AI Mode</option>
               <option value="chatgpt">ChatGPT</option>
               <option value="claude_web">Claude Web</option>
-              <option value="github">GitHub Stars</option>
-              <option value="webdav">WebDAV Notes</option>
+              <option value="github">GitHub</option>
+              <option value="webdav">WebDAV</option>
             </select>
             <select id="global-search-completeness" title="完整性筛选">
               <option value="" data-i18n="filter.all_comp">全部完整性</option>
@@ -753,8 +753,8 @@
               <option value="gemini">Gemini</option>
               <option value="chatgpt">ChatGPT</option>
               <option value="claude_web">Claude Web</option>
-              <option value="github">GitHub Stars</option>
-              <option value="webdav">WebDAV Notes</option>
+              <option value="github">GitHub</option>
+              <option value="webdav">WebDAV</option>
             </select>
             <select id="purge-scope-account" class="hidden">
               <option value="" data-i18n="accounts.pick_target">选择目标账号</option>
@@ -963,7 +963,7 @@
   <!-- 隐藏的 cookie 文件上传 input -->
   <input type="file" id="hidden-cookie-input" accept=".json,application/json" style="display:none;" />
 
-  <script src="/static/i18n.js?v=0.3.1"></script>
-  <script src="/static/app.js?v=0.3.1"></script>
+  <script src="/static/i18n.js?v=0.3.2"></script>
+  <script src="/static/app.js?v=0.3.2"></script>
 </body>
 </html>

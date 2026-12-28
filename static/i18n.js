@@ -1278,7 +1278,7 @@
       "log.gh_batch_finished": "GitHub batch {batch}/{total_batches} finished for {account}: added {added}, updated {updated}, failed {failed}, progress {done}/{total}",
       "platform.desc.webdav": "Built-in WebDAV server for Obsidian / Joplin / Logseq note sync and global search",
       "platform.cookie_hint.webdav": "Configure a directory to generate a WebDAV Endpoint and Basic Auth credentials; synced notes are indexed for global search",
-      "webdav.title": "WebDAV Notes Server",
+      "webdav.title": "WebDAV Server",
       "webdav.sub": "Configure a local directory and generate a WebDAV Endpoint with Basic Auth credentials; synced notes are indexed into global search",
       "webdav.name_ph": "Source name (e.g. Obsidian)",
       "webdav.dir_ph": "Sync directory (blank = default)",
