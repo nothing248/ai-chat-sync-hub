@@ -30,6 +30,21 @@ GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code"
 GITHUB_OAUTH_TOKEN_URL = "https://github.com/login/oauth/access_token"
 DEFAULT_BATCH_SIZE = 25
 DEFAULT_ITEM_DELAY = 1.0
+DEFAULT_BATCH_PAUSE = 1.5
+
+
+async def _interruptible_sleep(seconds: float, sync_state: dict[str, Any] | None = None, step: float = 0.2) -> bool:
+    """Sleep for `seconds`, returning True immediately if stop_requested is set."""
+    if seconds <= 0:
+        return bool(sync_state and sync_state.get("stop_requested"))
+    remaining = float(seconds)
+    while remaining > 0:
+        if sync_state and sync_state.get("stop_requested"):
+            return True
+        chunk = min(step, remaining)
+        await asyncio.sleep(chunk)
+        remaining -= chunk
+    return bool(sync_state and sync_state.get("stop_requested"))
 
 
 def _utc_now() -> str:
@@ -488,6 +503,10 @@ async def sync_github_account(
     updated = 0
     unchanged = 0
     failed = 0
+    batches_total = 0
+    batches_done = 0
+    processed = 0
+    stopped = False
     status = "success"
     error_message = ""
     error_category = ""
@@ -513,8 +532,6 @@ async def sync_github_account(
                 event_params={"account": account_name, "count": skipped_private},
             )
 
-        batch_limit = max_items if max_items else DEFAULT_BATCH_SIZE
-
         with get_conn() as conn:
             existing_rows = conn.execute(
                 "SELECT id, cid, remote_timestamp, file_path, extra_meta FROM conversations WHERE account_id = ? AND platform = 'github'",
@@ -522,7 +539,7 @@ async def sync_github_account(
             ).fetchall()
         existing = {r["cid"]: dict(r) for r in existing_rows}
 
-        # 仅对新增或 pushed_at 有更新的公开仓库计入本批配额（有更新才更新）
+        # 仅对新增或 pushed_at 有更新的公开仓库计入待处理队列（有更新才更新）
         to_fetch: list[tuple[dict[str, Any], dict[str, Any] | None, str, str, float, str]] = []
         for repo in public_repos:
             full_name = repo.get("full_name") or ""
@@ -549,110 +566,251 @@ async def sync_github_account(
                     continue
             to_fetch.append((repo, prev, cid, pushed_at, remote_ts, conv_date))
 
-        targets = to_fetch[:batch_limit]
-        remaining_pending = max(0, len(to_fetch) - len(targets))
-        if remaining_pending > 0:
+        total_targets = to_fetch[:max_items] if (max_items and max_items > 0) else to_fetch
+        total_to_process = len(total_targets)
+        batches = [
+            total_targets[i : i + DEFAULT_BATCH_SIZE]
+            for i in range(0, total_to_process, DEFAULT_BATCH_SIZE)
+        ]
+        total_batches = len(batches)
+        batches_total = total_batches
+        batches_done = 0
+        processed = 0
+        stopped = False
+
+        if sync_state is not None:
+            sync_state["current_account"] = f"{account_name} (github)"
+            sync_state["current_progress"] = 0
+            sync_state["current_total"] = total_to_process
+            sync_state["batch_current"] = 0
+            sync_state["batch_total"] = total_batches
+            if total_to_process > 0:
+                sync_state["last_message_code"] = "gh_batch_progress"
+                sync_state["last_message_params"] = {
+                    "batch": 1,
+                    "total_batches": total_batches,
+                    "done": 0,
+                    "total": total_to_process,
+                    "repo": total_targets[0][0].get("full_name") or "",
+                }
+                sync_state["last_message"] = (
+                    f"GitHub batch 1/{total_batches} (0/{total_to_process}): starting"
+                )
+
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE sync_runs SET total_found=?, unchanged_count=? WHERE id=?",
+                (total_found, unchanged, run_id),
+            )
+
+        if total_batches > 1:
             log_event(
                 "INFO",
                 "github",
-                f"GitHub batch sync for {account_name}: processing {len(targets)}/{len(to_fetch)} updated repo(s), {remaining_pending} deferred to next run",
-                event_code="gh_batch_deferred",
-                event_params={"account": account_name, "batch": len(targets), "pending": len(to_fetch), "deferred": remaining_pending},
+                f"GitHub continuous batch sync started for {account_name}: {total_to_process} repo(s) in {total_batches} batch(es) of {DEFAULT_BATCH_SIZE}",
+                event_code="gh_batch_started",
+                event_params={
+                    "account": account_name,
+                    "total": total_to_process,
+                    "batch": 1,
+                    "total_batches": total_batches,
+                    "batch_size": DEFAULT_BATCH_SIZE,
+                },
             )
 
-        for idx, (repo, prev, cid, pushed_at, remote_ts, conv_date) in enumerate(targets, 1):
+        for batch_idx, batch in enumerate(batches, 1):
             if sync_state and sync_state.get("stop_requested"):
-                status = "partial"
+                stopped = True
                 break
-            full_name = repo.get("full_name") or ""
-            deepwiki_url = f"{DEEPWIKI_WEB_BASE}/{full_name}"
+            batch_added = 0
+            batch_updated = 0
+            batch_failed = 0
+            log_event(
+                "INFO",
+                "github",
+                f"GitHub batch {batch_idx}/{total_batches} started for {account_name} ({len(batch)} repo(s))",
+                event_code="gh_batch_started",
+                event_params={
+                    "account": account_name,
+                    "total": total_to_process,
+                    "batch": batch_idx,
+                    "total_batches": total_batches,
+                    "batch_size": len(batch),
+                },
+            )
 
+            for repo, prev, cid, pushed_at, remote_ts, conv_date in batch:
+                if sync_state and sync_state.get("stop_requested"):
+                    stopped = True
+                    break
+                processed += 1
+                full_name = repo.get("full_name") or ""
+                deepwiki_url = f"{DEEPWIKI_WEB_BASE}/{full_name}"
+
+                if sync_state is not None:
+                    sync_state["current_progress"] = processed
+                    sync_state["current_total"] = total_to_process
+                    sync_state["batch_current"] = batch_idx
+                    sync_state["batch_total"] = total_batches
+                    sync_state["last_message_code"] = "gh_batch_progress"
+                    sync_state["last_message_params"] = {
+                        "batch": batch_idx,
+                        "total_batches": total_batches,
+                        "done": processed,
+                        "total": total_to_process,
+                        "repo": full_name,
+                    }
+                    sync_state["last_message"] = (
+                        f"GitHub batch {batch_idx}/{total_batches} ({processed}/{total_to_process}): {full_name}"
+                    )
+
+                try:
+                    wiki_md, wiki_source = await fetch_deepwiki_summary(full_name, token=token)
+                    deepwiki_indexed = wiki_source in ("deepwiki", "deepwiki_structure")
+                    now_ts = _utc_now()
+                    md = _render_repo_markdown(
+                        repo,
+                        wiki_md,
+                        wiki_source,
+                        now_ts,
+                        deepwiki_indexed=deepwiki_indexed,
+                        deepwiki_url=deepwiki_url,
+                    )
+                    fname = f"{conv_date}_{_safe_slug(full_name.replace('/', '_'))}_{_short_hash(full_name)}.md"
+                    fpath = out_dir / fname
+                    fpath.write_text(md, encoding="utf-8")
+
+                    content_hash = hashlib.sha256(md.encode("utf-8")).hexdigest()[:16]
+                    meta = {
+                        "repo": full_name,
+                        "url": repo.get("html_url") or "",
+                        "deepwiki_url": deepwiki_url,
+                        "deepwiki_indexed": deepwiki_indexed,
+                        "stars": repo.get("stargazers_count") or 0,
+                        "forks": repo.get("forks_count") or 0,
+                        "language": repo.get("language") or "",
+                        "pushed_at": pushed_at,
+                        "summary_source": wiki_source,
+                        "content_hash": content_hash,
+                        "has_model_reply": deepwiki_indexed,
+                    }
+                    title = full_name
+                    with get_conn() as conn:
+                        if prev:
+                            conn.execute(
+                                """UPDATE conversations
+                                   SET title=?, conv_date=?, remote_timestamp=?, turn_count=?, file_path=?,
+                                       change_status='updated', last_synced_at=?, extra_meta=?, deleted_at=''
+                                   WHERE id=?""",
+                                (
+                                    title,
+                                    conv_date,
+                                    remote_ts,
+                                    1,
+                                    str(fpath),
+                                    now_ts,
+                                    json.dumps(meta, ensure_ascii=False),
+                                    prev["id"],
+                                ),
+                            )
+                            updated += 1
+                            batch_updated += 1
+                        else:
+                            conn.execute(
+                                """INSERT INTO conversations
+                                   (platform, account_id, cid, title, is_pinned, remote_timestamp, conv_date,
+                                    file_path, turn_count, change_status, extra_meta, first_synced_at, last_synced_at)
+                                   VALUES ('github', ?, ?, ?, 0, ?, ?, ?, 1, 'new', ?, ?, ?)""",
+                                (
+                                    account_id,
+                                    cid,
+                                    title,
+                                    remote_ts,
+                                    conv_date,
+                                    str(fpath),
+                                    json.dumps(meta, ensure_ascii=False),
+                                    now_ts,
+                                    now_ts,
+                                ),
+                            )
+                            added += 1
+                            batch_added += 1
+                except Exception as exc:
+                    failed += 1
+                    batch_failed += 1
+                    log_event(
+                        "WARNING",
+                        "github",
+                        f"Failed syncing repo {full_name}: {exc}",
+                        event_code="gh_repo_failed",
+                        event_params={"repo": full_name, "error": str(exc)[:180]},
+                    )
+
+                if await _interruptible_sleep(DEFAULT_ITEM_DELAY, sync_state):
+                    stopped = True
+                    break
+
+            batches_done = batch_idx
+            with get_conn() as conn:
+                conn.execute(
+                    """UPDATE sync_runs
+                       SET total_found=?, added_count=?, updated_count=?, unchanged_count=?, failed_count=?
+                       WHERE id=?""",
+                    (total_found, added, updated, unchanged, failed, run_id),
+                )
+            log_event(
+                "INFO",
+                "github",
+                f"GitHub batch {batch_idx}/{total_batches} finished for {account_name}: added {batch_added}, updated {batch_updated}, failed {batch_failed}, progress {processed}/{total_to_process}",
+                event_code="gh_batch_finished",
+                event_params={
+                    "account": account_name,
+                    "batch": batch_idx,
+                    "total_batches": total_batches,
+                    "added": batch_added,
+                    "updated": batch_updated,
+                    "failed": batch_failed,
+                    "done": processed,
+                    "total": total_to_process,
+                },
+            )
+            if stopped:
+                break
+            if batch_idx < total_batches:
+                if await _interruptible_sleep(DEFAULT_BATCH_PAUSE, sync_state):
+                    stopped = True
+                    break
+
+        if stopped:
+            status = "partial"
+            error_category = "stopped_by_user"
+            error_message = (
+                f"Stopped by user at {processed}/{total_to_process} "
+                f"(batch {batches_done}/{total_batches})"
+            )
             if sync_state is not None:
-                sync_state["current_progress"] = idx
-                sync_state["current_total"] = len(targets)
-                sync_state["last_message"] = f"GitHub DeepWiki {idx}/{len(targets)}: {full_name}"
-
-            try:
-                wiki_md, wiki_source = await fetch_deepwiki_summary(full_name, token=token)
-                deepwiki_indexed = wiki_source in ("deepwiki", "deepwiki_structure")
-                now_ts = _utc_now()
-                md = _render_repo_markdown(
-                    repo,
-                    wiki_md,
-                    wiki_source,
-                    now_ts,
-                    deepwiki_indexed=deepwiki_indexed,
-                    deepwiki_url=deepwiki_url,
-                )
-                fname = f"{conv_date}_{_safe_slug(full_name.replace('/', '_'))}_{_short_hash(full_name)}.md"
-                fpath = out_dir / fname
-                fpath.write_text(md, encoding="utf-8")
-
-                content_hash = hashlib.sha256(md.encode("utf-8")).hexdigest()[:16]
-                meta = {
-                    "repo": full_name,
-                    "url": repo.get("html_url") or "",
-                    "deepwiki_url": deepwiki_url,
-                    "deepwiki_indexed": deepwiki_indexed,
-                    "stars": repo.get("stargazers_count") or 0,
-                    "forks": repo.get("forks_count") or 0,
-                    "language": repo.get("language") or "",
-                    "pushed_at": pushed_at,
-                    "summary_source": wiki_source,
-                    "content_hash": content_hash,
-                    "has_model_reply": deepwiki_indexed,
+                sync_state["last_message_code"] = "gh_sync_stopped"
+                sync_state["last_message_params"] = {
+                    "done": processed,
+                    "total": total_to_process,
+                    "batch": batches_done,
+                    "total_batches": total_batches,
                 }
-                title = full_name
-                with get_conn() as conn:
-                    if prev:
-                        conn.execute(
-                            """UPDATE conversations
-                               SET title=?, conv_date=?, remote_timestamp=?, turn_count=?, file_path=?,
-                                   change_status='updated', last_synced_at=?, extra_meta=?, deleted_at=''
-                               WHERE id=?""",
-                            (
-                                title,
-                                conv_date,
-                                remote_ts,
-                                1,
-                                str(fpath),
-                                now_ts,
-                                json.dumps(meta, ensure_ascii=False),
-                                prev["id"],
-                            ),
-                        )
-                        updated += 1
-                    else:
-                        conn.execute(
-                            """INSERT INTO conversations
-                               (platform, account_id, cid, title, is_pinned, remote_timestamp, conv_date,
-                                file_path, turn_count, change_status, extra_meta, first_synced_at, last_synced_at)
-                               VALUES ('github', ?, ?, ?, 0, ?, ?, ?, 1, 'new', ?, ?, ?)""",
-                            (
-                                account_id,
-                                cid,
-                                title,
-                                remote_ts,
-                                conv_date,
-                                str(fpath),
-                                json.dumps(meta, ensure_ascii=False),
-                                now_ts,
-                                now_ts,
-                            ),
-                        )
-                        added += 1
-                await asyncio.sleep(DEFAULT_ITEM_DELAY)
-            except Exception as exc:
-                failed += 1
-                log_event(
-                    "WARNING",
-                    "github",
-                    f"Failed syncing repo {full_name}: {exc}",
-                    event_code="gh_repo_failed",
-                    event_params={"repo": full_name, "error": str(exc)[:180]},
-                )
-
-        if failed and (added or updated or unchanged):
+                sync_state["last_message"] = error_message
+            log_event(
+                "WARNING",
+                "github",
+                f"GitHub sync stopped for {account_name}: {error_message}",
+                event_code="gh_sync_stopped",
+                event_params={
+                    "account": account_name,
+                    "done": processed,
+                    "total": total_to_process,
+                    "batch": batches_done,
+                    "total_batches": total_batches,
+                },
+            )
+        elif failed and (added or updated or unchanged):
             status = "partial"
         elif failed and not (added or updated or unchanged):
             status = "failed"
@@ -710,5 +868,9 @@ async def sync_github_account(
         "updated": updated,
         "unchanged": unchanged,
         "failed": failed,
+        "processed": processed,
+        "batches_total": batches_total,
+        "batches_done": batches_done,
+        "stopped": stopped,
         "error_message": error_message,
     }
