@@ -230,12 +230,12 @@
     const pdef = platformMetaMap[currentPlatform];
     badge.textContent = pdef ? pdef.name : (PLATFORM_NAMES[currentPlatform] || currentPlatform);
     badge.className = `platform-badge ${currentPlatform}`;
-    desc.textContent = pdef ? pdef.description : "";
+    desc.textContent = pdef ? tr(`platform.desc.${currentPlatform}`, pdef.description) : "";
     document.querySelectorAll(".ws-tab").forEach((t) => {
       t.classList.toggle("active", t.dataset.page === currentPage);
     });
     const hint = document.getElementById("acc-platform-hint");
-    if (hint) hint.textContent = pdef ? pdef.cookie_hint : "";
+    if (hint) hint.textContent = pdef ? tr(`platform.cookie_hint.${currentPlatform}`, pdef.cookie_hint) : "";
     const cliMode = isCliPlatform(currentPlatform);
     const reuseSel = document.getElementById("acc-reuse-cookie");
     if (reuseSel) reuseSel.classList.toggle("hidden", cliMode);
@@ -248,8 +248,8 @@
     const emailInput = document.getElementById("acc-email");
     if (emailInput) {
       emailInput.placeholder = cliMode
-        ? "备注标识（选填，如本机 / 开发机）"
-        : "邮箱标识（选填，如 user@gmail.com）";
+        ? tr("accounts.add.email_ph_cli", "备注标识（选填，如本机 / 开发机）")
+        : tr("accounts.add.email_ph", "邮箱标识（选填，如 user@gmail.com）");
     }
     const accNote = document.getElementById("accounts-table-note");
     if (accNote) {
@@ -277,23 +277,23 @@
       const tInput = document.getElementById("takeout-zip-input");
       const tGuide = document.getElementById("btn-takeout-guide");
       if (currentPlatform === "claude_web") {
-        if (tTitle) tTitle.textContent = "导入 Claude Web 官方导出（Data Export）";
-        if (tDesc) tDesc.textContent = "上传 .zip 导出包或 conversations.json（按 uuid 与更新时间增量去重）";
+        if (tTitle) tTitle.textContent = tr("takeout.title_claude", "导入 Claude Web 官方导出（Data Export）");
+        if (tDesc) tDesc.textContent = tr("takeout.desc_claude", "上传 .zip 导出包或 conversations.json（按 uuid 与更新时间增量去重）");
         if (tInput) tInput.setAttribute("accept", ".zip,.json,application/zip,application/json");
         if (tGuide) tGuide.setAttribute("data-guide-anchor", "guide-claude-export");
       } else if (currentPlatform === "chatgpt") {
-        if (tTitle) tTitle.textContent = "导入 ChatGPT 官方导出（Data Export）";
-        if (tDesc) tDesc.textContent = "上传 .zip 导出包或 conversations.json（支持分片，按会话 ID 与更新时间增量去重）";
+        if (tTitle) tTitle.textContent = tr("takeout.title_chatgpt", "导入 ChatGPT 官方导出（Data Export）");
+        if (tDesc) tDesc.textContent = tr("takeout.desc_chatgpt", "上传 .zip 导出包或 conversations.json（支持分片，按会话 ID 与更新时间增量去重）");
         if (tInput) tInput.setAttribute("accept", ".zip,.json,application/zip,application/json");
         if (tGuide) tGuide.setAttribute("data-guide-anchor", "guide-chatgpt-export");
       } else if (currentPlatform === "ai_mode") {
-        if (tTitle) tTitle.textContent = "导入 Google Takeout 历史备份";
-        if (tDesc) tDesc.textContent = "解析 My Activity/AI Mode/MyActivity.json 并与现有会话对齐补全回复";
+        if (tTitle) tTitle.textContent = tr("takeout.title_gemini", "导入 Google Takeout 历史备份");
+        if (tDesc) tDesc.textContent = tr("takeout.desc_ai_mode", "解析 My Activity/AI Mode/MyActivity.json 并与现有会话对齐补全回复");
         if (tInput) tInput.setAttribute("accept", ".zip,application/zip");
         if (tGuide) tGuide.setAttribute("data-guide-anchor", "guide-takeout");
       } else {
-        if (tTitle) tTitle.textContent = "导入 Google Takeout 历史备份";
-        if (tDesc) tDesc.textContent = "解析 My Activity/Gemini Apps/MyActivity.json 并按 cid 自动去重";
+        if (tTitle) tTitle.textContent = tr("takeout.title_gemini", "导入 Google Takeout 历史备份");
+        if (tDesc) tDesc.textContent = tr("takeout.desc_gemini", "解析 My Activity/Gemini Apps/MyActivity.json 并按 cid 自动去重");
         if (tInput) tInput.setAttribute("accept", ".zip,application/zip");
         if (tGuide) tGuide.setAttribute("data-guide-anchor", "guide-takeout");
       }
@@ -498,15 +498,15 @@
       .map((p) => {
         const s = p.stats || {};
         const last = p.last_run
-          ? `最近：${badgeForStatus(p.last_run.status)} ${esc(p.last_run.started_at || "")}`
-          : "尚未同步";
+          ? `${tr("overview.card.last_prefix", "最近：")}${badgeForStatus(p.last_run.status)} ${esc(p.last_run.started_at || "")}`
+          : tr("overview.card.never_synced", "尚未同步");
         return `
           <div class="platform-card" data-enter-platform="${esc(p.id)}">
             <div class="platform-card-top">
               <div class="platform-icon" style="background:${esc(p.color || "#2563eb")}">${esc(p.icon || "P")}</div>
               <div style="min-width:0; flex:1;">
                 <div class="platform-card-title">${esc(p.name)}</div>
-                <div class="muted small">${esc(p.description)}</div>
+                <div class="muted small">${esc(tr(`platform.desc.${p.id}`, p.description))}</div>
               </div>
               <span class="btn btn-sm btn-secondary">${tr("ws.action.enter", "进入工作区")}</span>
             </div>
@@ -597,11 +597,11 @@
     if (reuseSel) {
       const prevReuse = reuseSel.value;
       reuseSel.innerHTML =
-        '<option value="">不复用（稍后上传 Cookie）</option>' +
+        `<option value="">${tr("accounts.reuse_none", "不复用（稍后上传 Cookie）")}</option>` +
         allWithCookie
           .map(
             (a) =>
-              `<option value="${a.id}">复用 [${esc(PLATFORM_NAMES[a.platform] || a.platform)}] ${esc(a.name)} 的 Cookie</option>`
+              `<option value="${a.id}">${tr("accounts.reuse_tpl", "复用 [{p}] {name} 的 Cookie").replace("{p}", esc(PLATFORM_NAMES[a.platform] || a.platform)).replace("{name}", esc(a.name))}</option>`
           )
           .join("");
       reuseSel.value = prevReuse;
@@ -842,17 +842,17 @@
       footer.textContent = "加载中...";
     } else if (convHasMore) {
       footer.classList.add("clickable");
-      footer.textContent = `已加载 ${convLoaded} / ${convTotal} 条，下滑自动加载更多（或点击加载）`;
+      footer.textContent = tr("common.loaded_more_tpl", "已加载 {loaded} / {total} 条，下滑自动加载更多（或点击加载）").replace("{loaded}", convLoaded).replace("{total}", convTotal);
       footer.addEventListener("click", () => loadConversations({ reset: false }));
     } else {
-      footer.textContent = `已加载全部 ${convTotal} 条`;
+      footer.textContent = tr("common.loaded_all_tpl", "已加载全部 {total} 条").replace("{total}", convTotal);
     }
     listEl.appendChild(footer);
   }
 
   function updateConvTotalLabel() {
     const label = document.getElementById("conv-total-label");
-    label.textContent = convTotal > 0 ? `已加载 ${convLoaded} / 共 ${convTotal} 条` : "共 0 条";
+    label.textContent = convTotal > 0 ? tr("common.loaded_total_tpl", "已加载 {loaded} / 共 {total} 条").replace("{loaded}", convLoaded).replace("{total}", convTotal) : tr("common.total_zero", "共 0 条");
   }
 
   async function loadConversations({ reset = true } = {}) {
@@ -1051,17 +1051,17 @@
       footer.textContent = "加载中...";
     } else if (globalHasMore) {
       footer.classList.add("clickable");
-      footer.textContent = `已加载 ${globalLoaded} / ${globalTotal} 条，下滑自动加载更多（或点击加载）`;
+      footer.textContent = tr("common.loaded_more_tpl", "已加载 {loaded} / {total} 条，下滑自动加载更多（或点击加载）").replace("{loaded}", globalLoaded).replace("{total}", globalTotal);
       footer.addEventListener("click", () => loadGlobalSearch({ reset: false }).catch((err) => showToast(err.message, "err")));
     } else {
-      footer.textContent = `已加载全部 ${globalTotal} 条`;
+      footer.textContent = tr("common.loaded_all_tpl", "已加载全部 {total} 条").replace("{total}", globalTotal);
     }
     listEl.appendChild(footer);
   }
 
   function updateGlobalSearchTotalLabel() {
     const el = document.getElementById("global-search-total");
-    el.textContent = globalTotal > 0 ? `已加载 ${globalLoaded} / 共 ${globalTotal} 条` : "共 0 条";
+    el.textContent = globalTotal > 0 ? tr("common.loaded_total_tpl", "已加载 {loaded} / 共 {total} 条").replace("{loaded}", globalLoaded).replace("{total}", globalTotal) : tr("common.total_zero", "共 0 条");
   }
 
   function updateGlobalSortOrderBtn() {
@@ -1114,7 +1114,11 @@
 
       const cp = data.counts_by_platform || {};
       document.getElementById("global-search-stats").textContent =
-        `跨平台命中：Gemini ${cp.gemini || 0} 条 · Google AI Mode ${cp.ai_mode || 0} 条 · ChatGPT ${cp.chatgpt || 0} 条 · Claude Web ${cp.claude_web || 0} 条`;
+        tr("search.stats_tpl", "跨平台命中：Gemini {g} 条 · Google AI Mode {a} 条 · ChatGPT {c} 条 · Claude Web {cw} 条")
+          .replace("{g}", cp.gemini || 0)
+          .replace("{a}", cp.ai_mode || 0)
+          .replace("{c}", cp.chatgpt || 0)
+          .replace("{cw}", cp.claude_web || 0);
 
       if (reset) {
         if (!items.length) {
