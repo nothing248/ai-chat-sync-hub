@@ -201,6 +201,13 @@
       bfBar.classList.toggle("hidden", !showBf);
       if (showBf) loadBackfillStatus().catch(() => {});
     }
+    const takeoutCard = document.getElementById("takeout-import-card");
+    if (takeoutCard) {
+      const showTakeout = pdef
+        ? !!pdef.supports_takeout
+        : (currentPlatform === "gemini" || currentPlatform === "ai_mode");
+      takeoutCard.classList.toggle("hidden", !showTakeout);
+    }
   }
 
   async function loadBackfillStatus() {
