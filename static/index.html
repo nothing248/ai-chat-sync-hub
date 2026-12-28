@@ -355,8 +355,8 @@
             <span class="muted small" data-i18n="gh.auth.sub">支持 PAT 与 OAuth Device Flow 双授权（仅本地 600 权限存储），自动排除私有仓库</span>
           </div>
           <form id="form-github-auth" class="inline-form">
-            <select id="gh-account-select" required>
-              <option value="" data-i18n="accounts.pick_target">选择目标账号</option>
+            <select id="gh-account-select">
+              <option value="" data-i18n="gh.auth.auto_account">自动识别 / 新建账号</option>
             </select>
             <input type="password" id="gh-token-input" data-i18n-placeholder="gh.auth.token_ph" placeholder="输入 GitHub Personal Access Token" autocomplete="off" required />
             <button type="submit" id="btn-gh-save-auth" class="btn btn-primary" data-i18n="gh.auth.save_btn">验证并保存 PAT</button>

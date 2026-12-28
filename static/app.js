@@ -660,7 +660,7 @@
     const ghSel = document.getElementById("gh-account-select");
     if (ghSel) {
       const prevGh = ghSel.value;
-      ghSel.innerHTML = `<option value="">${esc(tr("accounts.pick_target", "选择目标账号"))}</option>` + accOpts;
+      ghSel.innerHTML = `<option value="">${esc(tr("gh.auth.auto_account", "自动识别 / 新建账号"))}</option>` + accOpts;
       ghSel.value = prevGh || (cachedAccounts[0] ? String(cachedAccounts[0].id) : "");
       if (currentPlatform === "github" && ghSel.value) {
         loadGitHubAuthStatus(ghSel.value).catch(() => {});
@@ -2682,19 +2682,23 @@
 
   document.getElementById("form-github-auth")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const id = document.getElementById("gh-account-select")?.value;
+    const idVal = document.getElementById("gh-account-select")?.value || "";
     const token = document.getElementById("gh-token-input")?.value.trim();
-    if (!id || !token) return;
+    if (!token) return;
     try {
-      const res = await api(`/api/github/accounts/${id}/auth`, {
+      const body = { token };
+      if (idVal) body.account_id = Number(idVal);
+      const res = await api("/api/github/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify(body),
       });
       document.getElementById("gh-token-input").value = "";
       showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
-      await loadGitHubAuthStatus(id);
       await loadAccounts();
+      const ghSel = document.getElementById("gh-account-select");
+      if (ghSel && res.account_id) ghSel.value = String(res.account_id);
+      if (res.account_id) await loadGitHubAuthStatus(res.account_id);
     } catch (err) {
       showToast(err.message, "err");
     }

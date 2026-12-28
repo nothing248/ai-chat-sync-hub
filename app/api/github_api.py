@@ -26,6 +26,7 @@ router = APIRouter(prefix="/api/github", tags=["github"])
 
 class GitHubAuthRequest(BaseModel):
     token: str
+    account_id: int | None = None
 
 
 class GitHubOAuthStartRequest(BaseModel):
@@ -46,6 +47,77 @@ def _get_github_account(account_id: int) -> dict:
     if (d.get("platform") or "") != "github":
         raise HTTPException(status_code=400, detail={"code": "not_github_account", "message": "Account is not a GitHub source"})
     return d
+
+
+def _ensure_github_account(login: str, account_id: int | None = None) -> tuple[dict, bool]:
+    """Find specified account, match existing GitHub account by login, or auto-create one."""
+    if account_id:
+        return _get_github_account(account_id), False
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM accounts WHERE platform = 'github' AND (name = ? OR email = ?) ORDER BY id ASC LIMIT 1",
+            (login, login),
+        ).fetchone()
+        if row:
+            return dict(row), False
+        now_ts = _utc_now()
+        cur = conn.execute(
+            """INSERT INTO accounts (name, email, platform, enabled, cookie_status, created_at)
+               VALUES (?, ?, 'github', 1, 'missing', ?)""",
+            (login, login, now_ts),
+        )
+        new_id = int(cur.lastrowid)
+        created_row = conn.execute("SELECT * FROM accounts WHERE id = ?", (new_id,)).fetchone()
+        return dict(created_row), True
+
+
+@router.post("/auth")
+async def authorize_github_auto(payload: GitHubAuthRequest):
+    """Authorize via PAT without requiring a pre-selected account (auto-match or create)."""
+    token = payload.token.strip()
+    ver = await verify_github_token(token)
+    if not ver.get("valid"):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": ver.get("message_code", "gh_token_invalid"),
+                "message": ver.get("message", "Invalid GitHub token"),
+                "params": ver.get("message_params", {}),
+            },
+        )
+    user = ver.get("user") or {}
+    login = user.get("login", "") or "github-user"
+    acc, created = _ensure_github_account(login, account_id=payload.account_id)
+    target = save_github_credentials(int(acc["id"]), acc["name"], token, user, auth_mode="pat")
+    now_ts = _utc_now()
+    with get_conn() as conn:
+        conn.execute(
+            """UPDATE accounts
+               SET cookie_path=?, cookie_count=1, cookie_status='valid',
+                   cookie_message=?, cookie_checked_at=?, email=COALESCE(NULLIF(email, ''), ?)
+               WHERE id=?""",
+            (str(target), f"GitHub PAT valid ({login})", now_ts, login, acc["id"]),
+        )
+    log_event(
+        "INFO",
+        "github",
+        f"GitHub authorized for account {acc['name']} (login={login})",
+        event_code="gh_authorized",
+        event_params={"account": acc["name"], "login": login},
+    )
+    msg_code = "gh_auth_created" if created else "gh_auth_saved"
+    return {
+        "ok": True,
+        "created": created,
+        "account_id": int(acc["id"]),
+        "account_name": acc["name"],
+        "auth_mode": "pat",
+        "login": login,
+        "token_masked": _mask_token(token),
+        "message_code": msg_code,
+        "message_params": {"login": login},
+        "message": f"GitHub authorized ({login})",
+    }
 
 
 @router.get("/accounts/{account_id}/auth")
