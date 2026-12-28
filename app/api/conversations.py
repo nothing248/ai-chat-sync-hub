@@ -112,7 +112,18 @@ def list_conversations(
     for r in rows:
         d = dict(r)
         plat = d.get("platform") or "gemini"
-        d["is_complete"] = is_conversation_complete(plat, d.pop("extra_meta", ""))
+        raw_meta = d.pop("extra_meta", "")
+        d["is_complete"] = is_conversation_complete(plat, raw_meta)
+        rel_path = ""
+        if raw_meta:
+            try:
+                m_obj = json.loads(raw_meta)
+                if isinstance(m_obj, dict) and m_obj.get("rel_path"):
+                    rel_path = str(m_obj["rel_path"])
+            except Exception:
+                pass
+        if rel_path:
+            d["rel_path"] = rel_path
         items.append(d)
     return {
         "total": total,

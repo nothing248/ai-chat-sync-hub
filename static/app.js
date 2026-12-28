@@ -275,6 +275,14 @@
     const cliMode = isCliPlatform(currentPlatform);
     const ghMode = currentPlatform === "github";
     const wdMode = currentPlatform === "webdav";
+    const syncTabBtn = document.querySelector('.ws-tab[data-page="sync"]');
+    if (syncTabBtn) syncTabBtn.classList.toggle("hidden", wdMode);
+    const wsSyncBtn = document.getElementById("btn-ws-sync-platform");
+    if (wsSyncBtn) {
+      wsSyncBtn.textContent = wdMode
+        ? tr("webdav.action.rescan", "重新扫描")
+        : tr("ws.action.sync_platform", "同步本平台");
+    }
     const addAccCard = document.getElementById("add-account-card");
     if (addAccCard) addAccCard.classList.toggle("hidden", ghMode || wdMode);
     const ghCard = document.getElementById("github-auth-card");
@@ -488,6 +496,9 @@
 
   function switchPage(page) {
     if (!PAGE_TITLES[page]) return;
+    if (currentPlatform === "webdav" && page === "sync") {
+      page = "accounts";
+    }
     currentPage = page;
     closeMobileSidebar();
     const inWorkspace = WORKSPACE_PAGES.has(page);
@@ -1019,6 +1030,7 @@
               ${convBatchMode ? `<input type="checkbox" class="conv-select-cb" data-select-id="${c.id}" ${convSelectedIds.has(c.id) ? "checked" : ""} />` : ""}
               <div style="min-width:0; flex:1;">
                 <div class="conv-item-title">${c.is_pinned ? "📌 " : ""}${esc(c.title || tr("conv.untitled", "无标题会话"))}</div>
+                ${c.rel_path ? `<div class="muted small" style="word-break:break-all;">📁 ${esc(c.rel_path)}</div>` : ""}
                 <div class="conv-item-meta">
                   <span>${esc(c.account_name)}</span>
                   <span>${esc(c.conv_date)}</span>
@@ -1668,6 +1680,15 @@
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
+      if (currentPlatform === "webdav") {
+        const res = await api("/api/webdav/scan-all", { method: "POST" });
+        showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
+        await loadWebdavEndpoints().catch(() => {});
+        await loadAccounts().catch(() => {});
+        if (currentPage === "conversations") await loadConversations({ reset: true }).catch(() => {});
+        await loadOverview().catch(() => {});
+        return;
+      }
       const res = await api("/api/sync/trigger", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2891,16 +2912,26 @@
         const rwTag = ep.allow_write
           ? tr("webdav.rw", "读写")
           : tr("webdav.ro", "只读");
+        const recvLines = [];
+        if (ep.last_write_at) recvLines.push(`${esc(tr("webdav.status.last_write", "写入："))}${esc(ep.last_write_at)}`);
+        if (ep.last_access_at) recvLines.push(`${esc(tr("webdav.status.last_access", "访问："))}${esc(ep.last_access_at)}`);
+        if (!recvLines.length) recvLines.push(esc(tr("webdav.status.waiting", "等待写入")));
+        const folders = Array.isArray(ep.folders) ? ep.folders : [];
+        const foldersHtml = folders.length
+          ? `<div class="muted small" style="margin-top:4px; line-height:1.45;">${folders
+              .map((f) => `<div>📁 <code>${esc(f.path)}</code> (${esc(String(f.count))})</div>`)
+              .join("")}</div>`
+          : `<div class="muted small">${esc(tr("webdav.folders.none", "根目录无文件"))}</div>`;
         return `<tr>
           <td><strong>${esc(ep.account_name)}</strong><div class="muted small">/${esc(ep.slug)}/ · ${esc(rwTag)}</div></td>
           <td><code class="small">${esc(ep.endpoint_url)}</code></td>
           <td><code class="small">${esc(ep.username)}</code></td>
           <td class="small muted" style="word-break:break-all;">${esc(ep.root_dir)}</td>
-          <td>${esc(String(ep.note_count || 0))}</td>
-          <td>${statusBadge}</td>
+          <td><strong>${esc(String(ep.note_count || 0))}</strong>${foldersHtml}</td>
+          <td>${statusBadge}<div class="muted small" style="margin-top:4px; line-height:1.4;">${recvLines.join("<br/>")}</div></td>
           <td>
             <div class="actions-cell">
-              <button type="button" class="btn btn-sm btn-primary" data-wd-act="scan" data-id="${ep.id}">${esc(tr("webdav.btn.scan", "扫描索引"))}</button>
+              <button type="button" class="btn btn-sm btn-primary" data-wd-act="scan" data-id="${ep.id}">${esc(tr("webdav.btn.rescan", "重新扫描"))}</button>
               <button type="button" class="btn btn-sm btn-secondary" data-wd-act="rotate" data-id="${ep.id}">${esc(tr("webdav.btn.rotate", "重置密码"))}</button>
               <button type="button" class="btn btn-sm btn-secondary" data-wd-act="toggle" data-id="${ep.id}" data-enabled="${ep.enabled ? "1" : "0"}">${esc(ep.enabled ? tr("status.disabled", "停用") : tr("status.enabled", "启用"))}</button>
               <button type="button" class="btn btn-sm btn-danger" data-wd-act="delete" data-id="${ep.id}" data-name="${esc(ep.account_name)}">${esc(tr("accounts.btn.delete", "删除"))}</button>

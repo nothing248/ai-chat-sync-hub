@@ -40,8 +40,39 @@ def _build_endpoint_url(request: Request, slug: str) -> str:
     return f"{base}/webdav/{slug}/"
 
 
+def _collect_folder_counts(account_id: int) -> list[dict[str, Any]]:
+    import json
+    from collections import Counter
+
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT extra_meta FROM conversations
+            WHERE account_id = ? AND platform = 'webdav'
+              AND (deleted_at IS NULL OR deleted_at = '')
+            """,
+            (account_id,),
+        ).fetchall()
+    counts: Counter[str] = Counter()
+    for r in rows:
+        try:
+            meta = json.loads(r["extra_meta"] or "{}")
+            rel = str(meta.get("rel_path") or "").strip("/")
+        except Exception:
+            rel = ""
+        if not rel:
+            continue
+        if "/" in rel:
+            folder = rel.rsplit("/", 1)[0] + "/"
+        else:
+            folder = "/"
+        counts[folder] += 1
+    return [{"path": k, "count": v} for k, v in sorted(counts.items(), key=lambda x: x[0])]
+
+
 def _serialize_endpoint(row: dict[str, Any], request: Request) -> dict[str, Any]:
     slug = row["slug"]
+    folders = _collect_folder_counts(int(row["account_id"]))
     return {
         "id": row["id"],
         "account_id": row["account_id"],
@@ -54,6 +85,7 @@ def _serialize_endpoint(row: dict[str, Any], request: Request) -> dict[str, Any]
         "enabled": bool(row.get("enabled", 1)),
         "allow_write": bool(row.get("allow_write", 1)),
         "note_count": int(row.get("note_count") or 0),
+        "folders": folders,
         "last_access_at": row.get("last_access_at") or "",
         "last_write_at": row.get("last_write_at") or "",
         "last_sync_at": row.get("last_sync_at") or "",
@@ -82,6 +114,41 @@ def _get_endpoint_row(endpoint_id: int) -> dict[str, Any]:
             detail={"code": "webdav_endpoint_not_found", "message": "WebDAV endpoint not found"},
         )
     return dict(row)
+
+
+@router.post("/scan-all")
+def scan_all_endpoints():
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, account_id FROM webdav_endpoints WHERE enabled = 1 ORDER BY id ASC"
+        ).fetchall()
+    total_found = 0
+    added = 0
+    updated = 0
+    unchanged = 0
+    removed = 0
+    for r in rows:
+        res = scan_webdav_account(int(r["account_id"]), trigger_type="manual")
+        total_found += int(res.get("total_found") or 0)
+        added += int(res.get("added") or 0)
+        updated += int(res.get("updated") or 0)
+        unchanged += int(res.get("unchanged") or 0)
+        removed += int(res.get("removed") or 0)
+    return {
+        "ok": True,
+        "endpoints": len(rows),
+        "total_found": total_found,
+        "added": added,
+        "updated": updated,
+        "unchanged": unchanged,
+        "removed": removed,
+        "message_code": "webdav_scan_all_done",
+        "message_params": {
+            "total": total_found,
+            "added": added,
+            "updated": updated,
+        },
+    }
 
 
 @router.get("/endpoints")
