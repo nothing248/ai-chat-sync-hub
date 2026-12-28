@@ -13,35 +13,35 @@
       <div class="auth-brand">
         <div class="brand-logo">G</div>
         <div>
-          <div class="auth-brand-title">Gemini 多账号会话同步看板</div>
-          <div class="muted small">本地部署 · 数据不出机器</div>
+          <div class="auth-brand-title" data-i18n="auth.title">多平台会话同步看板</div>
+          <div class="muted small" data-i18n="auth.sub">本地部署 · 数据不出机器</div>
         </div>
       </div>
 
       <form id="form-auth-setup" class="stack-form hidden">
-        <h2>首次设置管理员密码</h2>
-        <p class="muted small">为了防止局域网误访问，请设置一个本地访问密码（至少 6 位）。密码仅以 scrypt 哈希保存在本机 SQLite 中。</p>
+        <h2 data-i18n="auth.setup_title">首次设置管理员密码</h2>
+        <p class="muted small" data-i18n="auth.setup_desc">为了防止局域网误访问，请设置一个本地访问密码（至少 6 位）。密码仅以 scrypt 哈希保存在本机 SQLite 中。</p>
         <label class="field">
-          <span>新密码</span>
+          <span data-i18n="auth.new_pwd">新密码</span>
           <input type="password" id="auth-setup-password" placeholder="至少 6 位" minlength="6" required autocomplete="new-password" />
         </label>
         <label class="field">
-          <span>确认密码</span>
+          <span data-i18n="auth.confirm_pwd">确认密码</span>
           <input type="password" id="auth-setup-confirm" placeholder="再次输入密码" minlength="6" required autocomplete="new-password" />
         </label>
         <div id="auth-setup-error" class="auth-error hidden"></div>
-        <button type="submit" class="btn btn-primary">完成设置并进入看板</button>
+        <button type="submit" class="btn btn-primary" data-i18n="auth.setup_btn">完成设置并进入看板</button>
       </form>
 
       <form id="form-auth-login" class="stack-form hidden">
-        <h2>登录看板</h2>
-        <p class="muted small">请输入本地访问密码以继续操作。</p>
+        <h2 data-i18n="auth.login_title">登录看板</h2>
+        <p class="muted small" data-i18n="auth.login_desc">请输入本地访问密码以继续操作。</p>
         <label class="field">
-          <span>管理员密码</span>
+          <span data-i18n="auth.admin_pwd">管理员密码</span>
           <input type="password" id="auth-login-password" placeholder="输入密码" required autocomplete="current-password" />
         </label>
         <div id="auth-login-error" class="auth-error hidden"></div>
-        <button type="submit" class="btn btn-primary">登录</button>
+        <button type="submit" class="btn btn-primary" data-i18n="auth.login_btn">登录</button>
       </form>
     </div>
   </div>
@@ -147,7 +147,7 @@
       <header class="topbar">
         <div class="topbar-left">
           <button id="btn-mobile-menu" type="button" class="btn-mobile-menu" aria-label="打开菜单">☰</button>
-          <h1 id="page-title">总览</h1>
+          <h1 id="page-title" data-i18n="nav.overview">总览</h1>
         </div>
         <div class="topbar-right">
           <div id="sidebar-sync-indicator" class="status-pill idle" title="同步状态：空闲">空闲</div>
@@ -177,7 +177,7 @@
           </div>
           <div class="topbar-menu-wrap topbar-account-wrap">
             <button id="btn-account-menu" type="button" class="btn-icon-topbar topbar-avatar-btn" data-topbar-menu="topbar-account-dropdown" title="账号菜单" aria-label="账号菜单" aria-expanded="false">
-              <span class="topbar-avatar">管</span>
+              <span class="topbar-avatar" data-i18n="topbar.avatar_short">管</span>
             </button>
             <div id="topbar-account-dropdown" class="topbar-dropdown hidden" role="menu">
               <div class="topbar-dropdown-head" data-i18n="topbar.admin">本地管理员</div>
@@ -211,19 +211,19 @@
       <div id="aimode-backfill-bar" class="card hidden" style="margin-bottom:14px;">
         <div class="row-between" style="flex-wrap:wrap; gap:8px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <strong>未同步回复回填</strong>
-            <span id="backfill-status-badge" class="badge badge-muted">空闲</span>
+            <strong data-i18n="backfill.title">未同步回复回填</strong>
+            <span id="backfill-status-badge" class="badge badge-muted" data-i18n="status.idle">空闲</span>
             <span id="backfill-rate-label" class="muted small">完整率 -</span>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button id="btn-backfill-start" type="button" class="btn btn-sm btn-primary">回填未同步回复</button>
-            <button id="btn-backfill-stop" type="button" class="btn btn-sm btn-secondary hidden">停止回填</button>
+            <button id="btn-backfill-start" type="button" class="btn btn-sm btn-primary" data-i18n="backfill.start">回填未同步回复</button>
+            <button id="btn-backfill-stop" type="button" class="btn btn-sm btn-secondary hidden" data-i18n="backfill.stop">停止回填</button>
           </div>
         </div>
         <div class="progress-bar" style="margin-top:8px;">
           <div id="backfill-progress-fill" class="progress-fill" style="width:0%; background:#059669;"></div>
         </div>
-        <div id="backfill-message" class="muted small">每批 25 条、间隔 2.5s，遇挑战冷却 25 分钟自动续传。</div>
+        <div id="backfill-message" class="muted small" data-i18n="backfill.hint">每批 25 条、间隔 2.5s，遇挑战冷却 25 分钟自动续传。</div>
       </div>
 
       <!-- 1. 总览 -->
@@ -281,40 +281,40 @@
 
         <div id="wizard-card" class="card wizard-card hidden">
           <div class="card-header">
-            <h2>快速开始向导</h2>
-            <span class="muted">完成以下三步即可开始自动同步</span>
+            <h2 data-i18n="wizard.title">快速开始向导</h2>
+            <span class="muted" data-i18n="wizard.sub">完成以下三步即可开始自动同步</span>
           </div>
           <div class="wizard-steps">
             <div class="wizard-step" id="wiz-step-1">
               <div class="wiz-num">1</div>
               <div>
-                <div class="wiz-title">添加账号</div>
-                <div class="wiz-desc">填写账号名称与邮箱标识</div>
+                <div class="wiz-title" data-i18n="wizard.step1">添加账号</div>
+                <div class="wiz-desc" data-i18n="wizard.step1_desc">填写账号名称与邮箱标识</div>
               </div>
-              <button class="btn btn-sm btn-primary" data-goto="accounts">去添加</button>
+              <button class="btn btn-sm btn-primary" data-goto="accounts" data-i18n="wizard.step1_btn">去添加</button>
             </div>
             <div class="wizard-step" id="wiz-step-2">
               <div class="wiz-num">2</div>
               <div>
-                <div class="wiz-title">上传 Cookie</div>
-                <div class="wiz-desc">上传 JSON 格式 cookie 并检测</div>
+                <div class="wiz-title" data-i18n="wizard.step2">上传 Cookie</div>
+                <div class="wiz-desc" data-i18n="wizard.step2_desc">上传 JSON 格式 cookie 并检测</div>
               </div>
-              <button class="btn btn-sm btn-secondary" data-goto="cookie-guide">教程</button>
-              <button class="btn btn-sm btn-primary" data-goto="accounts">去上传</button>
+              <button class="btn btn-sm btn-secondary" data-goto="cookie-guide" data-i18n="wizard.step2_guide">教程</button>
+              <button class="btn btn-sm btn-primary" data-goto="accounts" data-i18n="wizard.step2_btn">去上传</button>
             </div>
             <div class="wizard-step" id="wiz-step-3">
               <div class="wiz-num">3</div>
               <div>
-                <div class="wiz-title">首次同步</div>
-                <div class="wiz-desc">拉取会话列表并生成 Markdown</div>
+                <div class="wiz-title" data-i18n="wizard.step3">首次同步</div>
+                <div class="wiz-desc" data-i18n="wizard.step3_desc">拉取会话列表并生成 Markdown</div>
               </div>
-              <button class="btn btn-sm btn-primary" data-goto="sync">去同步</button>
+              <button class="btn btn-sm btn-primary" data-goto="sync" data-i18n="wizard.step3_btn">去同步</button>
             </div>
           </div>
         </div>
 
         <div id="platform-cards-grid" class="platform-cards-grid">
-          <div class="card muted">加载平台卡片中...</div>
+          <div class="card muted" data-i18n="overview.loading_cards">加载平台卡片中...</div>
         </div>
       </section>
 
@@ -328,19 +328,19 @@
             <input type="text" id="acc-name" data-i18n-placeholder="accounts.add.name_ph" placeholder="账号名称（必填，如 my-account）" required />
             <input type="text" id="acc-email" data-i18n-placeholder="accounts.add.email_ph" placeholder="邮箱标识（选填，如 user@gmail.com）" />
             <select id="acc-reuse-cookie" title="可选：复用已有账号的 Google Cookie">
-              <option value="">不复用（稍后上传 Cookie）</option>
+              <option value="" data-i18n="accounts.reuse_none">不复用（稍后上传 Cookie）</option>
             </select>
             <select id="acc-cli-source" class="hidden" title="Agent CLI 会话来源">
-              <option value="local">来源：本地发现</option>
-              <option value="ssh">来源：SSH 远程主机（共用全局列表）</option>
+              <option value="local" data-i18n="accounts.src_local">来源：本地发现</option>
+              <option value="ssh" data-i18n="accounts.src_ssh">来源：SSH 远程主机（共用全局列表）</option>
             </select>
             <div id="acc-ssh-fields" class="inline-form hidden" style="width:100%;">
               <select id="acc-ssh-host-select" title="选择已配置的全局 SSH 主机">
-                <option value="">请选择已配置的全局 SSH 主机</option>
+                <option value="" data-i18n="accounts.ssh_select_ph">请选择已配置的全局 SSH 主机</option>
               </select>
-              <button type="button" class="btn btn-sm btn-secondary" data-goto="cli">管理全局 SSH 主机</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-goto="cli" data-i18n="accounts.manage_ssh_btn">管理全局 SSH 主机</button>
             </div>
-            <button type="submit" class="btn btn-primary">添加账号</button>
+            <button type="submit" class="btn btn-primary" data-i18n="accounts.add.btn">添加账号</button>
           </form>
           <div id="acc-platform-hint" class="muted small" style="margin-top:8px;"></div>
         </div>
@@ -390,14 +390,14 @@
               <h2 id="takeout-card-title">导入 Google Takeout 历史备份</h2>
               <span id="takeout-card-desc" class="muted small">解析 My Activity/Gemini Apps/MyActivity.json 并按 cid 自动去重</span>
             </div>
-            <button type="button" class="btn btn-sm btn-secondary" data-goto="cookie-guide" data-guide-anchor="guide-takeout" id="btn-takeout-guide">查看导出教程</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-goto="cookie-guide" data-guide-anchor="guide-takeout" id="btn-takeout-guide" data-i18n="takeout.guide_btn">查看导出教程</button>
           </div>
           <form id="form-takeout-import" class="inline-form">
             <select id="takeout-account-select" required>
-              <option value="">选择目标账号</option>
+              <option value="" data-i18n="takeout.select_acc">选择目标账号</option>
             </select>
             <input type="file" id="takeout-zip-input" accept=".zip,application/zip" required />
-            <button type="submit" id="btn-takeout-import" class="btn btn-primary">上传并导入</button>
+            <button type="submit" id="btn-takeout-import" class="btn btn-primary" data-i18n="takeout.upload_btn">上传并导入</button>
           </form>
           <div id="takeout-result" class="muted small hidden" style="margin-top:10px; line-height:1.7;"></div>
         </div>
@@ -437,62 +437,62 @@
         <div class="card">
           <div class="inline-form">
             <select id="conv-filter-account">
-              <option value="">全部账号</option>
+              <option value="" data-i18n="common.all_accounts">全部账号</option>
             </select>
             <input type="date" id="conv-filter-date" />
             <select id="conv-filter-change">
-              <option value="">全部状态</option>
-              <option value="new">新增</option>
-              <option value="updated">已变更</option>
+              <option value="" data-i18n="filter.all_status">全部状态</option>
+              <option value="new" data-i18n="filter.new">新增</option>
+              <option value="updated" data-i18n="filter.updated">已变更</option>
             </select>
             <select id="conv-filter-completeness" title="完整性筛选">
-              <option value="">全部完整性</option>
-              <option value="complete">已完整同步</option>
-              <option value="incomplete">未同步完成</option>
+              <option value="" data-i18n="filter.all_comp">全部完整性</option>
+              <option value="complete" data-i18n="filter.complete">已完整同步</option>
+              <option value="incomplete" data-i18n="filter.incomplete">未同步完成</option>
             </select>
             <input type="text" id="conv-filter-keyword" data-i18n-placeholder="conv.search_ph" placeholder="搜索标题或 cid..." />
             <select id="conv-sort-field" title="排序字段">
-              <option value="date">按日期</option>
-              <option value="title">按标题</option>
-              <option value="turns">按轮次</option>
+              <option value="date" data-i18n="sort.date">按日期</option>
+              <option value="title" data-i18n="sort.title">按标题</option>
+              <option value="turns" data-i18n="sort.turns">按轮次</option>
             </select>
-            <button id="btn-conv-sort-order" type="button" class="btn btn-secondary" title="切换升序/降序">↓ 降序</button>
-            <button id="btn-conv-search" class="btn btn-primary">搜索</button>
-            <button id="btn-conv-reset" class="btn btn-secondary">重置</button>
+            <button id="btn-conv-sort-order" type="button" class="btn btn-secondary" title="切换升序/降序" data-i18n="sort.desc">↓ 降序</button>
+            <button id="btn-conv-search" class="btn btn-primary" data-i18n="conv.search_btn">搜索</button>
+            <button id="btn-conv-reset" class="btn btn-secondary" data-i18n="conv.reset_btn">重置</button>
           </div>
         </div>
 
         <div class="conv-split">
           <div class="card conv-list-card">
             <div class="card-header">
-              <h2>会话列表</h2>
+              <h2 data-i18n="conv.list_title">会话列表</h2>
               <div style="display:flex; align-items:center; gap:8px;">
                 <span id="conv-total-label" class="muted">共 0 条</span>
-                <button id="btn-conv-batch-toggle" type="button" class="btn btn-sm btn-secondary">多选</button>
+                <button id="btn-conv-batch-toggle" type="button" class="btn btn-sm btn-secondary" data-i18n="conv.batch_btn">多选</button>
               </div>
             </div>
             <div id="conv-batch-bar" class="batch-bar hidden">
               <span id="conv-batch-count" class="small">已选 0 条</span>
               <div style="display:flex; gap:6px;">
-                <button id="btn-conv-select-all" type="button" class="btn btn-sm btn-secondary">全选当前</button>
-                <button id="btn-conv-batch-delete" type="button" class="btn btn-sm btn-danger">批量删除</button>
+                <button id="btn-conv-select-all" type="button" class="btn btn-sm btn-secondary" data-i18n="conv.select_all">全选当前</button>
+                <button id="btn-conv-batch-delete" type="button" class="btn btn-sm btn-danger" data-i18n="conv.batch_delete">批量删除</button>
               </div>
             </div>
             <div id="conv-list" class="conv-list">
-              <div class="empty-cell">暂无会话</div>
+              <div class="empty-cell" data-i18n="conv.empty">暂无会话</div>
             </div>
           </div>
 
           <div class="card conv-viewer-card">
             <div class="card-header">
               <div style="min-width:0; flex:1;">
-                <h2 id="conv-view-title">选择左侧会话查看内容</h2>
+                <h2 id="conv-view-title" data-i18n="conv.select_hint">选择左侧会话查看内容</h2>
                 <div id="conv-view-meta" class="muted small"></div>
               </div>
-              <button id="btn-conv-delete-current" type="button" class="btn btn-sm btn-danger hidden">删除</button>
+              <button id="btn-conv-delete-current" type="button" class="btn btn-sm btn-danger hidden" data-i18n="accounts.btn.delete">删除</button>
             </div>
             <div id="conv-view-body" class="markdown-body">
-              <p class="muted">支持查看完整 Markdown 对话内容与元信息。</p>
+              <p class="muted" data-i18n="conv.viewer_hint">支持查看完整 Markdown 对话内容与元信息。</p>
             </div>
           </div>
         </div>
@@ -504,51 +504,51 @@
           <div class="inline-form">
             <input type="text" id="global-search-keyword" data-i18n-placeholder="search.input_ph" placeholder="输入关键词搜索全平台标题或 cid..." style="flex:1; min-width:220px;" />
             <select id="global-search-platform">
-              <option value="">全部平台</option>
+              <option value="" data-i18n="common.all_platforms">全部平台</option>
               <option value="gemini">Gemini</option>
               <option value="ai_mode">Google AI Mode</option>
               <option value="chatgpt">ChatGPT</option>
               <option value="claude_web">Claude Web</option>
             </select>
             <select id="global-search-completeness" title="完整性筛选">
-              <option value="">全部完整性</option>
-              <option value="complete">已完整同步</option>
-              <option value="incomplete">未同步完成</option>
+              <option value="" data-i18n="filter.all_comp">全部完整性</option>
+              <option value="complete" data-i18n="filter.complete">已完整同步</option>
+              <option value="incomplete" data-i18n="filter.incomplete">未同步完成</option>
             </select>
             <input type="date" id="global-search-date" />
             <select id="global-search-sort" title="排序字段">
-              <option value="date">按日期</option>
-              <option value="title">按标题</option>
-              <option value="turns">按轮次</option>
+              <option value="date" data-i18n="sort.date">按日期</option>
+              <option value="title" data-i18n="sort.title">按标题</option>
+              <option value="turns" data-i18n="sort.turns">按轮次</option>
             </select>
-            <button id="btn-global-search-order" type="button" class="btn btn-secondary" title="切换升序/降序">↓ 降序</button>
-            <button id="btn-global-search" class="btn btn-primary">搜索</button>
-            <button id="btn-global-search-reset" class="btn btn-secondary">重置</button>
+            <button id="btn-global-search-order" type="button" class="btn btn-secondary" title="切换升序/降序" data-i18n="sort.desc">↓ 降序</button>
+            <button id="btn-global-search" class="btn btn-primary" data-i18n="conv.search_btn">搜索</button>
+            <button id="btn-global-search-reset" class="btn btn-secondary" data-i18n="conv.reset_btn">重置</button>
           </div>
-          <div id="global-search-stats" class="muted small" style="margin-top:10px;">支持跨平台统一检索 Gemini 与 Google AI Mode 会话</div>
+          <div id="global-search-stats" class="muted small" style="margin-top:10px;" data-i18n="search.desc">支持跨平台统一检索全部会话</div>
         </div>
 
         <div class="conv-split">
           <div class="card conv-list-card">
             <div class="card-header">
-              <h2>搜索结果</h2>
+              <h2 data-i18n="search.results_title">搜索结果</h2>
               <span id="global-search-total" class="muted">共 0 条</span>
             </div>
             <div id="global-search-list" class="conv-list">
-              <div class="empty-cell">输入关键词开始跨平台搜索</div>
+              <div class="empty-cell" data-i18n="search.empty">输入关键词开始跨平台搜索</div>
             </div>
           </div>
 
           <div class="card conv-viewer-card">
             <div class="card-header">
               <div style="min-width:0; flex:1;">
-                <h2 id="global-view-title">选择左侧结果查看内容</h2>
+                <h2 id="global-view-title" data-i18n="search.select_hint">选择左侧结果查看内容</h2>
                 <div id="global-view-meta" class="muted small"></div>
               </div>
-              <button id="btn-global-delete-current" type="button" class="btn btn-sm btn-danger hidden">删除</button>
+              <button id="btn-global-delete-current" type="button" class="btn btn-sm btn-danger hidden" data-i18n="accounts.btn.delete">删除</button>
             </div>
             <div id="global-view-body" class="markdown-body">
-              <p class="muted">点击任意平台搜索结果即可预览 Markdown 内容。</p>
+              <p class="muted" data-i18n="search.viewer_hint">点击任意平台搜索结果即可预览 Markdown 内容。</p>
             </div>
           </div>
         </div>
@@ -563,7 +563,7 @@
           </div>
           <form id="form-storage" class="inline-form">
             <input type="text" id="storage-root-input" placeholder="/path/to/exports" required />
-            <button type="submit" class="btn btn-primary">保存路径</button>
+            <button type="submit" class="btn btn-primary" data-i18n="storage.save_path">保存路径</button>
           </form>
           <div class="stats-inline" id="storage-stats">
             文件数：0 · 占用空间：0 B
@@ -572,10 +572,10 @@
 
         <div class="card">
           <div class="card-header">
-            <h2>目录结构预览</h2>
+            <h2 data-i18n="storage.tree_title">目录结构预览</h2>
           </div>
           <div id="storage-tree" class="tree-view">
-            <div class="empty-cell">目录为空</div>
+            <div class="empty-cell" data-i18n="common.empty_dir">目录为空</div>
           </div>
         </div>
 
@@ -600,12 +600,12 @@
 
         <div class="card">
           <div class="card-header">
-            <h2>全部数据备份与恢复</h2>
-            <span class="muted small">包含数据库、Cookie 与全部 Markdown 会话</span>
+            <h2 data-i18n="backup.title">全部数据备份与恢复</h2>
+            <span class="muted small" data-i18n="backup.sub">包含数据库、Cookie 与全部 Markdown 会话</span>
           </div>
           <div class="inline-form">
-            <a class="btn btn-primary" href="/api/backup/export">导出全部备份包 (.zip)</a>
-            <button type="button" id="btn-backup-restore" class="btn btn-secondary">导入恢复备份</button>
+            <a class="btn btn-primary" href="/api/backup/export" data-i18n="backup.export_btn">导出全部备份包 (.zip)</a>
+            <button type="button" id="btn-backup-restore" class="btn btn-secondary" data-i18n="backup.restore_btn">导入恢复备份</button>
             <input type="file" id="input-backup-file" accept=".zip,application/zip" style="display:none;" />
           </div>
           <p class="muted small" style="margin:10px 0 0;">恢复前会自动在本地 <code>data/backup_before_restore_*</code> 生成回滚快照，Cookie 文件自动恢复 <code>600</code> 权限。</p>
@@ -613,13 +613,13 @@
 
         <div class="card danger-zone-card">
           <div class="card-header">
-            <h2 style="color:var(--danger);">危险操作区：按平台 / 账号全量删除</h2>
-            <span class="muted small">彻底删除本地会话与 Markdown（保留账号与 Cookie）</span>
+            <h2 style="color:var(--danger);" data-i18n="danger.title">危险操作区：按平台 / 账号全量删除</h2>
+            <span class="muted small" data-i18n="danger.sub">彻底删除本地会话与 Markdown（保留账号与 Cookie）</span>
           </div>
           <div class="inline-form">
             <select id="purge-scope-type">
-              <option value="platform">按平台全量删除</option>
-              <option value="account">按账号全量删除</option>
+              <option value="platform" data-i18n="danger.scope_platform">按平台全量删除</option>
+              <option value="account" data-i18n="danger.scope_account">按账号全量删除</option>
             </select>
             <select id="purge-scope-platform">
               <option value="ai_mode">Google AI Mode</option>
@@ -630,7 +630,7 @@
             <select id="purge-scope-account" class="hidden">
               <option value="">选择账号</option>
             </select>
-            <button type="button" id="btn-purge-preview" class="btn btn-secondary">预览影响数量</button>
+            <button type="button" id="btn-purge-preview" class="btn btn-secondary" data-i18n="danger.preview_btn">预览影响数量</button>
           </div>
           <div id="purge-preview-box" class="hidden" style="margin-top:12px;">
             <p id="purge-preview-text" class="small" style="margin:0 0 8px; color:var(--danger);"></p>
@@ -638,9 +638,9 @@
               <input type="text" id="purge-confirm-input" placeholder="请输入上方确认词" />
               <label class="switch-row small">
                 <input type="checkbox" id="purge-add-blocklist" checked />
-                <span>加入防拉回名单</span>
+                <span data-i18n="danger.blocklist_lbl">加入防拉回名单</span>
               </label>
-              <button type="button" id="btn-purge-execute" class="btn btn-danger">确认全量删除</button>
+              <button type="button" id="btn-purge-execute" class="btn btn-danger" data-i18n="danger.exec_btn">确认全量删除</button>
             </div>
           </div>
         </div>
@@ -651,7 +651,7 @@
         <div class="card">
           <div class="card-header">
             <h2 data-i18n="cli.title">全局 SSH 主机列表（增删改共用）</h2>
-            <span class="muted small">在此统一维护远程主机，各 Agent CLI 平台工作区可直接下拉共用；同步操作请前往对应平台账户内执行</span>
+            <span class="muted small" data-i18n="cli.sub">在此统一维护远程主机，各 Agent CLI 平台工作区可直接下拉共用；同步操作请前往对应平台账户内执行</span>
           </div>
           <form id="form-cli-add-host" class="inline-form" style="margin-bottom:14px;">
             <input type="text" id="cli-host-name" placeholder="名称（如 dev-laptop）" required />
@@ -659,24 +659,24 @@
             <input type="number" id="cli-host-port" class="port-input" placeholder="端口" value="22" min="1" max="65535" />
             <input type="text" id="cli-host-user" placeholder="SSH 用户名" required />
             <input type="text" id="cli-host-key" placeholder="私钥路径（选填，留空保持不变）" />
-            <button type="submit" id="btn-cli-host-submit" class="btn btn-primary">添加主机</button>
-            <button type="button" id="btn-cli-host-cancel" class="btn btn-secondary hidden">取消编辑</button>
+            <button type="submit" id="btn-cli-host-submit" class="btn btn-primary" data-i18n="cli.add_btn">添加主机</button>
+            <button type="button" id="btn-cli-host-cancel" class="btn btn-secondary hidden" data-i18n="cli.cancel_btn">取消编辑</button>
           </form>
           <div class="table-wrap">
             <table class="table">
               <thead>
                 <tr>
-                  <th>名称</th>
-                  <th>地址</th>
-                  <th>用户</th>
-                  <th>密钥</th>
-                  <th>探测状态</th>
-                  <th>最近同步</th>
-                  <th>操作</th>
+                  <th data-i18n="th.name">名称</th>
+                  <th data-i18n="th.host">地址</th>
+                  <th data-i18n="th.user">用户</th>
+                  <th data-i18n="th.key">密钥</th>
+                  <th data-i18n="th.probe_status">探测状态</th>
+                  <th data-i18n="th.last_sync">最近同步</th>
+                  <th data-i18n="th.actions">操作</th>
                 </tr>
               </thead>
               <tbody id="cli-hosts-body">
-                <tr><td colspan="7" class="empty-cell">暂无远程主机</td></tr>
+                <tr><td colspan="7" class="empty-cell" data-i18n="cli.empty">暂无远程主机</td></tr>
               </tbody>
             </table>
           </div>
@@ -694,16 +694,16 @@
             <table class="table">
               <thead>
                 <tr>
-                  <th>平台</th>
-                  <th>账号</th>
-                  <th>标题</th>
-                  <th>日期</th>
-                  <th>删除时间</th>
-                  <th>操作</th>
+                  <th data-i18n="th.platform">平台</th>
+                  <th data-i18n="th.account">账号</th>
+                  <th data-i18n="th.title">标题</th>
+                  <th data-i18n="th.date">日期</th>
+                  <th data-i18n="th.deleted_at">删除时间</th>
+                  <th data-i18n="th.actions">操作</th>
                 </tr>
               </thead>
               <tbody id="trash-body">
-                <tr><td colspan="6" class="empty-cell">回收站为空</td></tr>
+                <tr><td colspan="6" class="empty-cell" data-i18n="trash.empty">回收站为空</td></tr>
               </tbody>
             </table>
           </div>
@@ -718,16 +718,16 @@
             <table class="table">
               <thead>
                 <tr>
-                  <th>平台</th>
-                  <th>账号</th>
+                  <th data-i18n="th.platform">平台</th>
+                  <th data-i18n="th.account">账号</th>
                   <th>CID</th>
-                  <th>标题</th>
-                  <th>加入时间</th>
-                  <th>操作</th>
+                  <th data-i18n="th.title">标题</th>
+                  <th data-i18n="th.added_at">加入时间</th>
+                  <th data-i18n="th.actions">操作</th>
                 </tr>
               </thead>
               <tbody id="blocklist-body">
-                <tr><td colspan="6" class="empty-cell">删除名单为空</td></tr>
+                <tr><td colspan="6" class="empty-cell" data-i18n="blocklist.empty">删除名单为空</td></tr>
               </tbody>
             </table>
           </div>
@@ -739,11 +739,11 @@
         <div class="card">
           <div class="card-header">
             <h2 data-i18n="notify.title">Telegram 推送配置</h2>
-            <span class="muted">凭证保存至 ~/.config/notify/（600 权限）</span>
+            <span class="muted" data-i18n="notify.sub">凭证保存至 ~/.config/notify/（600 权限）</span>
           </div>
           <form id="form-notify" class="stack-form" style="max-width:560px;">
             <label class="field">
-              <span>Bot Token（留空保持不变）</span>
+              <span data-i18n="notify.token_lbl">Bot Token（留空保持不变）</span>
               <input type="password" id="notify-token" placeholder="输入新的 Telegram Bot Token" autocomplete="off" />
               <span class="muted small" id="notify-token-status">当前状态：未配置</span>
             </label>
@@ -754,20 +754,20 @@
             <div class="switch-group">
               <label class="switch-row">
                 <input type="checkbox" id="notify-on-summary" />
-                <span>同步完成汇总通知</span>
+                <span data-i18n="notify.on_summary">同步完成汇总通知</span>
               </label>
               <label class="switch-row">
                 <input type="checkbox" id="notify-on-cookie-invalid" />
-                <span>Cookie 失效告警</span>
+                <span data-i18n="notify.on_cookie">Cookie 失效告警</span>
               </label>
               <label class="switch-row">
                 <input type="checkbox" id="notify-on-failure" />
-                <span>同步失败告警</span>
+                <span data-i18n="notify.on_fail">同步失败告警</span>
               </label>
             </div>
             <div class="inline-form">
-              <button type="submit" class="btn btn-primary">保存配置</button>
-              <button type="button" id="btn-notify-test" class="btn btn-secondary">发送测试推送</button>
+              <button type="submit" class="btn btn-primary" data-i18n="notify.save_btn">保存配置</button>
+              <button type="button" id="btn-notify-test" class="btn btn-secondary" data-i18n="notify.test_btn">发送测试推送</button>
             </div>
           </form>
         </div>
@@ -777,18 +777,18 @@
       <section id="page-cookie-guide" class="page">
         <div class="card">
           <div class="card-header">
-            <h2>Cookie 获取与历史导出引导（多平台）</h2>
+            <h2 data-i18n="guide.hero_title">Cookie 获取与历史导出引导（多平台）</h2>
             <div class="topbar-actions">
-              <a class="btn btn-primary" href="/api/guide/export-script">下载本地导出脚本 (.py)</a>
-              <button class="btn btn-secondary" data-goto="accounts">前往账号管理</button>
+              <a class="btn btn-primary" href="/api/guide/export-script" data-i18n="guide.dl_script">下载本地导出脚本 (.py)</a>
+              <button class="btn btn-secondary" data-goto="accounts" data-i18n="guide.goto_accounts">前往账号管理</button>
             </div>
           </div>
           <p class="muted">本看板采用<strong>用户自备 Cookie、本地部署运行</strong>模式，所有 Cookie 仅保存于本机 <code>data/cookies/</code>（权限 <code>600</code>），绝不上传到任何第三方服务器。同步网页会话前，可按下方三类教程完成凭证导出或历史包导出。</p>
           <div class="guide-jump-bar" role="navigation" aria-label="引导教程快捷跳转">
-            <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-cookie">1. Cookie 获取（Gemini / AI Mode / ChatGPT）</button>
-            <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-takeout">2. Google Takeout 导出（Gemini / AI Mode）</button>
-            <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-chatgpt-export">3. ChatGPT 官方导出（Data Export）</button>
-            <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-claude-export">4. Claude Web 官方导出</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-cookie" data-i18n="guide.jump.cookie">1. Cookie 获取（Gemini / AI Mode / ChatGPT）</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-takeout" data-i18n="guide.jump.takeout">2. Google Takeout 导出（Gemini / AI Mode）</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-chatgpt-export" data-i18n="guide.jump.chatgpt">3. ChatGPT 官方导出（Data Export）</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-scroll-target="guide-claude-export" data-i18n="guide.jump.claude">4. Claude Web 官方导出</button>
           </div>
         </div>
 
@@ -975,13 +975,13 @@ uv run --with browser-cookie3 python export_gemini_cookies.py --platform chatgpt
         <div class="card">
           <div class="inline-form">
             <select id="log-filter-level">
-              <option value="">全部级别</option>
+              <option value="" data-i18n="logs.all_levels">全部级别</option>
               <option value="INFO">INFO</option>
               <option value="WARNING">WARNING</option>
               <option value="ERROR">ERROR</option>
             </select>
-            <input type="text" id="log-filter-keyword" placeholder="关键词筛选..." />
-            <button id="btn-log-refresh" class="btn btn-primary">查询日志</button>
+            <input type="text" id="log-filter-keyword" data-i18n-placeholder="logs.kw_ph" placeholder="关键词筛选..." />
+            <button id="btn-log-refresh" class="btn btn-primary" data-i18n="logs.query_btn">查询日志</button>
           </div>
         </div>
         <div class="card">
@@ -989,15 +989,15 @@ uv run --with browser-cookie3 python export_gemini_cookies.py --platform chatgpt
             <h2 data-i18n="logs.title">运行日志</h2>
             <span id="log-count" class="muted">0 条</span>
           </div>
-          <div id="log-viewer" class="log-viewer">暂无日志</div>
+          <div id="log-viewer" class="log-viewer" data-i18n="logs.empty">暂无日志</div>
         </div>
       </section>
       <!-- 隐私说明 -->
       <section id="page-privacy" class="page">
         <div class="card privacy-hero">
           <div class="card-header">
-            <h2>隐私与数据本地化声明</h2>
-            <span class="badge badge-ok">数据不出用户机器</span>
+            <h2 data-i18n="privacy.title">隐私与数据本地化声明</h2>
+            <span class="badge badge-ok" data-i18n="privacy.badge">数据不出用户机器</span>
           </div>
           <p class="privacy-lead">
             <strong>Gemini 多账号会话同步看板</strong> 的核心定位是：<strong>本地部署、用户自备 Cookie、所有数据完全保留在你的机器上</strong>。我们不提供云端托管，不收集任何遥测、使用统计或账号凭证。

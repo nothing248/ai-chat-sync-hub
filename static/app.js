@@ -254,8 +254,8 @@
     const accNote = document.getElementById("accounts-table-note");
     if (accNote) {
       accNote.textContent = cliMode
-        ? "本地 / SSH Agent CLI 会话源，无需 Cookie；请直接点击账户内「本地发现同步 / SSH拉取同步」执行"
-        : "Cookie 文件以 600 权限存储，页面永不回显 cookie 值";
+        ? tr("accounts.note_cli", "本地 / SSH Agent CLI 会话源，无需 Cookie；请直接点击账户内「本地发现同步 / SSH拉取同步」执行")
+        : tr("accounts.list.note", "Cookie 文件以 600 权限存储，页面永不回显 cookie 值");
     }
     document.querySelectorAll('#page-accounts th[data-cookie-col="1"]').forEach((th) => {
       th.classList.toggle("hidden", cliMode);
@@ -511,10 +511,10 @@
               <span class="btn btn-sm btn-secondary">${tr("ws.action.enter", "进入工作区")}</span>
             </div>
             <div class="platform-card-metrics">
-              <div><div class="metric-num">${s.accounts_total || 0}</div><div class="metric-lbl">账号（有效 ${s.accounts_valid || 0}）</div></div>
-              <div><div class="metric-num">${s.conversations_total || 0}</div><div class="metric-lbl">会话总数</div></div>
-              <div><div class="metric-num ${(s.completeness_rate ?? 100) < 100 ? "stat-warn" : "stat-ok"}">${s.completeness_rate ?? 100}%</div><div class="metric-lbl">完整率 (${s.complete_count ?? s.conversations_total ?? 0}/${s.conversations_total || 0})</div></div>
-              <div><div class="metric-num ${s.accounts_error ? "stat-danger" : ""}">${s.accounts_error || 0}</div><div class="metric-lbl">异常账号</div></div>
+              <div><div class="metric-num">${s.accounts_total || 0}</div><div class="metric-lbl">${tr("overview.card.accounts_lbl", "账号（有效 {va}）").replace("{va}", s.accounts_valid || 0)}</div></div>
+              <div><div class="metric-num">${s.conversations_total || 0}</div><div class="metric-lbl">${tr("overview.card.chats_lbl", "会话总数")}</div></div>
+              <div><div class="metric-num ${(s.completeness_rate ?? 100) < 100 ? "stat-warn" : "stat-ok"}">${s.completeness_rate ?? 100}%</div><div class="metric-lbl">${tr("overview.card.rate_lbl", "完整率 ({c}/{t})").replace("{c}", s.complete_count ?? s.conversations_total ?? 0).replace("{t}", s.conversations_total || 0)}</div></div>
+              <div><div class="metric-num ${s.accounts_error ? "stat-danger" : ""}">${s.accounts_error || 0}</div><div class="metric-lbl">${tr("overview.card.err_lbl", "异常账号")}</div></div>
             </div>
             <div class="muted small" style="margin-top:10px;">${last}</div>
           </div>`;
@@ -534,7 +534,7 @@
     await loadPlatformCards().catch(() => {});
     const data = await api("/api/overview");
     document.getElementById("stat-accounts").textContent = data.accounts_total;
-    document.getElementById("stat-accounts-sub").textContent = `启用 ${data.accounts_enabled} · 有效 ${data.accounts_valid}`;
+    document.getElementById("stat-accounts-sub").textContent = tr("overview.stat.accounts_sub_tpl", "启用 {en} · 有效 {va}").replace("{en}", data.accounts_enabled).replace("{va}", data.accounts_valid);
     document.getElementById("stat-conversations").textContent = data.conversations_total;
     document.getElementById("stat-today").textContent = `${data.today_added} / ${data.today_updated}`;
     document.getElementById("stat-errors").textContent = data.errors_count;
@@ -745,12 +745,12 @@
                   <div class="muted small">${effBadge}${lastInfo}</div>
                 </div>
                 <select class="acc-sched-mode" data-account-id="${item.account_id}">
-                  <option value="inherit" ${modeVal === "inherit" ? "selected" : ""}>跟随全局</option>
-                  <option value="on" ${modeVal === "on" ? "selected" : ""}>独立开启</option>
-                  <option value="off" ${modeVal === "off" ? "selected" : ""}>独立停用</option>
+                  <option value="inherit" ${modeVal === "inherit" ? "selected" : ""}>${tr("sched.inherit", "跟随全局")}</option>
+                  <option value="on" ${modeVal === "on" ? "selected" : ""}>${tr("sched.on", "独立开启")}</option>
+                  <option value="off" ${modeVal === "off" ? "selected" : ""}>${tr("sched.off", "独立停用")}</option>
                 </select>
                 <input type="time" class="acc-sched-time" data-account-id="${item.account_id}" value="${esc(item.schedule_time || "")}" title="留空则跟随全局时间" />
-                <button type="button" class="btn btn-sm btn-secondary btn-save-acc-sched" data-account-id="${item.account_id}">保存</button>
+                <button type="button" class="btn btn-sm btn-secondary btn-save-acc-sched" data-account-id="${item.account_id}">${tr("sched.save", "保存")}</button>
               </div>
             `;
           })
