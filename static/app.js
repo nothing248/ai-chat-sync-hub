@@ -17,6 +17,7 @@
   const PLATFORM_NAMES = {
     gemini: "Gemini",
     ai_mode: "Google AI Mode",
+    chatgpt: "ChatGPT",
     antigravity: "Antigravity",
     pi: "Pi Agent",
     claude_code: "Claude Code",
@@ -205,8 +206,24 @@
     if (takeoutCard) {
       const showTakeout = pdef
         ? !!pdef.supports_takeout
-        : (currentPlatform === "gemini" || currentPlatform === "ai_mode");
+        : (currentPlatform === "gemini" || currentPlatform === "ai_mode" || currentPlatform === "chatgpt");
       takeoutCard.classList.toggle("hidden", !showTakeout);
+      const tTitle = document.getElementById("takeout-card-title");
+      const tDesc = document.getElementById("takeout-card-desc");
+      const tInput = document.getElementById("takeout-zip-input");
+      if (currentPlatform === "chatgpt") {
+        if (tTitle) tTitle.textContent = "导入 ChatGPT 官方导出（Data Export）";
+        if (tDesc) tDesc.textContent = "上传 .zip 导出包或 conversations.json（支持分片，按会话 ID 与更新时间增量去重）";
+        if (tInput) tInput.setAttribute("accept", ".zip,.json,application/zip,application/json");
+      } else if (currentPlatform === "ai_mode") {
+        if (tTitle) tTitle.textContent = "导入 Google Takeout 历史备份";
+        if (tDesc) tDesc.textContent = "解析 My Activity/AI Mode/MyActivity.json 并与现有会话对齐补全回复";
+        if (tInput) tInput.setAttribute("accept", ".zip,application/zip");
+      } else {
+        if (tTitle) tTitle.textContent = "导入 Google Takeout 历史备份";
+        if (tDesc) tDesc.textContent = "解析 My Activity/Gemini Apps/MyActivity.json 并按 cid 自动去重";
+        if (tInput) tInput.setAttribute("accept", ".zip,application/zip");
+      }
     }
   }
 
@@ -892,7 +909,7 @@
 
       const cp = data.counts_by_platform || {};
       document.getElementById("global-search-stats").textContent =
-        `跨平台命中：Gemini ${cp.gemini || 0} 条 · Google AI Mode ${cp.ai_mode || 0} 条`;
+        `跨平台命中：Gemini ${cp.gemini || 0} 条 · Google AI Mode ${cp.ai_mode || 0} 条 · ChatGPT ${cp.chatgpt || 0} 条`;
 
       if (reset) {
         if (!items.length) {
@@ -1410,7 +1427,7 @@
     const btn = document.getElementById("btn-takeout-import");
     const resEl = document.getElementById("takeout-result");
     if (!accountId || !file) {
-      showToast("请选择目标账号和 Takeout ZIP 文件", "err");
+      showToast(currentPlatform === "chatgpt" ? "请选择目标账号和导出文件（.zip / .json）" : "请选择目标账号和 Takeout ZIP 文件", "err");
       return;
     }
     const fd = new FormData();
@@ -1420,21 +1437,26 @@
     btn.disabled = true;
     btn.textContent = "解析导入中...";
     resEl.classList.remove("hidden");
-    resEl.textContent = "正在上传并解析 MyActivity.json，文件较大时请稍候...";
+    resEl.textContent = currentPlatform === "chatgpt"
+      ? "正在上传并解析 ChatGPT conversations.json，文件较大时请稍候..."
+      : "正在上传并解析 MyActivity.json，文件较大时请稍候...";
     try {
       const data = await api("/api/takeout/import", { method: "POST", body: fd });
       const compInfo = data.completeness_rate_after !== undefined
         ? `<br/>导入后完整率：<strong>${data.complete_after}/${data.total_after} (${data.completeness_rate_after}%)</strong>`
         : "";
-      const updInfo = data.updated_count ? ` · 补全回复：<strong>${data.updated_count}</strong>` : "";
+      const updLabel = currentPlatform === "chatgpt" ? "更新" : "补全回复";
+      const updInfo = data.updated_count ? ` · ${updLabel}：<strong>${data.updated_count}</strong>` : "";
+      const emptyInfo = data.empty_count ? ` · 空会话：<strong>${data.empty_count}</strong>` : "";
+      const totalLabel = currentPlatform === "chatgpt" ? "导出会话总数" : "Takeout 会话总数";
       resEl.innerHTML =
         `✅ 导入完成（账号：<strong>${esc(data.account_name)}</strong>，解析文件：<code>${esc(data.json_entry)}</code>）<br/>` +
-        `Takeout 会话总数：<strong>${data.takeout_sessions}</strong>${updInfo} · 新增入库：<strong>${data.added_count}</strong> · 跳过（已完整/已存在）：<strong>${data.skipped_count}</strong>` +
+        `${totalLabel}：<strong>${data.takeout_sessions}</strong>${updInfo} · 新增入库：<strong>${data.added_count}</strong> · 跳过（已完整/已存在）：<strong>${data.skipped_count}</strong>${emptyInfo}` +
         (data.failed_count ? ` · 失败：<strong>${data.failed_count}</strong>` : "") +
-        `<br/>Takeout 时间范围：${esc(data.time_range_min || "-")} ~ ${esc(data.time_range_max || "-")}` +
+        `<br/>时间范围：${esc(data.time_range_min || "-")} ~ ${esc(data.time_range_max || "-")}` +
         (data.added_count && data.added_time_range_min ? `<br/>本次新增范围：${esc(data.added_time_range_min)} ~ ${esc(data.added_time_range_max)}` : "") +
         compInfo;
-      showToast(`Takeout 导入完成：新增 ${data.added_count} 条，跳过 ${data.skipped_count} 条`);
+      showToast(`导入完成：新增 ${data.added_count} 条，跳过 ${data.skipped_count} 条`);
       document.getElementById("takeout-zip-input").value = "";
       await loadSyncPage();
     } catch (err) {

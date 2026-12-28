@@ -1148,6 +1148,10 @@ body {
   background: #059669;
 }
 
+.platform-badge.chatgpt {
+  background: #10a37f;
+}
+
 .platform-badge-sm {
   display: inline-block;
   padding: 1px 6px;
@@ -1160,6 +1164,10 @@ body {
 
 .platform-badge-sm.ai_mode {
   background: #059669;
+}
+
+.platform-badge-sm.chatgpt {
+  background: #10a37f;
 }
 
 .workspace-tabs {
@@ -1315,6 +1323,23 @@ body {
     width: auto;
     height: auto;
     padding: 6px 10px;
+  }
+
+  .inline-form input[type="file"] {
+    width: 100%;
+    max-width: 100%;
+    font-size: 13px;
+  }
+
+  .workspace-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .workspace-tabs {
+    width: 100%;
+    overflow-x: auto;
   }
 
   .nav-item {

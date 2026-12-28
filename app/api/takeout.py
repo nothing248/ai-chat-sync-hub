@@ -548,6 +548,11 @@ def import_takeout_zip_file(zip_path: Path, account_id: int, platform: str = "ge
     account_name = acc["name"]
     started_at = now_str()
 
+    if target_platform == "chatgpt":
+        from app.platforms.chatgpt import import_chatgpt_export_file
+
+        return import_chatgpt_export_file(zip_path, account_id, filename=zip_path.name)
+
     try:
         zf = zipfile.ZipFile(str(zip_path), mode="r")
     except zipfile.BadZipFile as exc:
@@ -714,10 +719,17 @@ def import_takeout_upload(
     file: UploadFile = File(...),
 ):
     filename = (file.filename or "").lower()
-    if not filename.endswith(".zip"):
-        raise HTTPException(status_code=400, detail="请上传 Google Takeout 导出的 .zip 文件")
+    plat = (platform or "gemini").strip().lower()
+    if plat == "chatgpt":
+        if not (filename.endswith(".zip") or filename.endswith(".json")):
+            raise HTTPException(status_code=400, detail="请上传 ChatGPT 官方导出的 .zip 或 conversations.json 文件")
+        suffix = ".json" if filename.endswith(".json") else ".zip"
+    else:
+        if not filename.endswith(".zip"):
+            raise HTTPException(status_code=400, detail="请上传 Google Takeout 导出的 .zip 文件")
+        suffix = ".zip"
 
-    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tf:
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tf:
         tmp_path = Path(tf.name)
         try:
             shutil.copyfileobj(file.file, tf)
@@ -726,7 +738,11 @@ def import_takeout_upload(
             raise HTTPException(status_code=500, detail=f"接收上传文件失败: {exc}") from exc
 
     try:
-        return import_takeout_zip_file(tmp_path, account_id, platform=platform)
+        if plat == "chatgpt":
+            from app.platforms.chatgpt import import_chatgpt_export_file
+
+            return import_chatgpt_export_file(tmp_path, account_id, filename=file.filename or tmp_path.name)
+        return import_takeout_zip_file(tmp_path, account_id, platform=plat)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:

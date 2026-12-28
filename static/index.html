@@ -73,7 +73,7 @@
         <div class="nav-group" data-nav-group="platforms">
           <button type="button" class="nav-group-toggle" data-group-toggle="platforms" aria-expanded="true">
             <span class="nav-group-label-text">平台工作区</span>
-            <span class="nav-group-count">8</span>
+            <span class="nav-group-count">9</span>
             <span class="nav-group-chevron" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </span>
@@ -86,6 +86,10 @@
             <button class="nav-item nav-platform" data-enter-platform="ai_mode" title="Google AI Mode">
               <span class="nav-platform-dot" style="background:#059669;" aria-hidden="true">A</span>
               <span class="nav-label">Google AI Mode</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="chatgpt" title="ChatGPT">
+              <span class="nav-platform-dot" style="background:#10a37f;" aria-hidden="true">◎</span>
+              <span class="nav-label">ChatGPT</span>
             </button>
             <button class="nav-item nav-platform" data-enter-platform="antigravity" title="Antigravity">
               <span class="nav-platform-dot" style="background:#7c3aed;" aria-hidden="true">AG</span>
@@ -420,8 +424,8 @@
 
         <div id="takeout-import-card" class="card hidden">
           <div class="card-header">
-            <h2>导入 Google Takeout 历史备份</h2>
-            <span class="muted small">解析 My Activity/Gemini Apps/MyActivity.json 并按 cid 自动去重</span>
+            <h2 id="takeout-card-title">导入 Google Takeout 历史备份</h2>
+            <span id="takeout-card-desc" class="muted small">解析 My Activity/Gemini Apps/MyActivity.json 并按 cid 自动去重</span>
           </div>
           <form id="form-takeout-import" class="inline-form">
             <select id="takeout-account-select" required>
@@ -538,6 +542,7 @@
               <option value="">全部平台</option>
               <option value="gemini">Gemini</option>
               <option value="ai_mode">Google AI Mode</option>
+              <option value="chatgpt">ChatGPT</option>
             </select>
             <select id="global-search-completeness" title="完整性筛选">
               <option value="">全部完整性</option>
@@ -634,6 +639,7 @@
             <select id="purge-scope-platform">
               <option value="ai_mode">Google AI Mode</option>
               <option value="gemini">Gemini</option>
+              <option value="chatgpt">ChatGPT</option>
             </select>
             <select id="purge-scope-account" class="hidden">
               <option value="">选择账号</option>
