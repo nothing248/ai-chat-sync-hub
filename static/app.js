@@ -64,6 +64,34 @@
   let isAuthenticated = false;
   let authEnabled = true;
 
+  function tr(key, fallback = "") {
+    return window.gsdI18n ? window.gsdI18n.t(key, fallback) : (fallback || key);
+  }
+
+  function updatePageTitle(page) {
+    const fallback = PAGE_TITLES[page] || page;
+    const el = document.getElementById("page-title");
+    if (el) el.textContent = tr(`page.${page}`, fallback);
+  }
+
+  // 初始化并绑定语言切换
+  if (window.gsdI18n) {
+    window.gsdI18n.applyI18n(document);
+  }
+  document.getElementById("lang-select")?.addEventListener("change", (e) => {
+    const lang = e.target.value;
+    if (window.gsdI18n) {
+      window.gsdI18n.setLang(lang);
+      updatePageTitle(currentPage);
+      loadSyncStatus().catch(() => {});
+      showToast(tr("lang.switched", "Language updated"));
+    }
+  });
+
+  const pillTextIdle = () => tr("status.idle", "空闲");
+  const pillTextRunning = (acc) => `${tr("status.running", "同步中")}${acc ? " " + acc : ""}`;
+
+  // 1. 认证状态检查
   function showAuthOverlay(mode) {
     const overlay = document.getElementById("auth-overlay");
     const setupForm = document.getElementById("form-auth-setup");
@@ -426,7 +454,7 @@
       sec.classList.toggle("active", sec.id === `page-${page}`);
     });
     const prefix = inWorkspace ? `${PLATFORM_NAMES[currentPlatform] || currentPlatform} · ` : "";
-    document.getElementById("page-title").textContent = prefix + PAGE_TITLES[page];
+    document.getElementById("page-title").textContent = prefix + tr(`page.${page}`, PAGE_TITLES[page]);
     updateWorkspaceHeader();
     refreshCurrentPage();
   }
@@ -659,7 +687,7 @@
     const justFinished = lastSyncRunning && !st.running;
     lastSyncRunning = !!st.running;
     const pill = document.getElementById("sidebar-sync-indicator");
-    const pillText = st.running ? `同步中 ${st.current_account || ""}` : "空闲";
+    const pillText = st.running ? pillTextRunning(st.current_account || "") : pillTextIdle();
     pill.textContent = pillText;
     pill.title = `同步状态：${pillText}`;
     pill.className = `status-pill ${st.running ? "running" : "idle"}`;

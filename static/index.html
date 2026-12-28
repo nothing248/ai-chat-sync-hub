@@ -53,7 +53,7 @@
         <div class="brand-logo" title="AI Sync Hub">AI</div>
         <div class="brand-text">
           <div class="brand-title">AI Sync Hub</div>
-          <div class="brand-sub">多平台会话同步看板</div>
+          <div class="brand-sub" data-i18n="brand.sub">多平台会话同步看板</div>
         </div>
         <button id="btn-sidebar-collapse" type="button" class="sidebar-collapse-btn" aria-label="收起侧边栏" aria-expanded="true" title="收起侧边栏">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -67,19 +67,19 @@
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>
           </span>
-          <span class="nav-label">总览</span>
+          <span class="nav-label" data-i18n="nav.overview">总览</span>
         </button>
 
         <button class="nav-item" data-page="search" title="全局搜索">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
           </span>
-          <span class="nav-label">全局搜索</span>
+          <span class="nav-label" data-i18n="nav.search">全局搜索</span>
         </button>
 
         <div class="nav-group" data-nav-group="web_platforms">
           <button type="button" class="nav-group-toggle" data-group-toggle="web_platforms" aria-expanded="true">
-            <span class="nav-group-label-text">在线平台</span>
+            <span class="nav-group-label-text" data-i18n="nav.group.online">在线平台</span>
             <span class="nav-group-count">4</span>
             <span class="nav-group-chevron" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -107,7 +107,7 @@
 
         <div class="nav-group" data-nav-group="agent_platforms">
           <button type="button" class="nav-group-toggle" data-group-toggle="agent_platforms" aria-expanded="true">
-            <span class="nav-group-label-text">本地 Agent</span>
+            <span class="nav-group-label-text" data-i18n="nav.group.local_agent">本地 Agent</span>
             <span class="nav-group-count">6</span>
             <span class="nav-group-chevron" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -156,12 +156,12 @@
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
             </button>
             <div id="topbar-settings-dropdown" class="topbar-dropdown hidden" role="menu">
-              <div class="topbar-dropdown-head">设置</div>
-              <button type="button" class="topbar-dropdown-item" data-goto="cli">SSH 主机</button>
-              <button type="button" class="topbar-dropdown-item" data-goto="storage">存储与备份</button>
-              <button type="button" class="topbar-dropdown-item" data-goto="trash">回收站</button>
-              <button type="button" class="topbar-dropdown-item" data-goto="notify">消息推送</button>
-              <button type="button" class="topbar-dropdown-item" data-goto="logs">运行日志</button>
+              <div class="topbar-dropdown-head" data-i18n="nav.settings">设置</div>
+              <button type="button" class="topbar-dropdown-item" data-goto="cli" data-i18n="nav.cli_hosts">SSH 主机</button>
+              <button type="button" class="topbar-dropdown-item" data-goto="storage" data-i18n="nav.storage">存储与备份</button>
+              <button type="button" class="topbar-dropdown-item" data-goto="trash" data-i18n="nav.trash">回收站</button>
+              <button type="button" class="topbar-dropdown-item" data-goto="notify" data-i18n="nav.notify">消息推送</button>
+              <button type="button" class="topbar-dropdown-item" data-goto="logs" data-i18n="nav.logs">运行日志</button>
             </div>
           </div>
           <div class="topbar-menu-wrap">
@@ -169,9 +169,9 @@
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
             </button>
             <div id="topbar-help-dropdown" class="topbar-dropdown hidden" role="menu">
-              <div class="topbar-dropdown-head">帮助</div>
-              <button type="button" class="topbar-dropdown-item" data-goto="cookie-guide">使用引导</button>
-              <button type="button" class="topbar-dropdown-item" data-goto="privacy">隐私说明</button>
+              <div class="topbar-dropdown-head" data-i18n="nav.help">帮助</div>
+              <button type="button" class="topbar-dropdown-item" data-goto="cookie-guide" data-i18n="nav.guide">使用引导</button>
+              <button type="button" class="topbar-dropdown-item" data-goto="privacy" data-i18n="nav.privacy">隐私说明</button>
             </div>
           </div>
           <div class="topbar-menu-wrap topbar-account-wrap">
@@ -179,8 +179,8 @@
               <span class="topbar-avatar">管</span>
             </button>
             <div id="topbar-account-dropdown" class="topbar-dropdown hidden" role="menu">
-              <div class="topbar-dropdown-head">本地管理员</div>
-              <button id="btn-logout" type="button" class="topbar-dropdown-item danger hidden">退出登录</button>
+              <div class="topbar-dropdown-head" data-i18n="topbar.admin">本地管理员</div>
+              <button id="btn-logout" type="button" class="topbar-dropdown-item danger hidden" data-i18n="topbar.logout">退出登录</button>
             </div>
           </div>
         </div>
@@ -196,12 +196,12 @@
         </div>
         <div class="workspace-bar">
           <div class="workspace-tabs" role="tablist" aria-label="平台工作区页签">
-            <button class="ws-tab active" role="tab" data-page="accounts">账号</button>
-            <button class="ws-tab" role="tab" data-page="sync">同步</button>
-            <button class="ws-tab" role="tab" data-page="conversations">会话浏览</button>
+            <button class="ws-tab active" role="tab" data-page="accounts" data-i18n="ws.tab.accounts">账号</button>
+            <button class="ws-tab" role="tab" data-page="sync" data-i18n="ws.tab.sync">同步</button>
+            <button class="ws-tab" role="tab" data-page="conversations" data-i18n="ws.tab.conversations">会话浏览</button>
           </div>
           <div class="workspace-actions">
-            <button id="btn-ws-sync-platform" type="button" class="btn btn-sm btn-primary">同步本平台</button>
+            <button id="btn-ws-sync-platform" type="button" class="btn btn-sm btn-primary" data-i18n="ws.action.sync_platform">同步本平台</button>
           </div>
         </div>
       </div>
@@ -229,33 +229,33 @@
       <section id="page-overview" class="page active">
         <div class="stats-grid">
           <div class="stat-card">
-            <div class="stat-label">账号数（启用 / 有效）</div>
+            <div class="stat-label" data-i18n="overview.stat.accounts">账号数（启用 / 有效）</div>
             <div class="stat-value" id="stat-accounts">0</div>
             <div class="stat-sub" id="stat-accounts-sub">启用 0 · 有效 0</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">会话总数</div>
+            <div class="stat-label" data-i18n="overview.stat.conversations">会话总数</div>
             <div class="stat-value" id="stat-conversations">0</div>
-            <div class="stat-sub">本地台账已收录</div>
+            <div class="stat-sub" data-i18n="overview.stat.conversations_sub">本地台账已收录</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">今日新增 / 变更</div>
+            <div class="stat-label" data-i18n="overview.stat.today">今日新增 / 变更</div>
             <div class="stat-value" id="stat-today">0 / 0</div>
-            <div class="stat-sub">按 UTC 日期统计</div>
+            <div class="stat-sub" data-i18n="overview.stat.today_sub">按 UTC 日期统计</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">异常数</div>
+            <div class="stat-label" data-i18n="overview.stat.errors">异常数</div>
             <div class="stat-value stat-danger" id="stat-errors">0</div>
-            <div class="stat-sub">失效账号 + 今日失败任务</div>
+            <div class="stat-sub" data-i18n="overview.stat.errors_sub">失效账号 + 今日失败任务</div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-header">
-            <h2>最近同步结果</h2>
+            <h2 data-i18n="overview.recent.title">最近同步结果</h2>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button id="btn-overview-sync-all" type="button" class="btn btn-sm btn-primary">同步全部</button>
-              <button class="btn btn-sm btn-secondary" data-goto="sync">查看全部</button>
+              <button id="btn-overview-sync-all" type="button" class="btn btn-sm btn-primary" data-i18n="overview.action.sync_all">同步全部</button>
+              <button class="btn btn-sm btn-secondary" data-goto="sync" data-i18n="overview.action.view_all">查看全部</button>
             </div>
           </div>
           <div class="table-wrap">
@@ -557,8 +557,22 @@
       <section id="page-storage" class="page">
         <div class="card">
           <div class="card-header">
-            <h2>存储根目录配置</h2>
-            <a class="btn btn-primary" href="/api/storage/export">打包导出 ZIP</a>
+            <h2 data-i18n="lang.card.title">界面语言</h2>
+            <span class="muted small" data-i18n="lang.card.desc">即时切换看板显示语言（保存于本地浏览器）</span>
+          </div>
+          <div class="inline-form">
+            <label for="lang-select" class="small muted" data-i18n="lang.label">显示语言</label>
+            <select id="lang-select" aria-label="显示语言">
+              <option value="zh-CN">简体中文 (zh-CN)</option>
+              <option value="en-US">English (en-US)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 data-i18n="storage.title">存储根目录配置</h2>
+            <a class="btn btn-primary" href="/api/storage/export" data-i18n="storage.export_zip">打包导出 ZIP</a>
           </div>
           <form id="form-storage" class="inline-form">
             <input type="text" id="storage-root-input" placeholder="/path/to/exports" required />
