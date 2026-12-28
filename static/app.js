@@ -658,15 +658,19 @@
     pill.title = `同步状态：${pillText}`;
     pill.className = `status-pill ${st.running ? "running" : "idle"}`;
 
-    document.getElementById("sync-state-running").textContent = st.running
-      ? `运行中（${st.current_account || "准备中"}）`
-      : "空闲";
+    const runEl = document.getElementById("sync-state-running");
+    if (runEl) {
+      runEl.textContent = st.running ? `运行中（${st.current_account || "准备中"}）` : "空闲";
+    }
     const pct = st.current_total > 0 ? Math.min(100, Math.round((st.current_progress / st.current_total) * 100)) : 0;
-    document.getElementById("sync-progress-fill").style.width = `${st.running ? pct : 0}%`;
-    document.getElementById("sync-state-progress").textContent = st.running && st.current_total > 0
-      ? `${st.current_progress}/${st.current_total} (${pct}%)`
-      : "";
-    document.getElementById("sync-state-msg").textContent = st.last_message || "空闲";
+    const fillEl = document.getElementById("sync-progress-fill");
+    if (fillEl) fillEl.style.width = `${st.running ? pct : 0}%`;
+    const progEl = document.getElementById("sync-state-progress");
+    if (progEl) {
+      progEl.textContent = st.running && st.current_total > 0 ? `${st.current_progress}/${st.current_total} (${pct}%)` : "";
+    }
+    const msgEl = document.getElementById("sync-state-msg");
+    if (msgEl) msgEl.textContent = st.last_message || "空闲";
     document.getElementById("btn-sync-stop")?.classList.toggle("hidden", !st.running);
 
     const sched = data.schedule;
@@ -1619,13 +1623,18 @@
       } else if (act === "cli-sync") {
         switchPage("cli");
       } else if (act === "sync") {
-        const res = await api("/api/sync/trigger", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ account_id: id }),
-        });
-        showToast(res.message);
-        switchPage("sync");
+        btn.disabled = true;
+        try {
+          const res = await api("/api/sync/trigger", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ account_id: id }),
+          });
+          showToast(res.message);
+          loadSyncStatus().catch(() => {});
+        } finally {
+          btn.disabled = false;
+        }
       } else if (act === "delete") {
         if (!confirm(`确认删除账号「${btn.dataset.name}」及其会话台账和 cookie 文件？`)) return;
         await api(`/api/accounts/${id}`, { method: "DELETE" });
@@ -1677,7 +1686,7 @@
     }
   });
 
-  document.getElementById("btn-sync-stop").addEventListener("click", async () => {
+  document.getElementById("btn-sync-stop")?.addEventListener("click", async () => {
     try {
       const res = await api("/api/sync/stop", { method: "POST" });
       showToast(res.message);
