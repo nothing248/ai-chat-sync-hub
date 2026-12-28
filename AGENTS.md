@@ -10,16 +10,22 @@ gemini-sync-dashboard/
 ├── app/
 │   ├── main.py              # FastAPI 入口、路由注册、lifespan 启动定时调度器
 │   ├── config.py            # 路径与默认配置常量（GSD_* 环境变量）
-│   ├── db.py                # SQLite 建表与 settings/logs 工具（WAL 模式）
+│   ├── db.py                # SQLite 建表、平滑迁移与存储分层迁移（WAL 模式）
 │   ├── logging_util.py      # 双写日志：data/dashboard.log + SQLite logs 表
 │   ├── notify.py            # Telegram 推送与 ~/.config/notify/ 读写（600 权限）
-│   ├── sync_engine.py       # 同步引擎（CookieJar 提取 SNlM0e + 分页抓取）
+│   ├── sync_engine.py       # Gemini 同步引擎与按平台分发调度
+│   ├── platforms/
+│   │   ├── __init__.py      # 平台注册中心（gemini, ai_mode）
+│   │   └── ai_mode.py       # Google AI Mode 同步引擎（AimThreadsService，独立探活+防429）
 │   ├── scheduler.py         # 轻量 asyncio 每日定时任务循环
 │   └── api/
 │       ├── overview.py      # GET /api/overview
-│       ├── accounts.py      # /api/accounts CRUD、cookie 上传/检测/启停
+│       ├── platforms.py     # GET /api/platforms（平台卡片统计）
+│       ├── search.py        # GET /api/search（全局跨平台搜索）
+│       ├── accounts.py      # /api/accounts CRUD、复用 Cookie、检测/启停
 │       ├── sync.py          # /api/sync/status, trigger, stop, schedule, history
 │       ├── conversations.py # GET /api/conversations, /{id}
+│       ├── takeout.py       # POST /api/takeout/import（Gemini + AI Mode 预留）
 │       ├── storage.py       # GET/PUT /api/storage, GET /api/storage/export
 │       ├── notify_api.py    # GET/PUT /api/notify, POST /api/notify/test
 │       └── logs.py          # GET /api/logs, /api/logs/file

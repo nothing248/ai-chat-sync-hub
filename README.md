@@ -1,8 +1,8 @@
-# Gemini 多账号会话同步看板
+# AI Sync Hub — 多平台会话同步看板
 
 > **本地部署 · 用户自备 Cookie · 数据不出你的机器**
 
-一个轻量、开箱即用的多 Gemini 账号会话备份与管理网页看板。基于 **FastAPI + SQLite + 原生单页 HTML/JS**（无前端构建步骤），帮助你将多个 Google Gemini 账号的历史对话增量同步到本地 Markdown 文件，并支持浏览、搜索、排序、定时同步、备份恢复与 Telegram 告警。
+一个轻量、开箱即用的多平台 AI 会话备份与管理网页看板（已支持 **Gemini** 与 **Google AI Mode**，架构模块化便于继续扩展）。基于 **FastAPI + SQLite + 原生单页 HTML/JS**（无前端构建步骤），将你的对话增量同步到本地 `<存储根>/<平台>/<账号>/` Markdown 文件，支持平台工作区、跨平台全局搜索、定时同步、备份恢复与 Telegram 告警。
 
 ![Version](https://img.shields.io/badge/version-0.2.0-blue) ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -10,7 +10,10 @@
 
 ## 核心功能
 
-- **多账号管理**：集中管理多个 Gemini 账号，支持启用/停用、上传 JSON Cookie（自动设 `600` 权限且永不回显）、在线检测 `SNlM0e` 登录态有效性。
+- **多平台模块化架构**：总览页以平台卡片展示 **Gemini** 与 **Google AI Mode** 统计，点击进入对应平台工作区（含「账号 / 同步 / 会话浏览」三个 Tab）。
+- **Google AI Mode 接入**：基于 `AimThreadsService`（`ListThreads` / `GetThread`），支持与 Gemini 共用同一份 Google Cookie，同步前独立登录态探活（防止失效时静默返回空列表），内置低频限速与 HTTP 429 退避、`cid + updated` 增量早停同步。
+- **跨平台全局搜索**：统一检索 Gemini 与 Google AI Mode 会话，按平台汇总命中数、筛选与安全渲染 Markdown 正文。
+- **多账号管理**：支持多平台多账号、启用/停用、上传 JSON Cookie（自动设 `600` 权限且永不回显）、复用已有 Google 账号 Cookie、在线检测登录态。
 - **增量同步引擎**：自动分页拉取置顶与历史对话，基于 `cid + timestamp` 台账仅重抓新增或变更会话；内置指数退避自动重试与错误分类（Cookie 失效、网络超时、限流、解析异常等）。
 - **会话浏览**：支持 `offset` 分页与滚动自动加载更多，按账号/日期/变更状态/关键词筛选，按**日期 / 标题 / 轮次**升序或降序排序，安全渲染 Markdown 正文。
 - **定时计划与告警**：支持每日定时自动同步，可选配置 Telegram Bot 接收「同步汇总 / Cookie 失效 / 失败告警」通知。

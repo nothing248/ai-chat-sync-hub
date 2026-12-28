@@ -32,7 +32,8 @@
 - **并发与隔离**：对 `GeminiClient._init_rpc` 的临时补丁在 `_init_patch_lock` 锁内执行并恢复；`_sync_run_lock` 保证单任务串行；单账号/单会话失败隔离，内置指数退避重试与错误分类。
 - **增量台账**：SQLite `conversations` 表记录 `(account_id, cid, remote_timestamp)`，远端 `timestamp` 变新或本地文件缺失时重抓覆盖，并在各账号目录下输出 `ledger.json`。
 - **Takeout 导入**：解析 Google Takeout ZIP 中 `My Activity/Gemini Apps/MyActivity.json`，按 `details[].url` 的 `/app/<cid>` 分组，`safeHtmlItem` 清洗转为 Markdown，按 `cid` 与已有会话去重（已有跳过、缺失补充）。
-- **Markdown 落盘格式**：`<存储根>/<账号>/<日期>_<标题>_<cid后8位>.md`，头部包含 `cid`、`timestamp`、`updated_at`、`account`、`is_pinned` 等元信息。
+- **Markdown 落盘格式**：`<存储根>/<平台>/<账号>/<日期>_<标题>_<cid后8位>.md`，头部包含 `platform`、`cid`、`timestamp`、`updated_at`、`account` 等元信息。
+- **Google AI Mode 同步**：调用 `AimThreadsService/ListThreads`（`res[5]` 回填 `reqpld[4]` 翻页）与按需低频调用 `GetThread`（携带 `mtid`/`mstk`/`csuir=1`/`udm=50`）；支持复用 Gemini 账号 Cookie，同步前独立探活（`myaccount.google.com` 或 `SNlM0e`），严格限速防 `HTTP 429` 退避，按 `cid + updated` 增量早停。
 - **告警通知**：同步完成汇总、Cookie 失效与同步失败按通知开关发送 Telegram 提醒。
 
 ## 部署与运行验证
