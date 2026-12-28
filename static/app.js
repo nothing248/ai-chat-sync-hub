@@ -576,17 +576,19 @@
     const syncSel = document.getElementById("sync-account-select");
     const convSel = document.getElementById("conv-filter-account");
     const takeoutSel = document.getElementById("takeout-account-select");
-    const prevSync = syncSel.value;
+    const prevSync = syncSel ? syncSel.value : "";
     const prevConv = convSel.value;
     const prevTakeout = takeoutSel ? takeoutSel.value : "";
     const accOpts = cachedAccounts.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
-    syncSel.innerHTML = `<option value="">全部启用账号（${esc(PLATFORM_NAMES[currentPlatform] || currentPlatform)}）</option>` + accOpts;
+    if (syncSel) {
+      syncSel.innerHTML = `<option value="">全部启用账号（${esc(PLATFORM_NAMES[currentPlatform] || currentPlatform)}）</option>` + accOpts;
+      syncSel.value = prevSync;
+    }
     convSel.innerHTML = '<option value="">全部账号</option>' + accOpts;
     if (takeoutSel) {
       takeoutSel.innerHTML = '<option value="">选择目标账号</option>' + accOpts;
       takeoutSel.value = prevTakeout || (cachedAccounts[0] ? String(cachedAccounts[0].id) : "");
     }
-    syncSel.value = prevSync;
     convSel.value = prevConv;
   }
 
@@ -665,6 +667,7 @@
       ? `${st.current_progress}/${st.current_total} (${pct}%)`
       : "";
     document.getElementById("sync-state-msg").textContent = st.last_message || "空闲";
+    document.getElementById("btn-sync-stop")?.classList.toggle("hidden", !st.running);
 
     const sched = data.schedule;
     document.getElementById("schedule-enabled").checked = !!sched.enabled;
@@ -1656,7 +1659,7 @@
   });
 
   // 同步管理操作
-  document.getElementById("btn-sync-trigger").addEventListener("click", async () => {
+  document.getElementById("btn-sync-trigger")?.addEventListener("click", async () => {
     const val = document.getElementById("sync-account-select").value;
     try {
       const res = await api("/api/sync/trigger", {

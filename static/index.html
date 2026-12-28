@@ -372,7 +372,8 @@
         <div class="two-col">
           <div class="card">
             <div class="card-header">
-              <h2>运行状态与手动触发</h2>
+              <h2>同步进度详情</h2>
+              <button id="btn-sync-stop" type="button" class="btn btn-sm btn-secondary hidden">停止同步</button>
             </div>
             <div class="sync-status-box">
               <div class="row-between">
@@ -381,13 +382,6 @@
               </div>
               <div class="progress-bar"><div id="sync-progress-fill" class="progress-fill" style="width:0%"></div></div>
               <div id="sync-state-msg" class="muted small">空闲</div>
-            </div>
-            <div class="inline-form" style="margin-top:14px;">
-              <select id="sync-account-select">
-                <option value="">全部启用账号</option>
-              </select>
-              <button id="btn-sync-trigger" class="btn btn-primary">触发同步</button>
-              <button id="btn-sync-stop" class="btn btn-secondary">停止</button>
             </div>
           </div>
 
