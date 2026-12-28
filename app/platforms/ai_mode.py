@@ -234,35 +234,95 @@ def _extract_sources_from_html(frag: str) -> list[tuple[str, str]]:
     return sources
 
 
-def _strip_inline_citation_cards(lines: list[str]) -> list[str]:
-    """从单轮回复末尾剥离 AI Mode 渲染的来源卡片（站点名/标题/摘要）"""
-    # 常见模式 1：单独一行 +N（如 +1, +2, +5）后面紧跟来源卡片列表
-    cut_idx = len(lines)
-    for i, ln in enumerate(lines):
-        t = ln.strip()
+def _is_source_title_match(line: str, source_titles: list[str]) -> bool:
+    t = (line or "").strip()
+    if len(t) < 4:
+        return False
+    tl = t.lower()
+    for st in source_titles:
+        sl = st.lower().strip()
+        if not sl:
+            continue
+        if tl == sl or (len(sl) >= 8 and (sl in tl or tl in sl)):
+            return True
+        if len(sl) >= 12 and len(tl) >= 12 and tl[:12] == sl[:12]:
+            return True
+    return False
+
+
+def _strip_inline_citation_cards(
+    lines: list[str], source_titles: list[str] | None = None
+) -> list[str]:
+    """剥离单轮回复中任意位置（正文中间或末尾）渲染的来源卡片（站点名/标题/摘要）及角标噪音。"""
+    titles = [t for t in (source_titles or []) if t]
+    n = len(lines)
+    skip = [False] * n
+
+    i = 0
+    while i < n:
+        t = lines[i].strip()
+        # 1. 单独的 +N 引用角标行
         if re.match(r"^\+\d{1,2}$", t):
-            tail_non_empty = [x.strip() for x in lines[i + 1 :] if x.strip()]
-            # 若后续存在独立 "-" 分隔符或卡片结构，说明从此处开始都是来源卡片区
-            if tail_non_empty and (tail_non_empty[0] == "-" or "-" in tail_non_empty[:4]):
-                cut_idx = i
-                break
+            skip[i] = True
+            i += 1
+            continue
 
-    # 常见模式 2：没有 +N，但文末出现连续的单独 "-" 行（站点名/标题/摘要）
-    if cut_idx == len(lines):
-        dash_positions = [i for i, ln in enumerate(lines) if ln.strip() == "-"]
-        if len(dash_positions) >= 2:
-            first_dash = dash_positions[0]
-            # 确认是从回复后半部分开始的来源卡片
-            if first_dash >= max(3, int(len(lines) * 0.4)):
-                cut_idx = first_dash
+        # 2. 检测以单独 "-" 开头的来源卡片区块：- / 站点名 / 标题 / 摘要
+        if t == "-":
+            # 找到后面非空行索引
+            non_empty = []
+            j = i + 1
+            while j < n and len(non_empty) < 3:
+                if lines[j].strip():
+                    non_empty.append((j, lines[j].strip()))
+                j += 1
 
-    # 回退去掉截断前紧邻的空行
-    while cut_idx > 0 and not lines[cut_idx - 1].strip():
-        cut_idx -= 1
-    return lines[:cut_idx]
+            is_card = False
+            card_end = i + 1
+            if len(non_empty) >= 2:
+                idx1, l1 = non_empty[0]
+                idx2, l2 = non_empty[1]
+                # 卡片特征：l1 是短站点名（无句号），l2 命中已知引用标题（或 l1 本身命中引用标题）
+                l1_is_site = len(l1) <= 45 and not l1.startswith(("- ", "* ", "# ")) and "。" not in l1
+                l2_matches = _is_source_title_match(l2, titles)
+                l1_matches = _is_source_title_match(l1, titles)
+                if l1_is_site and l2_matches:
+                    is_card = True
+                    card_end = idx2 + 1
+                    # 可选第 3 行：摘要行（常以 # 开头、含 ... / … / 日期破折号）
+                    if len(non_empty) >= 3:
+                        idx3, l3 = non_empty[2]
+                        if (
+                            l3.startswith("# ")
+                            or "..." in l3
+                            or "…" in l3
+                            or re.match(r"^\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+—", l3)
+                            or len(l3) >= 40
+                        ):
+                            card_end = idx3 + 1
+                elif l1_matches and len(non_empty) >= 2:
+                    if l2.startswith("# ") or "..." in l2 or "…" in l2:
+                        is_card = True
+                        card_end = idx2 + 1
+
+            if is_card:
+                for k in range(i, card_end):
+                    skip[k] = True
+                i = card_end
+                continue
+            else:
+                # 单独的空列表符号 "-" 噪音
+                skip[i] = True
+                i += 1
+                continue
+
+        i += 1
+
+    cleaned = [lines[k] for k in range(n) if not skip[k]]
+    return cleaned
 
 
-def _html_fragment_to_md(frag: str) -> str:
+def _html_fragment_to_md(frag: str, source_titles: list[str] | None = None) -> str:
     """将 /async/folwr 返回的单轮回复 HTML 转为干净 Markdown（剥离来源卡片与角标）"""
     s = re.sub(r"<style[^>]*>.*?</style>", "", frag or "", flags=re.S | re.I)
     s = re.sub(r"<script[^>]*>.*?</script>", "", s, flags=re.S | re.I)
@@ -325,8 +385,8 @@ def _html_fragment_to_md(frag: str) -> str:
             continue
         out_lines.append(t)
 
-    # 剥离尾部来源卡片区块
-    out_lines = _strip_inline_citation_cards(out_lines)
+    # 剥离任意位置的来源卡片区块
+    out_lines = _strip_inline_citation_cards(out_lines, source_titles=source_titles)
     md = "\n".join(out_lines)
     md = re.sub(r"\n{3,}", "\n\n", md).strip()
     return md
@@ -355,7 +415,7 @@ def parse_folwr_turns(html_text: str) -> list[tuple[str, str, list[tuple[str, st
             seg = seg[rp:]
             seg = re.sub(r"^AI Mode reply for[^<\n]*", "", seg)
         turn_sources = _extract_sources_from_html(seg)
-        model_md = _html_fragment_to_md(seg)
+        model_md = _html_fragment_to_md(seg, source_titles=[t for t, _ in turn_sources])
         if model_md:
             turns.append(("model", model_md, turn_sources))
     return turns
