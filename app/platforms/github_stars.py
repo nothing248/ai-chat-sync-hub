@@ -1,0 +1,547 @@
+"""GitHub Starred Repositories + DeepWiki MCP sync engine.
+
+Supports:
+1. In-app GitHub authorization via Personal Access Token (stored locally with 0o600).
+2. Incremental polling of starred repositories via GitHub REST API.
+3. Fetching Markdown wiki summaries via DeepWiki Streamable HTTP MCP
+   (https://mcp.deepwiki.com/mcp), with graceful fallback to GitHub README.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from app.config import COOKIES_DIR, DEFAULT_STORAGE_ROOT, ensure_dirs
+from app.db import get_all_settings, get_blocklisted_cids, get_conn
+from app.logging_util import log_event
+
+DEEPWIKI_MCP_URL = "https://mcp.deepwiki.com/mcp"
+GITHUB_API_BASE = "https://api.github.com"
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _mask_token(token: str) -> str:
+    t = (token or "").strip()
+    if not t:
+        return ""
+    if len(t) <= 8:
+        return "*" * len(t)
+    return f"{t[:4]}****{t[-4:]}"
+
+
+def _safe_slug(text: str, fallback: str = "repo") -> str:
+    s = re.sub(r"[^\w\-]+", "-", (text or "").strip())
+    s = re.sub(r"-+", "-", s).strip("-_ ")
+    return s[:60] if s else fallback
+
+
+def _repo_cid(full_name: str) -> str:
+    return f"gh_{full_name.strip().lower()}"
+
+
+def _short_hash(full_name: str) -> str:
+    return hashlib.sha256(full_name.strip().lower().encode("utf-8")).hexdigest()[:8]
+
+
+def _github_headers(token: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {token.strip()}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "ai-sync-hub/0.3.0",
+    }
+
+
+def load_github_credentials(cookie_path: str | None) -> dict[str, Any]:
+    if not cookie_path:
+        return {}
+    p = Path(cookie_path)
+    if not p.exists():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_github_credentials(account_id: int, account_name: str, token: str, user_info: dict[str, Any]) -> Path:
+    ensure_dirs()
+    COOKIES_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(COOKIES_DIR, 0o700)
+    except OSError:
+        pass
+    target = COOKIES_DIR / f"github_{_safe_slug(account_name)}_{account_id}.json"
+    payload = {
+        "provider": "github",
+        "auth_mode": "pat",
+        "token": token.strip(),
+        "login": user_info.get("login", ""),
+        "name": user_info.get("name") or "",
+        "updated_at": _utc_now(),
+    }
+    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
+    return target
+
+
+async def verify_github_token(token: str) -> dict[str, Any]:
+    tok = (token or "").strip()
+    if not tok:
+        return {
+            "valid": False,
+            "status": "missing",
+            "message": "GitHub token is empty",
+            "message_code": "gh_token_missing",
+            "message_params": {},
+        }
+    try:
+        async with httpx.AsyncClient(timeout=20) as hc:
+            r = await hc.get(f"{GITHUB_API_BASE}/user", headers=_github_headers(tok))
+        if r.status_code == 200:
+            user = r.json()
+            login = user.get("login", "")
+            return {
+                "valid": True,
+                "status": "valid",
+                "user": user,
+                "login": login,
+                "token_masked": _mask_token(tok),
+                "message": f"GitHub token valid (user: {login})",
+                "message_code": "gh_token_valid",
+                "message_params": {"login": login},
+            }
+        if r.status_code in (401, 403):
+            return {
+                "valid": False,
+                "status": "invalid",
+                "message": f"GitHub token invalid or expired (HTTP {r.status_code})",
+                "message_code": "gh_token_invalid",
+                "message_params": {"status": r.status_code},
+            }
+        return {
+            "valid": False,
+            "status": "error",
+            "message": f"GitHub verification returned HTTP {r.status_code}",
+            "message_code": "gh_token_check_error",
+            "message_params": {"status": r.status_code},
+        }
+    except Exception as exc:
+        return {
+            "valid": False,
+            "status": "error",
+            "message": f"GitHub verification error: {exc}",
+            "message_code": "gh_token_check_error",
+            "message_params": {"error": str(exc)},
+        }
+
+
+async def check_github_account(cookie_path: str | None) -> dict[str, Any]:
+    creds = load_github_credentials(cookie_path)
+    tok = creds.get("token", "")
+    if not tok:
+        return {
+            "valid": False,
+            "status": "missing",
+            "message": "GitHub token not configured",
+            "message_code": "gh_token_missing",
+            "message_params": {},
+        }
+    return await verify_github_token(tok)
+
+
+async def fetch_starred_repos(token: str, max_pages: int = 10) -> list[dict[str, Any]]:
+    repos: list[dict[str, Any]] = []
+    async with httpx.AsyncClient(timeout=30) as hc:
+        for page in range(1, max_pages + 1):
+            r = await hc.get(
+                f"{GITHUB_API_BASE}/user/starred",
+                params={"per_page": 100, "page": page, "sort": "updated", "direction": "desc"},
+                headers=_github_headers(token),
+            )
+            if r.status_code in (401, 403):
+                raise RuntimeError(f"GitHub API unauthorized (HTTP {r.status_code})")
+            if r.status_code != 200:
+                raise RuntimeError(f"GitHub starred API HTTP {r.status_code}")
+            batch = r.json()
+            if not isinstance(batch, list) or not batch:
+                break
+            repos.extend(batch)
+            if len(batch) < 100:
+                break
+    return repos
+
+
+def _parse_mcp_sse_result(text: str) -> dict[str, Any]:
+    """Parse Streamable HTTP SSE or plain JSON response from DeepWiki MCP."""
+    s = (text or "").strip()
+    if s.startswith("{"):
+        return json.loads(s)
+    for line in s.splitlines():
+        if line.startswith("data: "):
+            try:
+                return json.loads(line[6:].strip())
+            except Exception:
+                continue
+    return {}
+
+
+async def _call_deepwiki_tool(client: httpx.AsyncClient, tool_name: str, arguments: dict[str, Any]) -> str:
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool_name, "arguments": arguments},
+    }
+    resp = await client.post(DEEPWIKI_MCP_URL, headers=headers, json=payload)
+    if resp.status_code != 200:
+        raise RuntimeError(f"DeepWiki MCP HTTP {resp.status_code}")
+    data = _parse_mcp_sse_result(resp.text)
+    if "error" in data:
+        raise RuntimeError(str(data["error"]))
+    result = data.get("result") or {}
+    if result.get("isError"):
+        raise RuntimeError("DeepWiki MCP tool error")
+    content = result.get("content") or []
+    parts: list[str] = []
+    for item in content:
+        if isinstance(item, dict) and item.get("type") == "text":
+            txt = item.get("text") or ""
+            if txt.strip():
+                parts.append(txt.strip())
+    if parts:
+        return "\n\n".join(parts)
+    sc = result.get("structuredContent") or {}
+    if isinstance(sc, dict) and isinstance(sc.get("result"), str):
+        return sc["result"].strip()
+    return ""
+
+
+async def fetch_deepwiki_summary(full_name: str, token: str | None = None) -> tuple[str, str]:
+    """Fetch repository wiki summary from DeepWiki MCP; fallback to GitHub README."""
+    try:
+        async with httpx.AsyncClient(timeout=35) as hc:
+            structure = await _call_deepwiki_tool(hc, "read_wiki_structure", {"repoName": full_name})
+            summary = ""
+            if structure and "not found" not in structure.lower() and "no documentation" not in structure.lower():
+                try:
+                    contents = await _call_deepwiki_tool(hc, "read_wiki_contents", {"repoName": full_name})
+                    if contents:
+                        summary = contents[:40000]
+                except Exception:
+                    summary = ""
+                if summary:
+                    return f"### Wiki Structure\n\n{structure[:6000]}\n\n### DeepWiki Summary\n\n{summary}", "deepwiki"
+                return f"### Wiki Structure\n\n{structure[:8000]}", "deepwiki_structure"
+    except Exception as exc:
+        log_event(
+            "WARNING",
+            "github",
+            f"DeepWiki MCP fetch fallback for {full_name}: {exc}",
+            event_code="gh_deepwiki_fallback",
+            event_params={"repo": full_name, "error": str(exc)[:180]},
+        )
+
+    # Graceful fallback: GitHub README raw markdown
+    if token:
+        try:
+            async with httpx.AsyncClient(timeout=20) as hc:
+                r = await hc.get(
+                    f"{GITHUB_API_BASE}/repos/{full_name}/readme",
+                    headers={**_github_headers(token), "Accept": "application/vnd.github.raw+json"},
+                )
+                if r.status_code == 200 and r.text.strip():
+                    return r.text.strip()[:30000], "github_readme"
+        except Exception:
+            pass
+    return "", "metadata_only"
+
+
+def _render_repo_markdown(repo: dict[str, Any], wiki_md: str, wiki_source: str, synced_at: str) -> str:
+    full_name = repo.get("full_name", "")
+    desc = repo.get("description") or ""
+    url = repo.get("html_url") or f"https://github.com/{full_name}"
+    lang = repo.get("language") or "Unknown"
+    stars = repo.get("stargazers_count") or 0
+    forks = repo.get("forks_count") or 0
+    pushed_at = (repo.get("pushed_at") or repo.get("updated_at") or "")[:19].replace("T", " ")
+    topics = repo.get("topics") or []
+
+    lines = [
+        "---",
+        f"platform: github",
+        f"repo: {full_name}",
+        f"url: {url}",
+        f"language: {lang}",
+        f"stars: {stars}",
+        f"forks: {forks}",
+        f"pushed_at: {pushed_at}",
+        f"summary_source: {wiki_source}",
+        f"synced_at: {synced_at}",
+        "---",
+        "",
+        f"# {full_name}",
+        "",
+        f"- **Repository**: [{full_name}]({url})",
+        f"- **Stars**: {stars} | **Forks**: {forks} | **Language**: {lang}",
+        f"- **Last Pushed**: {pushed_at or '-'}",
+        f"- **Summary Source**: `{wiki_source}`",
+    ]
+    if topics:
+        lines.append(f"- **Topics**: {', '.join(str(t) for t in topics[:12])}")
+    if desc:
+        lines.extend(["", "## Description", "", desc])
+    lines.extend(["", "## DeepWiki / Summary", ""])
+    if wiki_md:
+        lines.append(wiki_md)
+    else:
+        lines.append("_No DeepWiki index or README summary available yet._")
+    return "\n".join(lines) + "\n"
+
+
+async def sync_github_account(
+    account_row: dict[str, Any],
+    *,
+    trigger_type: str = "manual",
+    max_items: int | None = None,
+    sync_state: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    account_id = int(account_row["id"])
+    account_name = str(account_row["name"])
+    creds = load_github_credentials(account_row.get("cookie_path"))
+    token = creds.get("token", "")
+    started_at = _utc_now()
+
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO sync_runs (account_id, trigger_type, status, started_at) VALUES (?, ?, 'running', ?)",
+            (account_id, trigger_type, started_at),
+        )
+        run_id = int(cur.lastrowid)
+
+    log_event(
+        "INFO",
+        "github",
+        f"Started syncing GitHub account {account_name} (trigger={trigger_type}, run_id={run_id})",
+        event_code="sync_account_started",
+        event_params={"platform": "github", "account": account_name, "trigger": trigger_type, "run_id": run_id},
+    )
+
+    if not token:
+        err_msg = "GitHub token not configured"
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE sync_runs SET status='failed', finished_at=?, error_category='missing_cookie', error_message=? WHERE id=?",
+                (_utc_now(), err_msg, run_id),
+            )
+            conn.execute(
+                "UPDATE accounts SET cookie_status='missing', cookie_message=?, cookie_checked_at=? WHERE id=?",
+                (err_msg, _utc_now(), account_id),
+            )
+        log_event(
+            "ERROR",
+            "github",
+            f"GitHub account {account_name} sync failed [missing_cookie]: {err_msg}",
+            event_code="sync_account_failed",
+            event_params={"account": account_name, "category": "missing_cookie", "error": err_msg},
+        )
+        return {"ok": False, "platform": "github", "status": "failed", "error_message": err_msg}
+
+    total_found = 0
+    added = 0
+    updated = 0
+    unchanged = 0
+    failed = 0
+    status = "success"
+    error_message = ""
+    error_category = ""
+
+    settings = get_all_settings()
+    storage_root = Path(settings.get("storage_root") or str(DEFAULT_STORAGE_ROOT))
+    out_dir = storage_root / "github" / _safe_slug(account_name)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    deleted_cids = get_blocklisted_cids("github", account_id)
+
+    try:
+        repos = await fetch_starred_repos(token)
+        total_found = len(repos)
+        targets = repos[:max_items] if max_items else repos
+
+        with get_conn() as conn:
+            existing_rows = conn.execute(
+                "SELECT id, cid, remote_timestamp, file_path FROM conversations WHERE account_id = ? AND platform = 'github'",
+                (account_id,),
+            ).fetchall()
+        existing = {r["cid"]: dict(r) for r in existing_rows}
+
+        for idx, repo in enumerate(targets, 1):
+            if sync_state and sync_state.get("stop_requested"):
+                status = "partial"
+                break
+            full_name = repo.get("full_name") or ""
+            if not full_name:
+                continue
+            cid = _repo_cid(full_name)
+            if cid.lower() in deleted_cids:
+                unchanged += 1
+                continue
+
+            if sync_state is not None:
+                sync_state["current_progress"] = idx
+                sync_state["current_total"] = len(targets)
+                sync_state["last_message"] = f"GitHub DeepWiki {idx}/{len(targets)}: {full_name}"
+
+            pushed_at = (repo.get("pushed_at") or repo.get("updated_at") or "")[:19].replace("T", " ")
+            conv_date = (pushed_at[:10] if pushed_at else _utc_now()[:10])
+            prev = existing.get(cid)
+            if prev and prev.get("remote_timestamp") == pushed_at and prev.get("file_path") and Path(prev["file_path"]).exists():
+                unchanged += 1
+                continue
+
+            try:
+                wiki_md, wiki_source = await fetch_deepwiki_summary(full_name, token=token)
+                now_ts = _utc_now()
+                md = _render_repo_markdown(repo, wiki_md, wiki_source, now_ts)
+                fname = f"{conv_date}_{_safe_slug(full_name.replace('/', '_'))}_{_short_hash(full_name)}.md"
+                fpath = out_dir / fname
+                fpath.write_text(md, encoding="utf-8")
+
+                meta = {
+                    "repo": full_name,
+                    "url": repo.get("html_url") or "",
+                    "stars": repo.get("stargazers_count") or 0,
+                    "forks": repo.get("forks_count") or 0,
+                    "language": repo.get("language") or "",
+                    "summary_source": wiki_source,
+                    "has_model_reply": wiki_source in ("deepwiki", "deepwiki_structure", "github_readme"),
+                }
+                title = full_name
+                with get_conn() as conn:
+                    if prev:
+                        conn.execute(
+                            """UPDATE conversations
+                               SET title=?, conv_date=?, remote_timestamp=?, turn_count=?, file_path=?,
+                                   content_hash=?, last_change_status='updated', last_synced_at=?, extra_meta=?
+                               WHERE id=?""",
+                            (
+                                title,
+                                conv_date,
+                                pushed_at,
+                                1,
+                                str(fpath),
+                                hashlib.sha256(md.encode("utf-8")).hexdigest()[:16],
+                                now_ts,
+                                json.dumps(meta, ensure_ascii=False),
+                                prev["id"],
+                            ),
+                        )
+                        updated += 1
+                    else:
+                        conn.execute(
+                            """INSERT INTO conversations
+                               (account_id, platform, cid, title, conv_date, remote_timestamp, turn_count,
+                                file_path, content_hash, last_change_status, last_synced_at, extra_meta)
+                               VALUES (?, 'github', ?, ?, ?, ?, 1, ?, ?, 'new', ?, ?)""",
+                            (
+                                account_id,
+                                cid,
+                                title,
+                                conv_date,
+                                pushed_at,
+                                str(fpath),
+                                hashlib.sha256(md.encode("utf-8")).hexdigest()[:16],
+                                now_ts,
+                                json.dumps(meta, ensure_ascii=False),
+                            ),
+                        )
+                        added += 1
+                await asyncio.sleep(0.35)
+            except Exception as exc:
+                failed += 1
+                log_event(
+                    "WARNING",
+                    "github",
+                    f"Failed syncing repo {full_name}: {exc}",
+                    event_code="gh_repo_failed",
+                    event_params={"repo": full_name, "error": str(exc)[:180]},
+                )
+
+        if failed and (added or updated or unchanged):
+            status = "partial"
+        elif failed and not (added or updated or unchanged):
+            status = "failed"
+    except Exception as exc:
+        status = "failed"
+        error_category = "network_timeout"
+        error_message = str(exc)
+        log_event(
+            "ERROR",
+            "github",
+            f"GitHub account {account_name} sync failed: {error_message}",
+            event_code="sync_account_failed",
+            event_params={"account": account_name, "category": error_category, "error": error_message[:180]},
+        )
+
+    finished_at = _utc_now()
+    with get_conn() as conn:
+        conn.execute(
+            """UPDATE sync_runs
+               SET status=?, finished_at=?, total_found=?, added_count=?, updated_count=?,
+                   unchanged_count=?, failed_count=?, error_category=?, error_message=?
+               WHERE id=?""",
+            (status, finished_at, total_found, added, updated, unchanged, failed, error_category, error_message, run_id),
+        )
+        conn.execute(
+            "UPDATE accounts SET last_sync_at=?, last_sync_status=? WHERE id=?",
+            (finished_at, status, account_id),
+        )
+
+    log_event(
+        "INFO" if status == "success" else "WARNING",
+        "github",
+        f"Finished syncing [github] account {account_name} ({status}): added {added}, updated {updated}, unchanged {unchanged}, failed {failed}, total {total_found}",
+        event_code="sync_account_finished",
+        event_params={
+            "platform": "github",
+            "account": account_name,
+            "status": status,
+            "added": added,
+            "updated": updated,
+            "unchanged": unchanged,
+            "failed": failed,
+            "total": total_found,
+        },
+    )
+    return {
+        "ok": status in ("success", "partial"),
+        "platform": "github",
+        "run_id": run_id,
+        "account_id": account_id,
+        "account_name": account_name,
+        "status": status,
+        "total_found": total_found,
+        "added": added,
+        "updated": updated,
+        "unchanged": unchanged,
+        "failed": failed,
+        "error_message": error_message,
+    }

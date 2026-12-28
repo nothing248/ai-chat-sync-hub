@@ -19,6 +19,7 @@
     ai_mode: "Google AI Mode",
     chatgpt: "ChatGPT",
     claude_web: "Claude Web",
+    github: "GitHub Stars",
     antigravity: "Antigravity",
     pi: "Pi Agent",
     claude_code: "Claude Code",
@@ -274,8 +275,11 @@
     const hint = document.getElementById("acc-platform-hint");
     if (hint) hint.textContent = pdef ? tr(`platform.cookie_hint.${currentPlatform}`, pdef.cookie_hint) : "";
     const cliMode = isCliPlatform(currentPlatform);
+    const ghMode = currentPlatform === "github";
+    const ghCard = document.getElementById("github-auth-card");
+    if (ghCard) ghCard.classList.toggle("hidden", !ghMode);
     const reuseSel = document.getElementById("acc-reuse-cookie");
-    if (reuseSel) reuseSel.classList.toggle("hidden", cliMode);
+    if (reuseSel) reuseSel.classList.toggle("hidden", cliMode || ghMode);
     const cliSourceSel = document.getElementById("acc-cli-source");
     const sshFields = document.getElementById("acc-ssh-fields");
     if (cliSourceSel) cliSourceSel.classList.toggle("hidden", !cliMode);
@@ -653,6 +657,15 @@
     const prevConv = convSel.value;
     const prevTakeout = takeoutSel ? takeoutSel.value : "";
     const accOpts = cachedAccounts.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+    const ghSel = document.getElementById("gh-account-select");
+    if (ghSel) {
+      const prevGh = ghSel.value;
+      ghSel.innerHTML = `<option value="">${esc(tr("accounts.pick_target", "选择目标账号"))}</option>` + accOpts;
+      ghSel.value = prevGh || (cachedAccounts[0] ? String(cachedAccounts[0].id) : "");
+      if (currentPlatform === "github" && ghSel.value) {
+        loadGitHubAuthStatus(ghSel.value).catch(() => {});
+      }
+    }
     if (syncSel) {
       syncSel.innerHTML = `<option value="">${esc(tr("accounts.sync_all_tpl", "全部启用账号（{p}）").replace("{p}", PLATFORM_NAMES[currentPlatform] || currentPlatform))}</option>` + accOpts;
       syncSel.value = prevSync;
@@ -683,10 +696,11 @@
             ${badgeForStatus(a.cookie_status)}
             <div class="muted small">${esc(a.cookie_message || "")}</div>
           </td>`;
+        const ghMode = currentPlatform === "github";
         const actionsHtml = cliMode
           ? `<button class="btn btn-sm btn-primary" data-act="sync-cli" data-id="${a.id}">${a.source_mode === "ssh" ? tr("accounts.btn.sync_cli_ssh", "SSH拉取同步") : tr("accounts.btn.sync_cli_local", "本地发现同步")}</button>
              <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">${tr("accounts.btn.delete", "删除")}</button>`
-          : `<button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">${tr("accounts.btn.upload", "传 Cookie")}</button>
+          : `${ghMode ? "" : `<button class="btn btn-sm btn-secondary" data-act="upload" data-id="${a.id}">${tr("accounts.btn.upload", "传 Cookie")}</button>`}
              <button class="btn btn-sm btn-secondary" data-act="check" data-id="${a.id}">${tr("accounts.btn.check", "检测")}</button>
              <button class="btn btn-sm btn-primary" data-act="sync" data-id="${a.id}">${tr("accounts.btn.sync", "同步")}</button>
              <button class="btn btn-sm btn-danger" data-act="delete" data-id="${a.id}" data-name="${esc(a.name)}">${tr("accounts.btn.delete", "删除")}</button>`;
@@ -2649,6 +2663,71 @@
   window.addEventListener("gsd:locale-change", () => {
     if (currentPage === "privacy") loadPrivacyDoc().catch(() => {});
     if (currentPage === "cookie-guide") loadGuideDoc().catch(() => {});
+  });
+
+  // GitHub 数据源：工具内授权与收藏列表预览
+  async function loadGitHubAuthStatus(accountId) {
+    const el = document.getElementById("gh-auth-status");
+    if (!el || !accountId) return;
+    const d = await api(`/api/github/accounts/${accountId}/auth`);
+    el.textContent = d.configured
+      ? tr("gh.auth.configured_tpl", "已授权账号：{login}（{mask}）").replace("{login}", d.login || "-").replace("{mask}", d.token_masked || "")
+      : tr("gh.auth.unconfigured", "尚未配置 GitHub Token");
+  }
+
+  document.getElementById("gh-account-select")?.addEventListener("change", (e) => {
+    const id = e.target.value;
+    if (id) loadGitHubAuthStatus(id).catch(() => {});
+  });
+
+  document.getElementById("form-github-auth")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("gh-account-select")?.value;
+    const token = document.getElementById("gh-token-input")?.value.trim();
+    if (!id || !token) return;
+    try {
+      const res = await api(`/api/github/accounts/${id}/auth`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      document.getElementById("gh-token-input").value = "";
+      showToast(formatBackendMsg(res.message_code, res.message_params, res.message));
+      await loadGitHubAuthStatus(id);
+      await loadAccounts();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("btn-gh-preview-stars")?.addEventListener("click", async () => {
+    const id = document.getElementById("gh-account-select")?.value;
+    if (!id) {
+      showToast(tr("accounts.pick_target", "选择目标账号"), "err");
+      return;
+    }
+    try {
+      const d = await api(`/api/github/accounts/${id}/starred`);
+      const wrap = document.getElementById("gh-stars-preview");
+      const tb = document.getElementById("gh-stars-tbody");
+      wrap?.classList.remove("hidden");
+      if (!d.items?.length) {
+        tb.innerHTML = `<tr><td colspan="4" class="empty-cell">${esc(tr("gh.auth.stars_empty", "暂无收藏仓库"))}</td></tr>`;
+        return;
+      }
+      tb.innerHTML = d.items
+        .map(
+          (r) => `<tr>
+            <td><a href="${esc(r.html_url)}" target="_blank" rel="noopener noreferrer">${esc(r.full_name)}</a></td>
+            <td>${esc(r.language || "-")}</td>
+            <td>${esc(String(r.stars || 0))}</td>
+            <td class="muted small">${esc(r.pushed_at || "-")}</td>
+          </tr>`
+        )
+        .join("");
+    } catch (err) {
+      showToast(err.message, "err");
+    }
   });
 
   // 初始化

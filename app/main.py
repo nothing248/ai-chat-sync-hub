@@ -16,6 +16,7 @@ from app.api import (
     backup,
     cli_sync,
     conversations,
+    github_api,
     guide,
     logs,
     notify_api,
@@ -116,6 +117,7 @@ app.include_router(takeout.router)
 app.include_router(guide.router)
 app.include_router(overview.router)
 app.include_router(platforms.router)
+app.include_router(github_api.router)
 app.include_router(cli_sync.router)
 app.include_router(search.router)
 app.include_router(accounts.router)

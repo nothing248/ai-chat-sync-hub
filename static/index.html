@@ -80,7 +80,7 @@
         <div class="nav-group" data-nav-group="web_platforms">
           <button type="button" class="nav-group-toggle" data-group-toggle="web_platforms" aria-expanded="true">
             <span class="nav-group-label-text" data-i18n="nav.group.online">在线平台</span>
-            <span class="nav-group-count">4</span>
+            <span class="nav-group-count">5</span>
             <span class="nav-group-chevron" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </span>
@@ -101,6 +101,10 @@
             <button class="nav-item nav-platform" data-enter-platform="claude_web" title="Claude Web">
               <span class="nav-platform-dot" style="background:#c2410c;" aria-hidden="true">✦</span>
               <span class="nav-label">Claude Web</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="github" title="GitHub Stars">
+              <span class="nav-platform-dot" style="background:#24292f;" aria-hidden="true">★</span>
+              <span class="nav-label">GitHub Stars</span>
             </button>
           </div>
         </div>
@@ -345,6 +349,35 @@
           <div id="acc-platform-hint" class="muted small" style="margin-top:8px;"></div>
         </div>
 
+        <div id="github-auth-card" class="card hidden">
+          <div class="card-header">
+            <h2 data-i18n="gh.auth.title">GitHub 授权与收藏仓库监听</h2>
+            <span class="muted small" data-i18n="gh.auth.sub">Token 仅本地 600 权限存储；摘要经 DeepWiki MCP 获取落盘</span>
+          </div>
+          <form id="form-github-auth" class="inline-form">
+            <select id="gh-account-select" required>
+              <option value="" data-i18n="accounts.pick_target">选择目标账号</option>
+            </select>
+            <input type="password" id="gh-token-input" data-i18n-placeholder="gh.auth.token_ph" placeholder="GitHub Personal Access Token" autocomplete="off" required />
+            <button type="submit" id="btn-gh-save-auth" class="btn btn-primary" data-i18n="gh.auth.save_btn">验证并保存授权</button>
+            <button type="button" id="btn-gh-preview-stars" class="btn btn-secondary" data-i18n="gh.auth.preview_btn">预览收藏列表</button>
+          </form>
+          <div id="gh-auth-status" class="muted small" style="margin-top:8px;"></div>
+          <div id="gh-stars-preview" class="table-wrap hidden" style="margin-top:10px;">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th data-i18n="gh.th.repo">仓库</th>
+                  <th data-i18n="gh.th.lang">语言</th>
+                  <th data-i18n="gh.th.stars">Stars</th>
+                  <th data-i18n="gh.th.updated">更新</th>
+                </tr>
+              </thead>
+              <tbody id="gh-stars-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <h2 data-i18n="accounts.list.title">账号列表</h2>
@@ -516,6 +549,7 @@
               <option value="ai_mode">Google AI Mode</option>
               <option value="chatgpt">ChatGPT</option>
               <option value="claude_web">Claude Web</option>
+              <option value="github">GitHub Stars</option>
             </select>
             <select id="global-search-completeness" title="完整性筛选">
               <option value="" data-i18n="filter.all_comp">全部完整性</option>
@@ -636,6 +670,7 @@
               <option value="gemini">Gemini</option>
               <option value="chatgpt">ChatGPT</option>
               <option value="claude_web">Claude Web</option>
+              <option value="github">GitHub Stars</option>
             </select>
             <select id="purge-scope-account" class="hidden">
               <option value="" data-i18n="accounts.pick_target">选择目标账号</option>

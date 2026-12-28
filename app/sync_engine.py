@@ -162,6 +162,10 @@ async def check_and_record_account_cookie(account_id: int) -> dict[str, Any]:
             "message_code": "cookie_cli_not_needed",
             "message_params": {},
         }
+    elif platform == "github":
+        from app.platforms.github_stars import check_github_account
+
+        res = await check_github_account(row["cookie_path"])
     elif not row["cookie_path"] or not Path(row["cookie_path"]).exists():
         res = {
             "valid": False,
@@ -856,6 +860,17 @@ async def run_sync_job(
                     from app.platforms.ai_mode import sync_aimode_account
 
                     res = await sync_aimode_account(aid, trigger_type=trigger_type, max_items=max_items)
+                elif plat == "github":
+                    from app.platforms.github_stars import sync_github_account
+
+                    with get_conn() as conn:
+                        gh_row = conn.execute("SELECT * FROM accounts WHERE id = ?", (aid,)).fetchone()
+                    res = await sync_github_account(
+                        dict(gh_row),
+                        trigger_type=trigger_type,
+                        max_items=max_items,
+                        sync_state=sync_state,
+                    )
                 elif plat == "chatgpt":
                     from app.platforms.chatgpt import sync_chatgpt_account
 
