@@ -85,6 +85,7 @@ def init_db() -> None:
                 updated_count INTEGER NOT NULL DEFAULT 0,
                 unchanged_count INTEGER NOT NULL DEFAULT 0,
                 failed_count INTEGER NOT NULL DEFAULT 0,
+                error_category TEXT DEFAULT '',
                 error_message TEXT DEFAULT '',
                 FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE SET NULL
             );
@@ -114,6 +115,10 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_logs_id ON logs(id DESC);
             """
         )
+        # 兼容旧库平滑迁移：补充 error_category 字段
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(sync_runs)").fetchall()}
+        if "error_category" not in cols:
+            conn.execute("ALTER TABLE sync_runs ADD COLUMN error_category TEXT DEFAULT ''")
         for k, v in DEFAULT_SETTINGS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",

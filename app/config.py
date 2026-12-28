@@ -28,6 +28,7 @@ DEFAULT_SETTINGS = {
     "notify_on_cookie_invalid": "true",
     "notify_on_failure": "true",
     "sync_delay_seconds": "0.5",
+    "sync_max_retries": "2",
 }
 
 

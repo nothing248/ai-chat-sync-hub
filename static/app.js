@@ -116,6 +116,12 @@
       invalid: ["已失效", "badge-err"],
       error: ["异常", "badge-err"],
       failed: ["失败", "badge-err"],
+      cookie_invalid: ["Cookie失效", "badge-err"],
+      missing_cookie: ["缺少Cookie", "badge-warn"],
+      network_timeout: ["网络超时", "badge-warn"],
+      rate_limit: ["请求限流", "badge-warn"],
+      parse_error: ["解析异常", "badge-err"],
+      unknown: ["未知错误", "badge-muted"],
     };
     const [label, cls] = map[status] || [status || "-", "badge-muted"];
     return `<span class="badge ${cls}">${esc(label)}</span>`;
@@ -203,7 +209,7 @@
           <td>${badgeForStatus(r.status)}</td>
           <td>${esc(r.started_at)}</td>
           <td>${r.added_count} / ${r.updated_count} / ${r.unchanged_count} / ${r.failed_count}</td>
-          <td class="muted small">${esc(r.error_message || "-")}</td>
+          <td class="muted small">${r.error_category ? badgeForStatus(r.error_category) + " " : ""}${esc(r.error_message || "-")}</td>
         </tr>`
       )
       .join("");
@@ -315,7 +321,7 @@
           <td>${r.updated_count}</td>
           <td>${r.unchanged_count}</td>
           <td>${r.failed_count}</td>
-          <td class="muted small">${esc(r.error_message || "-")}</td>
+          <td class="muted small">${r.error_category ? badgeForStatus(r.error_category) + " " : ""}${esc(r.error_message || "-")}</td>
         </tr>`
       )
       .join("");

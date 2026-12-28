@@ -295,6 +295,53 @@ def _save_account_ledger(storage_root: Path, account_name: str, account_id: int)
     )
 
 
+ERROR_CATEGORY_LABELS = {
+    "cookie_invalid": "Cookie 失效",
+    "missing_cookie": "缺少 Cookie",
+    "network_timeout": "网络超时",
+    "rate_limit": "请求限流",
+    "parse_error": "解析异常",
+    "unknown": "未知错误",
+}
+
+
+def classify_sync_error(exc_or_msg: Exception | str) -> str:
+    msg = str(exc_or_msg).lower()
+    if any(k in msg for k in ("尚未上传 cookie", "cookie 文件不存在", "missing")):
+        return "missing_cookie"
+    if any(k in msg for k in ("snlm0e", "401", "unauthorized", "guest", "已失效", "访客模式", "cookie")):
+        return "cookie_invalid"
+    if any(k in msg for k in ("429", "rate limit", "too many requests", "quota")):
+        return "rate_limit"
+    if any(k in msg for k in ("timeout", "timed out", "connect", "connection", "dns", "ssl", "network", "eof")):
+        return "network_timeout"
+    if any(k in msg for k in ("json", "decode", "parse", "keyerror", "indexerror", "valueerror")):
+        return "parse_error"
+    return "unknown"
+
+
+async def _retry_async(fn, max_retries: int, label: str):
+    """对可恢复异常进行指数退避自动重试；Cookie 失效/缺失直接快速失败"""
+    last_exc: Exception | None = None
+    for attempt in range(max_retries + 1):
+        try:
+            return await fn()
+        except Exception as exc:
+            last_exc = exc
+            cat = classify_sync_error(exc)
+            if cat in ("cookie_invalid", "missing_cookie") or attempt >= max_retries:
+                raise
+            wait = min(8.0, 1.5 * (2**attempt))
+            log_event(
+                "WARNING",
+                "sync",
+                f"{label} 失败（第 {attempt + 1}/{max_retries + 1} 次，分类={cat}），{wait:.1f}s 后重试: {exc}",
+            )
+            await asyncio.sleep(wait)
+    assert last_exc is not None
+    raise last_exc
+
+
 async def sync_single_account(
     account_id: int,
     trigger_type: str = "manual",
@@ -329,12 +376,14 @@ async def sync_single_account(
     storage_root = Path(settings.get("storage_root") or str(DEFAULT_STORAGE_ROOT))
     storage_root.mkdir(parents=True, exist_ok=True)
     delay = max(0.0, float(settings.get("sync_delay_seconds") or 0.5))
+    max_retries = max(0, min(5, int(settings.get("sync_max_retries") or 2)))
 
     added = 0
     updated = 0
     unchanged = 0
     failed = 0
     total_found = 0
+    error_category = ""
     error_message = ""
     status = "success"
 
@@ -434,7 +483,11 @@ async def sync_single_account(
 
             change_status = "updated" if old else "new"
             try:
-                hist = await client.read_chat(ch.cid, limit=100)
+                hist = await _retry_async(
+                    lambda cid=ch.cid: client.read_chat(cid, limit=100),
+                    max_retries=max_retries,
+                    label=f"账号 {account_name} 会话 {ch.cid}",
+                )
                 file_path, turn_count, conv_date = _write_markdown(storage_root, account_name, ch, hist)
                 # 标题或日期变化导致旧路径不同时清理旧文件
                 if old_path and old_path != file_path:
@@ -491,20 +544,23 @@ async def sync_single_account(
 
         if failed > 0 and status == "success":
             status = "partial"
-            error_message = f"{failed} 个会话抓取失败，详情见日志"
+            error_category = error_category or "unknown"
+            error_message = f"{failed} 个会话抓取失败（已重试 {max_retries} 次），详情见日志"
 
     except Exception as exc:
         status = "failed"
         error_message = str(exc)
-        log_event("ERROR", "sync", f"账号 {account_name} 同步失败: {error_message}")
-        if "SNlM0e" in error_message or "invalid" in error_message.lower():
+        error_category = classify_sync_error(error_message)
+        cat_label = ERROR_CATEGORY_LABELS.get(error_category, error_category)
+        log_event("ERROR", "sync", f"账号 {account_name} 同步失败 [{error_category}/{cat_label}]: {error_message}")
+        if error_category == "cookie_invalid":
             await send_telegram_message(
-                f"[Gemini同步看板] Cookie 失效告警\n账号: {account_name}\n原因: {error_message}",
+                f"[Gemini同步看板] Cookie 失效告警\n账号: {account_name}\n分类: {cat_label}\n原因: {error_message}",
                 event_type="cookie_invalid",
             )
         else:
             await send_telegram_message(
-                f"[Gemini同步看板] 同步失败告警\n账号: {account_name}\n原因: {error_message}",
+                f"[Gemini同步看板] 同步失败告警\n账号: {account_name}\n分类: {cat_label}\n原因: {error_message}",
                 event_type="failure",
             )
 
@@ -515,7 +571,7 @@ async def sync_single_account(
             UPDATE sync_runs
             SET status = ?, finished_at = ?, total_found = ?,
                 added_count = ?, updated_count = ?, unchanged_count = ?,
-                failed_count = ?, error_message = ?
+                failed_count = ?, error_category = ?, error_message = ?
             WHERE id = ?
             """,
             (
@@ -526,6 +582,7 @@ async def sync_single_account(
                 updated,
                 unchanged,
                 failed,
+                error_category,
                 error_message,
                 run_id,
             ),
@@ -552,6 +609,7 @@ async def sync_single_account(
         "updated": updated,
         "unchanged": unchanged,
         "failed": failed,
+        "error_category": error_category,
         "error_message": error_message,
     }
 
