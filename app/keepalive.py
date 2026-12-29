@@ -510,14 +510,46 @@ async def _create_google_session(deduped_cookies: list[dict[str, Any]]) -> tuple
         return session, {**KEEPALIVE_HEADERS, **rc_base_headers}, "httpx"
 
 
-def _evaluate_google_probe(myacc_valid: bool | None, gemini_valid: bool | None) -> str:
+def _summarize_redirect_path(location: str) -> str:
+    """仅提取重定向目标 URL 的路径部分（丢弃 query/fragment，防止 token 泄漏）。"""
+    if not location:
+        return ""
+    try:
+        from urllib.parse import urlparse
+
+        parsed = urlparse(location.strip())
+        path = parsed.path or "/"
+        return path[:120]
+    except Exception:
+        return ""
+
+
+def _is_google_login_redirect(location: str) -> bool:
+    """判定重定向是否指向未登录页（仅检查 path，避免 continue=... 查询参数误匹配）。"""
+    path = _summarize_redirect_path(location).lower()
+    if not path:
+        return False
+    return path.startswith("/intro") or "/servicelogin" in path or "/signin/v2" in path
+
+
+def _evaluate_google_probe(
+    myacc_valid: bool | None,
+    gemini_valid: bool | None,
+    rc_status: int | None = None,
+) -> str:
     """双重探活结果判定（消除仅凭 myaccount=200 即判 valid 的假阳性）。
 
-    - valid: gemini 页面检测到 SNlM0e，且 myaccount 未重定向失效。
+    - valid: gemini 页面检测到 SNlM0e，且 (myaccount 未重定向失效 或 RotateCookies 未返回 401)。
+      说明：部分浏览器（如 Safari）导出子集 Cookie 可能缺少 myaccount 专属凭证，导致 myaccount
+      返回 302 /intro 但 Gemini 会话与 RotateCookies(200) 仍长期可用；此时判 valid 并标记
+      reason=gemini_only_valid，继续保留 myaccount_valid=False 诊断。
     - invalid: myaccount 重定向 /intro（或 ServiceLogin）且 gemini 页面明确无 SNlM0e。
-    - error: 其余不确定/部分异常场景（不误报 invalid，也不假阳性清零失败计数）。
+    - error: 其余不确定/部分异常场景（如 myaccount=200 但 gemini 无 SNlM0e，防假阳性；
+      或 RotateCookies 401 时的分歧状态）。
     """
     if gemini_valid is True and myacc_valid is not False:
+        return "valid"
+    if gemini_valid is True and myacc_valid is False and rc_status != 401:
         return "valid"
     if myacc_valid is False and gemini_valid is False:
         return "invalid"
@@ -540,6 +572,8 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
     rc_status: int | None = None
     rc_set_names: list[str] = []
     myacc_valid: bool | None = None
+    myacc_status: int | None = None
+    myacc_redirect: str = ""
     gemini_valid: bool | None = None
 
     session, rc_headers, http_impl = await _create_google_session(deduped_cookies)
@@ -572,14 +606,24 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
             )
 
         try:
-            r1 = await session.get("https://myaccount.google.com/")
+            nav_headers = {
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Sec-Fetch-Site": "none",
+                "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-Dest": "document",
+            }
+            if http_impl == "httpx":
+                nav_headers = {**KEEPALIVE_HEADERS, **nav_headers}
+            r1 = await session.get("https://myaccount.google.com/", headers=nav_headers)
             rotated_all.extend(
                 persist_set_cookies(cookie_path, r1.headers, default_domain=".google.com", provider="google")
             )
-            loc = (r1.headers.get("location") or "").lower()
+            myacc_status = r1.status_code
+            loc = r1.headers.get("location") or ""
+            myacc_redirect = _summarize_redirect_path(loc)
             if r1.status_code == 200:
                 myacc_valid = True
-            elif r1.status_code in (301, 302, 303, 307, 308) and ("/intro" in loc or "servicelogin" in loc):
+            elif r1.status_code in (301, 302, 303, 307, 308) and _is_google_login_redirect(loc):
                 myacc_valid = False
         except Exception:
             myacc_valid = None
@@ -607,11 +651,15 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
 
     unique_rotated = sorted(set(rotated_all))
     psidts_rotated = any(n in ("__Secure-1PSIDTS", "__Secure-3PSIDTS") for n in unique_rotated)
-    status = _evaluate_google_probe(myacc_valid, gemini_valid)
+    status = _evaluate_google_probe(myacc_valid, gemini_valid, rc_status=rc_status)
     diag = (
         f"client={http_impl}, RotateCookies HTTP {rc_status}, "
         f"set={rc_set_names or '[]'}, psidts_rotated={psidts_rotated}"
     )
+    if myacc_status is not None:
+        diag += f", myaccount_http={myacc_status}"
+    if myacc_redirect:
+        diag += f", myaccount_redirect={myacc_redirect}"
     if has_psidrts:
         diag += ", has_psidrts=True"
 
@@ -625,18 +673,29 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
         "has_psidrts": has_psidrts,
         "dbsc_cookie_names": dbsc_names,
         "myaccount_valid": myacc_valid,
+        "myaccount_status": myacc_status,
+        "myaccount_redirect": myacc_redirect,
         "gemini_valid": gemini_valid,
     }
     if status == "valid":
         _set_fail_count(cookie_path, 0)
-        msg = f"保活成功（刷新字段: {unique_rotated or '无变化'}；{diag}）"
+        if myacc_valid is False:
+            reason = "dbsc_bound" if has_psidrts else "gemini_only_valid"
+            redir_hint = f" → {myacc_redirect}" if myacc_redirect else ""
+            msg = (
+                f"保活成功（Gemini 有效 / SNlM0e 存在，但 myaccount 跳转{redir_hint}，"
+                f"可能缺少账号层 Cookie；刷新字段: {unique_rotated or '无变化'}；{diag}）"
+            )
+        else:
+            reason = "dbsc_bound" if has_psidrts else "standard"
+            msg = f"保活成功（刷新字段: {unique_rotated or '无变化'}；{diag}）"
         if has_psidrts:
             msg = f"{msg}；{build_dbsc_warning_message(dbsc_names)}"
         return {
             "ok": True,
             "status": "valid",
             **base_info,
-            "reason": "dbsc_bound" if has_psidrts else "standard",
+            "reason": reason,
             "message": msg,
         }
     if status == "invalid":
@@ -919,6 +978,12 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
                         "UPDATE accounts SET cookie_status='invalid', cookie_checked_at=?, cookie_message=?, updated_at=? WHERE id=?",
                         (ts, res["message"], ts, a["id"]),
                     )
+                elif res["status"] == "error":
+                    # 不篡改原有 cookie_status，但刷新检测时间与本轮轮换诊断，避免长期盲区
+                    conn.execute(
+                        "UPDATE accounts SET cookie_checked_at=?, cookie_message=?, updated_at=? WHERE id=?",
+                        (ts, res["message"], ts, a["id"]),
+                    )
 
         rotated_str = ",".join(res.get("rotated") or []) or "none"
         rc_status_str = str(res.get("rc_status") if res.get("rc_status") is not None else "n/a")
@@ -926,6 +991,7 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
         has_psidrts_flag = bool(res.get("has_psidrts", False))
         has_psidrts_str = str(has_psidrts_flag).lower()
         reason_str = str(res.get("reason") or ("dbsc_bound" if has_psidrts_flag else "standard"))
+        myacc_redir_str = str(res.get("myaccount_redirect") or "none")
         client_str = str(res.get("client") or "default")
         alert_sent = False
         alert_suppressed = False
@@ -955,6 +1021,9 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
                     "rotated": rotated_str,
                     "psidts_rotated": psidts_str,
                     "has_psidrts": has_psidrts_str,
+                    "reason": reason_str,
+                    "myaccount_valid": str(res.get("myaccount_valid")),
+                    "gemini_valid": str(res.get("gemini_valid")),
                 },
             )
         elif res["status"] == "invalid" and res.get("consecutive_failures", 0) >= 2:
@@ -1022,7 +1091,10 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
                     "accounts": names,
                     "status": str(res.get("status") or "error"),
                     "rc_status": rc_status_str,
+                    "psidts_rotated": psidts_str,
+                    "rotated": rotated_str,
                     "myaccount_valid": str(res.get("myaccount_valid")),
+                    "myaccount_redirect": myacc_redir_str,
                     "gemini_valid": str(res.get("gemini_valid")),
                     "reason": reason_str,
                     "has_psidrts": has_psidrts_str,

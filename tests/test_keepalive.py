@@ -174,8 +174,109 @@ class KeepaliveTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(keepalive._evaluate_google_probe(False, False), "invalid")
         # Regression: myaccount=200 but gemini has no SNlM0e must NOT be treated as valid
         self.assertEqual(keepalive._evaluate_google_probe(True, False), "error")
-        self.assertEqual(keepalive._evaluate_google_probe(False, True), "error")
+        # Safari subset cookies: gemini valid + RotateCookies 200 but myaccount redirects -> valid (gemini_only_valid)
+        self.assertEqual(keepalive._evaluate_google_probe(False, True, rc_status=200), "valid")
+        self.assertEqual(keepalive._evaluate_google_probe(False, True, rc_status=401), "error")
         self.assertEqual(keepalive._evaluate_google_probe(None, None), "error")
+
+    def test_redirect_path_summary_and_login_detection(self) -> None:
+        self.assertEqual(
+            keepalive._summarize_redirect_path("https://myaccount.google.com/intro?secret_token=XYZ&hl=zh"),
+            "/intro",
+        )
+        self.assertTrue(keepalive._is_google_login_redirect("https://myaccount.google.com/intro?hl=en"))
+        self.assertTrue(keepalive._is_google_login_redirect("https://accounts.google.com/ServiceLogin?continue=foo"))
+        # Query parameter containing /intro must NOT trigger false negative
+        self.assertFalse(
+            keepalive._is_google_login_redirect("https://myaccount.google.com/security?continue=https://myaccount.google.com/intro")
+        )
+
+    async def test_gemini_valid_with_myaccount_redirect_marks_valid_and_keeps_diag(self) -> None:
+        cp = self._write_cookies(
+            "safari_subset.json",
+            [
+                {"name": "__Secure-1PSID", "value": "SAF_PSID", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "__Secure-1PSIDTS", "value": "SAF_TS_0", "domain": ".google.com", "path": "/", "secure": True},
+            ],
+        )
+        acc_id = self._insert_account("safari-gemini", "gemini", cp)
+        fake_session = _FakeSession(
+            post_resp=_FakeResponse(
+                200,
+                headers=_FakeHeaders(set_cookies=["__Secure-1PSIDTS=SAF_TS_1; Domain=.google.com; Path=/; Secure"]),
+            ),
+            get_resps={
+                "https://myaccount.google.com/": _FakeResponse(
+                    302,
+                    headers=_FakeHeaders(single={"location": "https://myaccount.google.com/intro?secret=SHOULD_NOT_LEAK"}),
+                ),
+                "https://gemini.google.com/app": _FakeResponse(200, '{"SNlM0e":"tok123"}'),
+            },
+        )
+        with (
+            patch.object(keepalive, "_create_google_session", AsyncMock(return_value=(fake_session, {}, "curl_cffi"))),
+            patch.object(keepalive.asyncio, "sleep", AsyncMock(return_value=None)),
+        ):
+            results = await keepalive.run_keepalive_once(min_interval_seconds=0)
+
+        self.assertEqual(len(results), 1)
+        r = results[0]
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["status"], "valid")
+        self.assertEqual(r["reason"], "gemini_only_valid")
+        self.assertFalse(r["myaccount_valid"])
+        self.assertTrue(r["gemini_valid"])
+        self.assertEqual(r["myaccount_redirect"], "/intro")
+        self.assertTrue(r["psidts_rotated"])
+        self.assertNotIn("SHOULD_NOT_LEAK", json.dumps(r, ensure_ascii=False))
+
+        with app_db.get_conn() as conn:
+            row = conn.execute("SELECT cookie_status, cookie_checked_at, cookie_message FROM accounts WHERE id=?", (acc_id,)).fetchone()
+        self.assertEqual(row["cookie_status"], "valid")
+        self.assertTrue(row["cookie_checked_at"])
+        self.assertIn("/intro", row["cookie_message"])
+
+    async def test_warn_branch_logs_psidts_rotated_and_updates_checked_at(self) -> None:
+        cp = self._write_cookies(
+            "warn_err.json",
+            [{"name": "__Secure-1PSID", "value": "ERR_PSID", "domain": ".google.com", "path": "/", "secure": True}],
+        )
+        acc_id = self._insert_account("err-acc", "gemini", cp)
+        fake_session = _FakeSession(
+            post_resp=_FakeResponse(
+                200,
+                headers=_FakeHeaders(set_cookies=["__Secure-1PSIDTS=ERR_TS_NEW; Domain=.google.com; Path=/; Secure"]),
+            ),
+            get_resps={
+                "https://myaccount.google.com/": _FakeResponse(200, "ok"),
+                "https://gemini.google.com/app": _FakeResponse(200, "<html>guest</html>"),
+            },
+        )
+        logged_events: list[tuple[str, dict]] = []
+        orig_log_event = keepalive.log_event
+
+        def _capture_log(level, source, message, *, event_code="", event_params=None):
+            logged_events.append((event_code, dict(event_params or {})))
+            return orig_log_event(level, source, message, event_code=event_code, event_params=event_params)
+
+        with (
+            patch.object(keepalive, "log_event", side_effect=_capture_log),
+            patch.object(keepalive, "_create_google_session", AsyncMock(return_value=(fake_session, {}, "curl_cffi"))),
+            patch.object(keepalive.asyncio, "sleep", AsyncMock(return_value=None)),
+        ):
+            await keepalive.run_keepalive_once(min_interval_seconds=0)
+
+        warn_events = [p for code, p in logged_events if code == "keepalive_warn"]
+        self.assertEqual(len(warn_events), 1)
+        self.assertEqual(warn_events[0]["psidts_rotated"], "true")
+        self.assertEqual(warn_events[0]["rotated"], "__Secure-1PSIDTS")
+        self.assertIn("myaccount_redirect", warn_events[0])
+
+        with app_db.get_conn() as conn:
+            row = conn.execute("SELECT cookie_status, cookie_checked_at, cookie_message FROM accounts WHERE id=?", (acc_id,)).fetchone()
+        self.assertNotEqual(row["cookie_status"], "invalid")
+        self.assertTrue(row["cookie_checked_at"])
+        self.assertIn("psidts_rotated=True", row["cookie_message"])
 
     async def test_rotate_google_cookies_psidts_and_headers(self) -> None:
         cp = self._write_cookies(
