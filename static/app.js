@@ -3114,9 +3114,50 @@
   let wfAccountsCache = [];
   let wfEditingId = null;
   let wfDragSrcId = null;
+  let wfLastBatchResult = null;
+  let wfBatchInFlight = false;
 
   function wfTypeLabel(type) {
     return tr(`wf.type.${type}`, type);
+  }
+
+  function wfAttemptStatusLabel(status) {
+    if (status === "ok") return tr("wf.attempt.ok", "成功");
+    if (status === "gate_rejected") return tr("wf.attempt.gate_rejected", "未通过门禁");
+    if (status === "error") return tr("wf.attempt.error", "错误");
+    return status || "-";
+  }
+
+  function renderWfBatchResult(res) {
+    if (!res) return;
+    const sumEl = document.getElementById("wf-batch-summary");
+    const wrap = document.getElementById("wf-results-wrap");
+    const tbody = document.getElementById("wf-results-tbody");
+    const summaryText = formatBackendMsg(res.message_code, res.message_params, "");
+    if (sumEl) sumEl.textContent = summaryText;
+    wrap?.classList.remove("hidden");
+    if (tbody) {
+      tbody.innerHTML = (res.items || [])
+        .map((it) => {
+          const trace = (it.attempts || [])
+            .map((a) => `${a.account_name || a.provider} (${wfTypeLabel(a.provider)}): ${wfAttemptStatusLabel(a.status)}${a.reason && a.reason !== "ok" ? ` [${a.reason}]` : ""}`)
+            .join(" → ");
+          const hitCell = it.ok
+            ? `<strong>${esc(it.account_name || it.provider || "-")}</strong> <span class="wf-type-badge">${esc(wfTypeLabel(it.provider || ""))}</span>`
+            : "-";
+          const stBadge = it.ok
+            ? `<span class="badge badge-ok">${esc(tr("status.success", "成功"))}</span>`
+            : `<span class="badge badge-err">${esc(tr("status.failed", "失败"))}</span>`;
+          return `<tr>
+            <td class="small" style="word-break:break-all;">${esc(it.url)}</td>
+            <td class="small">${hitCell}</td>
+            <td>${stBadge}</td>
+            <td>${esc(String(it.chars || 0))}</td>
+            <td class="muted small" style="overflow-wrap:anywhere;">${esc(trace || it.error || "-")}</td>
+          </tr>`;
+        })
+        .join("");
+    }
   }
 
   function renderWfDynamicFields(type, existing = null) {
@@ -3502,11 +3543,8 @@
       return;
     }
     const btn = document.getElementById("btn-wf-run");
-    const sumEl = document.getElementById("wf-batch-summary");
-    const wrap = document.getElementById("wf-results-wrap");
-    const tbody = document.getElementById("wf-results-tbody");
+    wfBatchInFlight = true;
     btn.disabled = true;
-    const origTxt = btn.textContent;
     btn.textContent = tr("wf.running", "抓取中...");
     try {
       const res = await api("/api/web-fetch/batch", {
@@ -3514,38 +3552,17 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ urls }),
       });
+      wfLastBatchResult = res;
+      renderWfBatchResult(res);
       const summaryText = formatBackendMsg(res.message_code, res.message_params, "");
-      if (sumEl) sumEl.textContent = summaryText;
       showToast(summaryText, res.failed > 0 && res.succeeded === 0 ? "err" : "ok");
-      wrap?.classList.remove("hidden");
-      if (tbody) {
-        tbody.innerHTML = (res.items || [])
-          .map((it) => {
-            const trace = (it.attempts || [])
-              .map((a) => `${a.account_name || a.provider} (${wfTypeLabel(a.provider)}): ${a.status}${a.reason && a.reason !== "ok" ? ` [${a.reason}]` : ""}`)
-              .join(" → ");
-            const hitCell = it.ok
-              ? `<strong>${esc(it.account_name || it.provider || "-")}</strong> <span class="wf-type-badge">${esc(wfTypeLabel(it.provider || ""))}</span>`
-              : "-";
-            const stBadge = it.ok
-              ? `<span class="badge badge-ok">${esc(tr("status.success", "成功"))}</span>`
-              : `<span class="badge badge-err">${esc(tr("status.failed", "失败"))}</span>`;
-            return `<tr>
-              <td class="small" style="word-break:break-all;">${esc(it.url)}</td>
-              <td class="small">${hitCell}</td>
-              <td>${stBadge}</td>
-              <td>${esc(String(it.chars || 0))}</td>
-              <td class="muted small" style="overflow-wrap:anywhere;">${esc(trace || it.error || "-")}</td>
-            </tr>`;
-          })
-          .join("");
-      }
       await loadOverview().catch(() => {});
     } catch (err) {
       showToast(err.message, "err");
     } finally {
+      wfBatchInFlight = false;
       btn.disabled = false;
-      btn.textContent = origTxt;
+      btn.textContent = tr("wf.run_btn", "批量抓取并落盘");
       loadWfSyncPage().catch(() => {});
     }
   });
@@ -3557,7 +3574,10 @@
         renderWfDynamicFields(cur ? cur.type : (document.getElementById("wf-acc-type")?.value || "jina"), cur);
         renderWfAccountsTable(wfAccountsCache);
       } else if (currentPage === "sync") {
+        const runBtn = document.getElementById("btn-wf-run");
+        if (runBtn) runBtn.textContent = wfBatchInFlight ? tr("wf.running", "抓取中...") : tr("wf.run_btn", "批量抓取并落盘");
         loadWfSyncPage().catch(() => {});
+        if (wfLastBatchResult) renderWfBatchResult(wfLastBatchResult);
       }
     }
   });
