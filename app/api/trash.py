@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from app.db import get_conn, now_str
 from app.logging_util import log_event
 from app.platforms import is_valid_platform
+from app.platforms.files_ingest import collect_hashes_for_conversations, recalculate_and_gc_originals
 
 router = APIRouter(tags=["trash"])
 
@@ -77,6 +78,7 @@ def batch_delete_conversations(payload: BatchDeleteRequest):
     ts = now_str()
     placeholders = ",".join("?" for _ in unique_ids)
     file_paths: list[str] = []
+    affected_file_hashes: set[str] = set()
     with get_conn() as conn:
         rows = conn.execute(
             f"SELECT id, platform, account_id, cid, title, file_path FROM conversations WHERE id IN ({placeholders})",
@@ -84,6 +86,9 @@ def batch_delete_conversations(payload: BatchDeleteRequest):
         ).fetchall()
         if not rows:
             raise HTTPException(status_code=404, detail="未找到匹配会话")
+        file_conv_ids = [int(r["id"]) for r in rows if (r["platform"] or "") == "files"]
+        if payload.permanent and file_conv_ids:
+            affected_file_hashes = collect_hashes_for_conversations(file_conv_ids)
         for r in rows:
             plat = r["platform"] or "gemini"
             _add_blocklist(conn, plat, r["account_id"], r["cid"], r["title"], ts)
@@ -98,6 +103,8 @@ def batch_delete_conversations(payload: BatchDeleteRequest):
             )
     for fp in file_paths:
         _delete_disk_file(fp)
+    if affected_file_hashes:
+        recalculate_and_gc_originals(affected_file_hashes)
     log_event("INFO", "trash", f"批量删除 {len(rows)} 条会话 (permanent={payload.permanent})", event_code="trash_batch_deleted", event_params={"count": len(rows), "permanent": payload.permanent})
     return {"ok": True, "deleted_count": len(rows), "permanent": payload.permanent}
 
@@ -151,15 +158,20 @@ def restore_conversation(conv_id: int):
 def purge_single_conversation(conv_id: int):
     """从回收站彻底删除单条会话及磁盘文件（保留防拉回名单）"""
     ts = now_str()
+    affected_file_hashes: set[str] = set()
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="会话不存在")
         plat = row["platform"] if "platform" in row.keys() and row["platform"] else "gemini"
+        if plat == "files":
+            affected_file_hashes = collect_hashes_for_conversations([conv_id])
         _add_blocklist(conn, plat, row["account_id"], row["cid"], row["title"], ts)
         fp = row["file_path"]
         conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
     _delete_disk_file(fp)
+    if affected_file_hashes:
+        recalculate_and_gc_originals(affected_file_hashes)
     log_event("INFO", "trash", f"彻底删除会话 [{plat}] {row['title']} ({row['cid']})", event_code="trash_purged", event_params={"platform": plat, "title": row["title"], "cid": row["cid"]})
     return {"ok": True, "id": conv_id}
 
@@ -237,11 +249,15 @@ def execute_scope_purge(payload: ScopePurgeRequest):
 
     ts = now_str()
     file_paths: list[str] = []
+    affected_file_hashes: set[str] = set()
     with get_conn() as conn:
         rows = conn.execute(
             f"SELECT id, platform, account_id, cid, title, file_path FROM conversations WHERE {where_sql}",
             params,
         ).fetchall()
+        file_conv_ids = [int(r["id"]) for r in rows if (r["platform"] or "") == "files"]
+        if file_conv_ids:
+            affected_file_hashes = collect_hashes_for_conversations(file_conv_ids)
         for r in rows:
             if payload.add_to_blocklist:
                 _add_blocklist(conn, r["platform"] or "gemini", r["account_id"], r["cid"], r["title"], ts)
@@ -251,6 +267,8 @@ def execute_scope_purge(payload: ScopePurgeRequest):
 
     for fp in file_paths:
         _delete_disk_file(fp)
+    if affected_file_hashes:
+        recalculate_and_gc_originals(affected_file_hashes)
     log_event(
         "WARNING",
         "trash",

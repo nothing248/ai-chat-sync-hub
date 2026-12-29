@@ -22,6 +22,7 @@
     github: "GitHub",
     webdav: "WebDAV",
     web_fetch: "Fetch",
+    files: "文件",
     antigravity: "Antigravity",
     pi: "Pi Agent",
     claude_code: "Claude Code",
@@ -265,7 +266,7 @@
     const badge = document.getElementById("workspace-platform-badge");
     const desc = document.getElementById("workspace-platform-desc");
     const pdef = platformMetaMap[currentPlatform];
-    badge.textContent = pdef ? pdef.name : (PLATFORM_NAMES[currentPlatform] || currentPlatform);
+    badge.textContent = pdef ? tr(`platform.name.${currentPlatform}`, pdef.name) : tr(`platform.name.${currentPlatform}`, PLATFORM_NAMES[currentPlatform] || currentPlatform);
     badge.className = `platform-badge ${currentPlatform}`;
     desc.textContent = pdef ? tr(`platform.desc.${currentPlatform}`, pdef.description) : "";
     document.querySelectorAll(".ws-tab").forEach((t) => {
@@ -277,33 +278,58 @@
     const ghMode = currentPlatform === "github";
     const wdMode = currentPlatform === "webdav";
     const wfMode = currentPlatform === "web_fetch";
+    const filesMode = currentPlatform === "files";
     const syncTabBtn = document.querySelector('.ws-tab[data-page="sync"]');
     if (syncTabBtn) syncTabBtn.classList.toggle("hidden", wdMode);
     const wsSyncBtn = document.getElementById("btn-ws-sync-platform");
     if (wsSyncBtn) {
-      wsSyncBtn.classList.toggle("hidden", wfMode);
+      wsSyncBtn.classList.toggle("hidden", wfMode || filesMode);
       wsSyncBtn.textContent = wdMode
         ? tr("webdav.action.rescan", "重新扫描")
         : tr("ws.action.sync_platform", "同步本平台");
     }
     const compSel = document.getElementById("conv-filter-completeness");
-    if (compSel && compSel.options.length >= 3) {
-      compSel.options[0].textContent = ghMode
-        ? tr("gh.filter.all_index", "全部索引状态")
-        : tr("filter.all_comp", "全部完整性");
-      compSel.options[1].textContent = ghMode
-        ? tr("gh.filter.indexed", "已索引")
-        : tr("filter.complete", "已完整同步");
-      compSel.options[2].textContent = ghMode
-        ? tr("gh.filter.unindexed", "未索引")
-        : tr("filter.incomplete", "未同步完成");
+    if (compSel) {
+      if (filesMode) {
+        const curVal = compSel.value;
+        compSel.innerHTML = [
+          `<option value="">${esc(tr("files.filter.all_status", "全部转换状态"))}</option>`,
+          `<option value="success">${esc(tr("files.filter.success", "成功"))}</option>`,
+          `<option value="failed">${esc(tr("files.filter.failed", "失败"))}</option>`,
+          `<option value="pending">${esc(tr("files.filter.pending", "待处理"))}</option>`,
+          `<option value="empty">${esc(tr("files.filter.empty", "空文本"))}</option>`,
+        ].join("");
+        if (["", "success", "failed", "pending", "empty"].includes(curVal)) compSel.value = curVal;
+      } else {
+        const curVal = compSel.value;
+        compSel.innerHTML = [
+          `<option value="">${esc(ghMode ? tr("gh.filter.all_index", "全部索引状态") : tr("filter.all_comp", "全部完整性"))}</option>`,
+          `<option value="complete">${esc(ghMode ? tr("gh.filter.indexed", "已索引") : tr("filter.complete", "已完整同步"))}</option>`,
+          `<option value="incomplete">${esc(ghMode ? tr("gh.filter.unindexed", "未索引") : tr("filter.incomplete", "未同步完成"))}</option>`,
+        ].join("");
+        if (["", "complete", "incomplete"].includes(curVal)) compSel.value = curVal;
+      }
     }
     const addAccCard = document.getElementById("add-account-card");
-    if (addAccCard) addAccCard.classList.toggle("hidden", ghMode || wdMode || wfMode);
+    if (addAccCard) addAccCard.classList.toggle("hidden", ghMode || wdMode || wfMode || filesMode);
     const accListCard = document.getElementById("accounts-list-card");
-    if (accListCard) accListCard.classList.toggle("hidden", wfMode);
+    if (accListCard) accListCard.classList.toggle("hidden", wfMode || filesMode);
     const ghCard = document.getElementById("github-auth-card");
     if (ghCard) ghCard.classList.toggle("hidden", !ghMode);
+    const filesAccPanel = document.getElementById("files-accounts-panel");
+    if (filesAccPanel) {
+      filesAccPanel.classList.toggle("hidden", !filesMode);
+      if (filesMode && currentPage === "accounts") {
+        loadFilesAccounts().catch(() => {});
+      }
+    }
+    const filesSyncPanel = document.getElementById("files-sync-panel");
+    if (filesSyncPanel) {
+      filesSyncPanel.classList.toggle("hidden", !filesMode);
+      if (filesMode && currentPage === "sync") {
+        loadFilesSyncPage().catch(() => {});
+      }
+    }
     const wfAccPanel = document.getElementById("wf-accounts-panel");
     if (wfAccPanel) {
       wfAccPanel.classList.toggle("hidden", !wfMode);
@@ -319,7 +345,7 @@
       }
     }
     const platSchedCard = document.getElementById("platform-schedule-card");
-    if (platSchedCard) platSchedCard.classList.toggle("hidden", wfMode);
+    if (platSchedCard) platSchedCard.classList.toggle("hidden", wfMode || filesMode);
     const syncHistCard = document.getElementById("sync-history-card");
     if (syncHistCard) syncHistCard.classList.toggle("hidden", wfMode);
     const wdCard = document.getElementById("webdav-config-card");
@@ -548,7 +574,7 @@
     document.querySelectorAll(".page").forEach((sec) => {
       sec.classList.toggle("active", sec.id === `page-${page}`);
     });
-    const prefix = inWorkspace ? `${PLATFORM_NAMES[currentPlatform] || currentPlatform} · ` : "";
+    const prefix = inWorkspace ? `${tr(`platform.name.${currentPlatform}`, PLATFORM_NAMES[currentPlatform] || currentPlatform)} · ` : "";
     document.getElementById("page-title").textContent = prefix + tr(`page.${page}`, PAGE_TITLES[page]);
     updateWorkspaceHeader();
     refreshCurrentPage();
@@ -559,9 +585,11 @@
       if (currentPage === "overview") await loadOverview();
       else if (currentPage === "accounts") {
         if (currentPlatform === "web_fetch") await loadWfAccounts();
+        else if (currentPlatform === "files") await loadFilesAccounts();
         else await loadAccounts();
       } else if (currentPage === "sync") {
         if (currentPlatform === "web_fetch") await loadWfSyncPage();
+        else if (currentPlatform === "files") await loadFilesSyncPage();
         else await loadSyncPage();
       }
       else if (currentPage === "conversations") {
@@ -1116,11 +1144,47 @@
     document.getElementById("conv-view-title").textContent = c.title || tr("conv.untitled", "无标题会话");
     document.getElementById("conv-view-meta").textContent =
       tr("conv.meta_tpl", "账号: {a} · 日期: {d} · CID: {c} · 最近同步: {t}").replace("{a}", c.account_name).replace("{d}", c.conv_date).replace("{c}", c.cid).replace("{t}", c.last_synced_at);
-    const warnHtml = c.is_complete === false
-      ? (c.platform === "github"
-          ? `<div class="incomplete-banner">${tr("gh.unindexed_banner", "⚠️ <strong>DeepWiki 未索引</strong>：当前仓库尚未在 DeepWiki 完成索引，仅保存 README / 元信息。")}${c.deepwiki_url ? ` <a href="${esc(c.deepwiki_url)}" target="_blank" rel="noopener noreferrer">${esc(tr("gh.index.manual_link", "手动索引 ↗"))}</a>` : ""}</div>`
-          : `<div class="incomplete-banner">${tr("conv.incomplete_banner", "⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。")}</div>`)
-      : "";
+    let warnHtml = "";
+    if (c.platform === "files") {
+      try {
+        const fData = await api(`/api/files/items/${id}`);
+        const item = fData.item || {};
+        const meta = item.meta || c.file_meta || {};
+        const cstat = meta.conversion_status || "success";
+        const cstatLabel = tr(`files.status.${cstat}`, cstat);
+        const versions = Array.isArray(item.versions) ? item.versions : [];
+        const verRows = versions
+          .map((v) => {
+            const vSha = String(v.sha256 || "");
+            const vStat = v.status || "success";
+            return `<div class="files-version-row">
+              <span><strong>v${esc(v.version_no)}</strong> · <code>${esc(vSha.slice(0, 12))}</code> · ${esc(fmtBytes(v.size_bytes || 0))} · ${esc(v.converted_at || "")} · <span class="status-pill ${esc(vStat)}">${esc(tr(`files.status.${vStat}`, vStat))}</span></span>
+              <a class="btn btn-sm btn-secondary" href="/api/files/items/${id}/download?sha256=${encodeURIComponent(vSha)}" target="_blank" rel="noopener">${esc(tr("files.btn.download", "下载原文件"))}</a>
+            </div>`;
+          })
+          .join("");
+        warnHtml = `<div class="files-meta-card">
+          <div class="files-meta-grid">
+            <div><span class="files-meta-label">${esc(tr("files.meta.filename", "原始文件名"))}</span><span class="files-meta-val">${esc(meta.original_filename || c.title)}</span></div>
+            <div><span class="files-meta-label">${esc(tr("files.meta.format", "格式"))}</span><span class="files-meta-val">${esc((meta.format || "").toUpperCase() || "-")}</span></div>
+            <div><span class="files-meta-label">${esc(tr("files.meta.size", "大小"))}</span><span class="files-meta-val">${esc(fmtBytes(meta.size_bytes || 0))}</span></div>
+            <div><span class="files-meta-label">${esc(tr("files.meta.status", "转换状态"))}</span><span class="files-meta-val"><span class="status-pill ${esc(cstat)}">${esc(cstatLabel)}</span></span></div>
+            <div><span class="files-meta-label">${esc(tr("files.meta.converted_at", "转换时间"))}</span><span class="files-meta-val">${esc(meta.converted_at || c.last_synced_at || "-")}</span></div>
+            <div><span class="files-meta-label">${esc(tr("files.meta.version", "版本"))}</span><span class="files-meta-val">v${esc(meta.version_no || 1)}</span></div>
+            <div style="grid-column:1/-1;"><span class="files-meta-label">${esc(tr("files.meta.sha256", "SHA-256"))}</span><span class="files-meta-val"><code>${esc(meta.sha256 || "-")}</code></span></div>
+            ${meta.from_zip ? `<div style="grid-column:1/-1;"><span class="files-meta-label">${esc(tr("files.meta.from_zip", "来源压缩包"))}</span><span class="files-meta-val">${esc(meta.from_zip)}</span></div>` : ""}
+          </div>
+          <div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:8px;">
+            <a class="btn btn-sm btn-primary" href="/api/files/items/${id}/download" target="_blank" rel="noopener">${esc(tr("files.btn.download", "下载原文件"))}</a>
+          </div>
+          ${versions.length ? `<div class="files-versions-list"><strong>${esc(tr("files.meta.versions_title", "历史版本记录"))} (${versions.length})</strong>${verRows}</div>` : ""}
+        </div>`;
+      } catch (_) {}
+    } else if (c.is_complete === false) {
+      warnHtml = c.platform === "github"
+        ? `<div class="incomplete-banner">${tr("gh.unindexed_banner", "⚠️ <strong>DeepWiki 未索引</strong>：当前仓库尚未在 DeepWiki 完成索引，仅保存 README / 元信息。")}${c.deepwiki_url ? ` <a href="${esc(c.deepwiki_url)}" target="_blank" rel="noopener noreferrer">${esc(tr("gh.index.manual_link", "手动索引 ↗"))}</a>` : ""}</div>`
+        : `<div class="incomplete-banner">${tr("conv.incomplete_banner", "⚠️ <strong>回复未同步 / 不完整</strong>：当前仅包含列表摘要元数据，尚未拉取到模型完整回复。")}</div>`;
+    }
     const viewBody = document.getElementById("conv-view-body");
     viewBody.innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
     document.getElementById("btn-conv-delete-current")?.classList.remove("hidden");
@@ -3629,6 +3693,495 @@
     }
   });
 
+  // ==================== Files (MarkItDown) Platform ====================
+  let filesAccountsCache = [];
+  let filesEditingId = null;
+  let filesPendingQueue = [];
+  let filesActiveJobId = null;
+  let filesLastJob = null;
+  let filesPollTimer = null;
+
+  function filesOutcomeLabel(outcome) {
+    return tr(`files.outcome.${outcome}`, outcome || "-");
+  }
+
+  function filesStatusLabel(status) {
+    return tr(`files.status.${status}`, status || "-");
+  }
+
+  function filesReasonText(it) {
+    if (!it) return "";
+    const rc = it.reason_code || it.error_code || "";
+    if (rc === "file_already_exists") {
+      const name = (it.existing && (it.existing.filename || it.existing.title)) || "";
+      return tr("files.reason.already_exists", "内容哈希已存在，已有条目：{name}").replace("{name}", name);
+    }
+    if (rc === "file_previously_deleted") return tr("files.reason.previously_deleted", "该文件曾被删除，未自动复活，请点击「确认恢复」");
+    if (rc === "file_pending_ocr") return tr("files.reason.pending_ocr", "图片 OCR 在第一版暂未启用，已标记待处理并保存原文件");
+    if (rc === "file_pending_audio") return tr("files.reason.pending_audio", "音频转写在第一版暂未启用，已标记待处理并保存原文件");
+    if (rc === "file_zip_path_traversal") return tr("files.reason.zip_traversal", "安全拒绝：ZIP 含路径穿越条目");
+    if (rc === "file_zip_symlink_rejected") return tr("files.reason.zip_symlink", "安全拒绝：ZIP 含符号链接条目");
+    if (rc === "file_zip_too_many_files") return tr("files.reason.zip_too_many", "安全拒绝：ZIP 文件数超过上限");
+    if (rc === "file_zip_single_too_large") return tr("files.reason.zip_single_large", "安全拒绝：ZIP 单文件大小超过上限");
+    if (rc === "file_zip_total_too_large") return tr("files.reason.zip_total_large", "安全拒绝：ZIP 解压总大小超过上限");
+    if (rc === "file_zip_corrupt") return tr("files.reason.zip_corrupt", "ZIP 文件损坏无法读取");
+    if (rc === "file_too_large") return tr("files.reason.too_large", "超过单文件上传大小上限");
+    if (rc === "file_empty_text" || rc === "file_empty_content") return tr("files.reason.empty_text", "转换成功但未提取到文本（空文本）");
+    if (rc === "file_zip_empty") return tr("files.reason.zip_empty", "ZIP 内没有可处理的文件");
+    return it.error_message || it.message || "";
+  }
+
+  function renderFilesAccountsTable(items) {
+    const tbody = document.getElementById("files-accounts-tbody");
+    const cntEl = document.getElementById("files-accounts-count");
+    if (cntEl) cntEl.textContent = `${items.length}`;
+    if (!tbody) return;
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">${esc(tr("files.acc.empty", "暂无文件库实例，请先创建一个"))}</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items
+      .map((acc) => {
+        const stCls = acc.enabled ? "btn-secondary" : "btn-danger";
+        const stLbl = acc.enabled ? tr("wf.enabled.on", "已启用") : tr("wf.enabled.off", "已停用");
+        return `<tr>
+          <td><strong>${esc(acc.name)}</strong></td>
+          <td class="muted small">${esc(acc.email || "-")}</td>
+          <td><button type="button" class="btn btn-sm ${stCls}" data-files-acc-act="toggle" data-id="${acc.id}" data-enabled="${acc.enabled ? "1" : "0"}">${esc(stLbl)}</button></td>
+          <td>${esc(acc.file_count ?? 0)}</td>
+          <td class="muted small">${esc(acc.last_sync_at || "-")}</td>
+          <td class="actions-cell">
+            <button type="button" class="btn btn-sm btn-secondary" data-files-acc-act="edit" data-id="${acc.id}">${esc(tr("wf.btn.edit", "编辑"))}</button>
+            <button type="button" class="btn btn-sm btn-danger" data-files-acc-act="delete" data-id="${acc.id}" data-name="${esc(acc.name)}">${esc(tr("accounts.btn.delete", "删除"))}</button>
+          </td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  async function loadFilesAccounts() {
+    const data = await api("/api/files/accounts");
+    filesAccountsCache = data.items || [];
+    renderFilesAccountsTable(filesAccountsCache);
+    populateFilesTargetSelect();
+  }
+
+  function resetFilesAccountForm() {
+    filesEditingId = null;
+    const nameInp = document.getElementById("files-acc-name");
+    const emailInp = document.getElementById("files-acc-email");
+    const titleEl = document.getElementById("files-form-title");
+    const subBtn = document.getElementById("btn-files-acc-submit");
+    const cancelBtn = document.getElementById("btn-files-acc-cancel");
+    if (nameInp) nameInp.value = "";
+    if (emailInp) emailInp.value = "";
+    if (titleEl) titleEl.textContent = tr("files.acc.add_title", "创建文件库实例");
+    if (subBtn) subBtn.textContent = tr("files.acc.add_btn", "添加文件库");
+    if (cancelBtn) cancelBtn.classList.add("hidden");
+  }
+
+  function populateFilesTargetSelect() {
+    const sel = document.getElementById("files-target-account");
+    if (!sel) return;
+    const prev = sel.value;
+    if (!filesAccountsCache.length) {
+      sel.innerHTML = `<option value="">${esc(tr("files.sync.no_lib", "请先在账户页创建至少一个文件库实例"))}</option>`;
+      return;
+    }
+    sel.innerHTML = filesAccountsCache
+      .map((a) => `<option value="${a.id}">${esc(a.name)} (${esc(a.file_count ?? 0)})</option>`)
+      .join("");
+    if (prev && filesAccountsCache.some((a) => String(a.id) === String(prev))) {
+      sel.value = prev;
+    }
+  }
+
+  function renderFilesPendingQueue() {
+    const listEl = document.getElementById("files-selected-list");
+    const startBtn = document.getElementById("btn-files-start-upload");
+    const clearBtn = document.getElementById("btn-files-clear-queue");
+    const hintEl = document.getElementById("files-upload-hint");
+    if (!listEl || !startBtn) return;
+    if (!filesPendingQueue.length) {
+      listEl.classList.add("hidden");
+      listEl.innerHTML = "";
+      clearBtn?.classList.add("hidden");
+      startBtn.disabled = true;
+      if (hintEl) hintEl.textContent = "";
+      return;
+    }
+    listEl.classList.remove("hidden");
+    clearBtn?.classList.remove("hidden");
+    const hasLib = filesAccountsCache.length > 0;
+    startBtn.disabled = !hasLib;
+    listEl.innerHTML = filesPendingQueue
+      .map((f) => `<span class="files-chip" title="${esc(f.name)}">${esc(f.name)} · ${esc(fmtBytes(f.size))}</span>`)
+      .join("");
+    if (hintEl) {
+      hintEl.textContent = tr("files.sync.selected_tpl", "已选择 {n} 个文件").replace("{n}", String(filesPendingQueue.length));
+    }
+  }
+
+  function renderFilesJob(job) {
+    const card = document.getElementById("files-job-status-card");
+    if (!card || !job) return;
+    filesLastJob = job;
+    card.classList.remove("hidden");
+    const status = job.status || "running";
+    const badge = document.getElementById("files-job-badge");
+    if (badge) {
+      badge.className = `status-pill ${status}`;
+      badge.textContent = tr(`files.job.status.${status}`, status);
+    }
+    const stopBtn = document.getElementById("btn-files-job-stop");
+    if (stopBtn) {
+      stopBtn.classList.toggle("hidden", status !== "running");
+      stopBtn.disabled = Boolean(job.stop_requested);
+      stopBtn.textContent = job.stop_requested ? tr("files.job.stopping", "正在停止...") : tr("files.job.stop_btn", "停止");
+    }
+    const total = Number(job.total_files || 0);
+    const done = Number(job.processed_files || 0);
+    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : (status === "running" ? 0 : 100);
+    const fill = document.getElementById("files-progress-fill");
+    if (fill) fill.style.width = `${pct}%`;
+    const progText = document.getElementById("files-progress-text");
+    if (progText) {
+      const curSuffix = job.current_file && status === "running" ? ` · ${job.current_file}` : "";
+      progText.textContent = tr("files.job.progress_tpl", "进度 {done} / {total}（{pct}%）{cur}")
+        .replace("{done}", String(done))
+        .replace("{total}", String(total))
+        .replace("{pct}", String(pct))
+        .replace("{cur}", curSuffix);
+    }
+    const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = String(val ?? 0); };
+    setTxt("files-cnt-added", job.added_count);
+    setTxt("files-cnt-updated", job.updated_count);
+    setTxt("files-cnt-skipped", job.skipped_count);
+    setTxt("files-cnt-conflict", job.deleted_conflict_count);
+    setTxt("files-cnt-failed", job.failed_count);
+
+    const wrap = document.getElementById("files-results-wrap");
+    const tbody = document.getElementById("files-results-tbody");
+    const results = Array.isArray(job.results) ? job.results : [];
+    if (wrap && tbody) {
+      if (!results.length) {
+        wrap.classList.add("hidden");
+        tbody.innerHTML = "";
+      } else {
+        wrap.classList.remove("hidden");
+        tbody.innerHTML = results
+          .map((it) => {
+            const outcome = it.outcome || "failed";
+            const outCls = outcome === "added" || outcome === "updated" ? "success" : outcome === "deleted_conflict" ? "conflict" : outcome === "failed" ? "failed" : "";
+            const cstat = it.conversion_status || "";
+            const cstatCls = cstat === "success" ? "success" : cstat === "failed" ? "failed" : (cstat === "pending" || cstat === "empty") ? "pending" : "";
+            const fname = it.from_zip ? `${it.from_zip} / ${it.filename}` : (it.filename || "-");
+            const actions = [];
+            const viewId = it.conversation_id || (it.existing && it.existing.id);
+            if (viewId && outcome !== "deleted_conflict") {
+              actions.push(`<button type="button" class="btn btn-sm btn-secondary" data-files-res-act="view" data-conv-id="${viewId}">${esc(tr("files.btn.view", "查看"))}</button>`);
+            }
+            if (outcome === "deleted_conflict") {
+              if (it.existing_conv_id) {
+                actions.push(`<button type="button" class="btn btn-sm btn-primary" data-files-res-act="restore" data-conv-id="${it.existing_conv_id}">${esc(tr("files.btn.restore", "确认恢复"))}</button>`);
+              } else if (it.blocklist_id) {
+                actions.push(`<button type="button" class="btn btn-sm btn-primary" data-files-res-act="revoke" data-blk-id="${it.blocklist_id}">${esc(tr("files.btn.restore", "确认恢复"))}</button>`);
+              }
+            }
+            return `<tr>
+              <td style="word-break:break-all;">${esc(fname)}</td>
+              <td><span class="status-pill ${outCls}">${esc(filesOutcomeLabel(outcome))}</span></td>
+              <td>${cstat ? `<span class="status-pill ${cstatCls}">${esc(filesStatusLabel(cstat))}</span>` : "-"}</td>
+              <td class="muted small" style="word-break:break-word;">${esc(filesReasonText(it) || "-")}</td>
+              <td class="actions-cell">${actions.join(" ") || "-"}</td>
+            </tr>`;
+          })
+          .join("");
+      }
+    }
+  }
+
+  function stopFilesPolling() {
+    if (filesPollTimer) {
+      clearInterval(filesPollTimer);
+      filesPollTimer = null;
+    }
+  }
+
+  function startFilesPolling(jobId) {
+    stopFilesPolling();
+    filesActiveJobId = jobId;
+    filesPollTimer = setInterval(async () => {
+      try {
+        const res = await api(`/api/files/jobs/${encodeURIComponent(jobId)}`);
+        const job = res.job;
+        if (!job) return;
+        renderFilesJob(job);
+        if (job.status !== "running") {
+          stopFilesPolling();
+          filesActiveJobId = null;
+          loadFilesAccounts().catch(() => {});
+          loadSyncPage().catch(() => {});
+          loadOverview().catch(() => {});
+        }
+      } catch (_) {
+        stopFilesPolling();
+      }
+    }, 800);
+  }
+
+  async function loadFilesSyncPage() {
+    await loadFilesAccounts();
+    try {
+      const cfgData = await api("/api/files/settings");
+      const s = cfgData.settings || {};
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el && v != null) el.value = String(v); };
+      setVal("files-cfg-max-upload", s.max_upload_mb);
+      setVal("files-cfg-zip-files", s.zip_max_files);
+      setVal("files-cfg-zip-single", s.zip_max_single_mb);
+      setVal("files-cfg-zip-total", s.zip_max_total_mb);
+    } catch (_) {}
+    renderFilesPendingQueue();
+    try {
+      const latest = await api("/api/files/jobs/latest");
+      if (latest.job) {
+        renderFilesJob(latest.job);
+        if (latest.job.status === "running") {
+          startFilesPolling(latest.job.id);
+        }
+      }
+    } catch (_) {}
+    await loadSyncHistoryOnly().catch(() => {});
+  }
+
+  async function loadSyncHistoryOnly() {
+    try {
+      const st = await api(`/api/sync/status?platform=${encodeURIComponent(currentPlatform)}`);
+      const tbody = document.getElementById("sync-history-body");
+      if (!tbody) return;
+      const runs = st.history || st.runs || [];
+      if (!runs.length) {
+        tbody.innerHTML = `<tr><td colspan="12" class="empty-cell">${esc(tr("sync.history.empty", "暂无同步历史"))}</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = runs
+        .map((r) => `<tr>
+          <td>${r.id}</td>
+          <td>${esc(r.account_name || "-")}</td>
+          <td>${esc(r.trigger_type || "-")}</td>
+          <td><span class="status-pill ${esc(r.status)}">${esc(r.status)}</span></td>
+          <td class="muted small">${esc(r.started_at || "-")}</td>
+          <td class="muted small">${esc(r.finished_at || "-")}</td>
+          <td>${r.total_found ?? 0}</td>
+          <td>${r.added_count ?? 0}</td>
+          <td>${r.updated_count ?? 0}</td>
+          <td>${r.unchanged_count ?? 0}</td>
+          <td>${r.failed_count ?? 0}</td>
+          <td class="muted small">${esc(r.error_message || "-")}</td>
+        </tr>`)
+        .join("");
+    } catch (_) {}
+  }
+
+  document.getElementById("form-files-account")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = (document.getElementById("files-acc-name")?.value || "").trim();
+    const email = (document.getElementById("files-acc-email")?.value || "").trim();
+    if (!name) return;
+    try {
+      if (filesEditingId) {
+        await api(`/api/files/accounts/${filesEditingId}`, {
+          method: "PUT",
+          body: JSON.stringify({ name, email }),
+        });
+        showToast(tr("files.msg.acc_updated", "已更新文件库：{name}").replace("{name}", name), "ok");
+      } else {
+        await api("/api/files/accounts", {
+          method: "POST",
+          body: JSON.stringify({ name, email, enabled: true }),
+        });
+        showToast(tr("files.msg.acc_created", "已创建文件库：{name}").replace("{name}", name), "ok");
+      }
+      resetFilesAccountForm();
+      await loadFilesAccounts();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("btn-files-acc-cancel")?.addEventListener("click", resetFilesAccountForm);
+
+  document.getElementById("files-accounts-tbody")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-files-acc-act]");
+    if (!btn) return;
+    const act = btn.dataset.filesAccAct;
+    const id = Number(btn.dataset.id);
+    try {
+      if (act === "toggle") {
+        const nextEn = btn.dataset.enabled !== "1";
+        await api(`/api/files/accounts/${id}`, {
+          method: "PUT",
+          body: JSON.stringify({ enabled: nextEn }),
+        });
+        await loadFilesAccounts();
+      } else if (act === "edit") {
+        const acc = filesAccountsCache.find((a) => a.id === id);
+        if (!acc) return;
+        filesEditingId = id;
+        document.getElementById("files-acc-name").value = acc.name || "";
+        document.getElementById("files-acc-email").value = acc.email || "";
+        document.getElementById("files-form-title").textContent = tr("files.acc.edit_title", "编辑文件库实例");
+        document.getElementById("btn-files-acc-submit").textContent = tr("files.acc.save_btn", "保存修改");
+        document.getElementById("btn-files-acc-cancel").classList.remove("hidden");
+      } else if (act === "delete") {
+        const name = btn.dataset.name || String(id);
+        if (!confirm(tr("files.msg.confirm_delete_lib", "确定删除文件库「{name}」及其所有条目吗？引用归零的原文件将被清理。").replace("{name}", name))) return;
+        await api(`/api/files/accounts/${id}`, { method: "DELETE" });
+        showToast(tr("files.msg.acc_deleted", "已删除文件库：{name}").replace("{name}", name), "ok");
+        await loadFilesAccounts();
+      }
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("btn-files-goto-accounts")?.addEventListener("click", () => switchPage("accounts"));
+
+  const filesDropzone = document.getElementById("files-dropzone");
+  const filesInput = document.getElementById("files-upload-input");
+  function appendFilesToQueue(fileList) {
+    if (!fileList || !fileList.length) return;
+    for (const f of Array.from(fileList)) {
+      filesPendingQueue.push(f);
+    }
+    renderFilesPendingQueue();
+  }
+  filesDropzone?.addEventListener("click", () => filesInput?.click());
+  filesDropzone?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      filesInput?.click();
+    }
+  });
+  filesInput?.addEventListener("change", () => {
+    appendFilesToQueue(filesInput.files);
+    filesInput.value = "";
+  });
+  filesDropzone?.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    filesDropzone.classList.add("dragover");
+  });
+  filesDropzone?.addEventListener("dragleave", () => filesDropzone.classList.remove("dragover"));
+  filesDropzone?.addEventListener("drop", (e) => {
+    e.preventDefault();
+    filesDropzone.classList.remove("dragover");
+    appendFilesToQueue(e.dataTransfer?.files);
+  });
+
+  document.getElementById("btn-files-clear-queue")?.addEventListener("click", () => {
+    filesPendingQueue = [];
+    renderFilesPendingQueue();
+  });
+
+  document.getElementById("btn-files-start-upload")?.addEventListener("click", async () => {
+    const accId = Number(document.getElementById("files-target-account")?.value || 0);
+    if (!accId || !filesPendingQueue.length) return;
+    const btn = document.getElementById("btn-files-start-upload");
+    btn.disabled = true;
+    btn.textContent = tr("files.sync.uploading", "上传中...");
+    try {
+      const fd = new FormData();
+      fd.append("account_id", String(accId));
+      for (const f of filesPendingQueue) {
+        fd.append("files", f, f.name);
+      }
+      const resp = await fetch("/api/files/upload", {
+        method: "POST",
+        body: fd,
+        credentials: "same-origin",
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error((data.detail && data.detail.message) || data.detail || `HTTP ${resp.status}`);
+      }
+      filesPendingQueue = [];
+      renderFilesPendingQueue();
+      if (data.job) {
+        renderFilesJob(data.job);
+        if (data.job.status === "running") {
+          startFilesPolling(data.job.id);
+        } else {
+          await loadFilesAccounts().catch(() => {});
+          await loadSyncHistoryOnly().catch(() => {});
+        }
+      }
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      btn.textContent = tr("files.sync.start_btn", "开始上传并转换");
+      btn.disabled = !filesPendingQueue.length || !filesAccountsCache.length;
+    }
+  });
+
+  document.getElementById("btn-files-job-stop")?.addEventListener("click", async () => {
+    const jobId = filesActiveJobId || (filesLastJob && filesLastJob.id);
+    if (!jobId) return;
+    try {
+      const res = await api(`/api/files/jobs/${encodeURIComponent(jobId)}/stop`, { method: "POST" });
+      if (res.job) renderFilesJob(res.job);
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("files-results-tbody")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-files-res-act]");
+    if (!btn) return;
+    const act = btn.dataset.filesResAct;
+    try {
+      if (act === "view") {
+        const cid = Number(btn.dataset.convId);
+        if (cid) {
+          switchPage("conversations");
+          setTimeout(() => viewConversation(cid).catch(() => {}), 200);
+        }
+      } else if (act === "restore") {
+        const cid = Number(btn.dataset.convId);
+        await api(`/api/files/items/${cid}/restore-deleted`, { method: "POST" });
+        showToast(tr("files.msg.restored", "已确认恢复该文件"), "ok");
+        btn.disabled = true;
+      } else if (act === "revoke") {
+        const blkId = Number(btn.dataset.blkId);
+        await api("/api/files/blocklist/revoke", {
+          method: "POST",
+          body: JSON.stringify({ blocklist_id: blkId }),
+        });
+        showToast(tr("files.msg.restored", "已确认恢复该文件"), "ok");
+        btn.disabled = true;
+      }
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("form-files-settings")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/files/settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          max_upload_mb: Number(document.getElementById("files-cfg-max-upload")?.value || 50),
+          zip_max_files: Number(document.getElementById("files-cfg-zip-files")?.value || 200),
+          zip_max_single_mb: Number(document.getElementById("files-cfg-zip-single")?.value || 20),
+          zip_max_total_mb: Number(document.getElementById("files-cfg-zip-total")?.value || 100),
+        }),
+      });
+      showToast(tr("files.msg.settings_saved", "文件上传与安全配置已保存"), "ok");
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
   window.addEventListener("gsd:locale-change", () => {
     const runBtn = document.getElementById("btn-wf-run");
     if (runBtn) runBtn.textContent = wfBatchInFlight ? tr("wf.running", "抓取中...") : tr("wf.run_btn", "批量抓取并落盘");
@@ -3640,6 +4193,14 @@
         renderWfAccountsTable(wfAccountsCache);
       } else if (currentPage === "sync") {
         loadWfSyncPage().catch(() => {});
+      }
+    } else if (currentPlatform === "files") {
+      if (currentPage === "accounts") {
+        renderFilesAccountsTable(filesAccountsCache);
+      } else if (currentPage === "sync") {
+        populateFilesTargetSelect();
+        renderFilesPendingQueue();
+        if (filesLastJob) renderFilesJob(filesLastJob);
       }
     }
   });
