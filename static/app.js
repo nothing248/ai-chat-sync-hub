@@ -4830,13 +4830,14 @@
     if (code === "retrieval_no_api_key") return tr("retrieval.err.no_api_key", fallback || code);
     if (code === "retrieval_invalid_api_key") return tr("retrieval.err.invalid_api_key", fallback || code);
     if (code === "retrieval_rate_limited") return tr("retrieval.err.rate_limited", fallback || code);
+    if (code === "retrieval_rate_limit_aborted") return tr("retrieval.err.rate_limit_aborted", fallback || code);
     if (code === "retrieval_network_error") return tr("retrieval.err.network_error", fallback || code);
     return fallback || code || "";
   }
 
   function retrievalStatusBadgeClass(status) {
     if (status === "completed" || status === "complete" || status === "configured") return "ok";
-    if (status === "running" || status === "partial" || status === "pending") return "pending";
+    if (status === "running" || status === "waiting" || status === "partial" || status === "pending") return "pending";
     return "failed";
   }
 
@@ -4858,8 +4859,11 @@
         compBadge.className = "status-pill failed";
         compBadge.textContent = tr("retrieval.status.missing_key", "未配置 API Key");
       } else if (data.active_job) {
+        const activeSt = data.active_job.status || "running";
         compBadge.className = "status-pill pending";
-        compBadge.textContent = tr("retrieval.status.running", "运行中");
+        compBadge.textContent = activeSt === "waiting"
+          ? tr("retrieval.status.waiting", "等待重试")
+          : tr("retrieval.status.running", "运行中");
       } else if (data.is_complete) {
         compBadge.className = "status-pill ok";
         compBadge.textContent = tr("retrieval.status.complete", "索引完整");
@@ -4885,10 +4889,14 @@
     const modelInput = document.getElementById("ret-cfg-model");
     const dimInput = document.getElementById("ret-cfg-dim");
     const baseInput = document.getElementById("ret-cfg-base-url");
+    const batchInput = document.getElementById("ret-cfg-batch-size");
+    const intervalInput = document.getElementById("ret-cfg-min-interval");
     const maskEl = document.getElementById("ret-cfg-key-mask");
     if (modelInput && document.activeElement !== modelInput) modelInput.value = cfg.model || "gemini-embedding-001";
     if (dimInput && document.activeElement !== dimInput) dimInput.value = String(cfg.output_dim ?? 768);
     if (baseInput && document.activeElement !== baseInput) baseInput.value = cfg.base_url || "";
+    if (batchInput && document.activeElement !== batchInput) batchInput.value = String(cfg.batch_size ?? 20);
+    if (intervalInput && document.activeElement !== intervalInput) intervalInput.value = String(cfg.min_batch_interval_seconds ?? 20);
     if (maskEl) maskEl.textContent = cfg.has_api_key ? cfg.api_key_masked : tr("retrieval.cfg.no_key", "未配置");
 
     const stopBtn = document.getElementById("btn-retrieval-index-stop");
@@ -4930,7 +4938,14 @@
         }
         if (jDetail) jDetail.textContent = job.current_doc || "";
         if (jErr) {
-          if (job.error_code || job.error_message) {
+          if (st === "waiting") {
+            jErr.classList.remove("hidden");
+            const retryAt = job.retry_after_at ? ` (${job.retry_after_at})` : "";
+            const detail = job.error_message || retrievalErrText(job.error_code, "");
+            jErr.textContent = tr("retrieval.job.waiting_retry", "限流退避等待中：{detail}{at}")
+              .replace("{detail}", detail)
+              .replace("{at}", retryAt);
+          } else if (job.error_code || job.error_message) {
             jErr.classList.remove("hidden");
             jErr.textContent = `[${job.error_code || "error"}] ${retrievalErrText(job.error_code, job.error_message)}`;
           } else {
@@ -5096,6 +5111,8 @@
       model: (document.getElementById("ret-cfg-model")?.value || "").trim(),
       output_dim: Number(document.getElementById("ret-cfg-dim")?.value || 0),
       base_url: (document.getElementById("ret-cfg-base-url")?.value || "").trim(),
+      batch_size: Number(document.getElementById("ret-cfg-batch-size")?.value || 20),
+      min_batch_interval_seconds: Number(document.getElementById("ret-cfg-min-interval")?.value ?? 20),
     };
     const keyVal = (apiKeyInput?.value || "").trim();
     if (keyVal) payload.api_key = keyVal;

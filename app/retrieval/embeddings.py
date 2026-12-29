@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import array
+import email.utils
 import math
 import struct
 import sys
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Protocol
 
 import httpx
@@ -16,7 +18,13 @@ DEFAULT_PROVIDER = "gemini"
 DEFAULT_MODEL = "gemini-embedding-001"
 DEFAULT_OUTPUT_DIM = 768
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_BATCH_SIZE = 100
+# gemini-embedding-001 免费层常见限额约 100 RPM / 30,000 TPM / 1,000 RPD。
+# 按 DEFAULT_MAX_CHARS=1200（约 400~600 tokens/块）保守估算：
+#   batch_size=20 -> 单批约 8k~12k tokens（低于 30k TPM，留足余量）
+#   min_batch_interval_seconds=20.0 -> 3 批/分 = 60 块/分 ≈ 24k TPM（<30k TPM 且 <100 RPM）
+DEFAULT_BATCH_SIZE = 20
+DEFAULT_MIN_BATCH_INTERVAL_SECONDS = 20.0
+MAX_MIN_BATCH_INTERVAL_SECONDS = 300.0
 
 SETTINGS_KEY_PROVIDER = "retrieval_provider"
 SETTINGS_KEY_MODEL = "retrieval_model"
@@ -24,16 +32,48 @@ SETTINGS_KEY_OUTPUT_DIM = "retrieval_output_dim"
 SETTINGS_KEY_BASE_URL = "retrieval_base_url"
 SETTINGS_KEY_API_KEY = "retrieval_api_key"
 SETTINGS_KEY_BATCH_SIZE = "retrieval_batch_size"
+SETTINGS_KEY_MIN_BATCH_INTERVAL = "retrieval_min_batch_interval_seconds"
 
 
 class EmbeddingError(RuntimeError):
     """Structured embedding error with machine-readable event/error code."""
 
-    def __init__(self, code: str, message: str, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        status_code: int | None = None,
+        retry_after_seconds: float | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status_code = status_code
+        self.retry_after_seconds = retry_after_seconds
+
+
+def parse_retry_after(header_value: str | None) -> float | None:
+    """Parse HTTP Retry-After header (delay-seconds or HTTP-date) into non-negative seconds."""
+    if not header_value:
+        return None
+    raw = str(header_value).strip()
+    if not raw:
+        return None
+    try:
+        seconds = float(raw)
+        if math.isfinite(seconds) and seconds >= 0:
+            return seconds
+        return None
+    except ValueError:
+        pass
+    try:
+        dt = email.utils.parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = (dt - datetime.now(timezone.utc)).total_seconds()
+        return max(0.0, delta)
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 class EmbeddingProvider(Protocol):
@@ -53,6 +93,7 @@ class RetrievalConfig:
     base_url: str = DEFAULT_BASE_URL
     api_key: str = ""
     batch_size: int = DEFAULT_BATCH_SIZE
+    min_batch_interval_seconds: float = DEFAULT_MIN_BATCH_INTERVAL_SECONDS
 
 
 def mask_api_key(key: str) -> str:
@@ -82,6 +123,17 @@ def load_retrieval_config() -> RetrievalConfig:
     except ValueError:
         batch_size = DEFAULT_BATCH_SIZE
     batch_size = max(1, min(batch_size, 100))
+    raw_interval = raw.get(SETTINGS_KEY_MIN_BATCH_INTERVAL)
+    if raw_interval is None or str(raw_interval).strip() == "":
+        min_interval = DEFAULT_MIN_BATCH_INTERVAL_SECONDS
+    else:
+        try:
+            min_interval = float(raw_interval)
+        except ValueError:
+            min_interval = DEFAULT_MIN_BATCH_INTERVAL_SECONDS
+        if not math.isfinite(min_interval):
+            min_interval = DEFAULT_MIN_BATCH_INTERVAL_SECONDS
+    min_interval = max(0.0, min(min_interval, MAX_MIN_BATCH_INTERVAL_SECONDS))
     return RetrievalConfig(
         provider=provider,
         model=model,
@@ -89,6 +141,7 @@ def load_retrieval_config() -> RetrievalConfig:
         base_url=base_url,
         api_key=api_key,
         batch_size=batch_size,
+        min_batch_interval_seconds=min_interval,
     )
 
 
@@ -101,6 +154,7 @@ def get_public_retrieval_config() -> dict[str, Any]:
         "output_dim": cfg.output_dim,
         "base_url": cfg.base_url,
         "batch_size": cfg.batch_size,
+        "min_batch_interval_seconds": cfg.min_batch_interval_seconds,
         "has_api_key": has_key,
         "api_key_masked": mask_api_key(cfg.api_key),
         "status": "configured" if has_key else "missing_api_key",
@@ -144,6 +198,16 @@ def save_retrieval_config(updates: dict[str, Any]) -> dict[str, Any]:
         except (TypeError, ValueError) as exc:
             raise ValueError("retrieval_invalid_batch_size") from exc
         to_save[SETTINGS_KEY_BATCH_SIZE] = str(max(1, min(bs, 100)))
+
+    if "min_batch_interval_seconds" in updates and updates["min_batch_interval_seconds"] is not None:
+        try:
+            interval = float(updates["min_batch_interval_seconds"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError("retrieval_invalid_min_interval") from exc
+        if not math.isfinite(interval) or interval < 0.0:
+            raise ValueError("retrieval_invalid_min_interval")
+        clamped = min(interval, MAX_MIN_BATCH_INTERVAL_SECONDS)
+        to_save[SETTINGS_KEY_MIN_BATCH_INTERVAL] = str(clamped)
 
     if "api_key" in updates and updates["api_key"] is not None:
         new_key = str(updates["api_key"]).strip()
@@ -219,7 +283,12 @@ class GeminiEmbeddingProvider:
                 status_code=400,
             )
 
-    def _map_http_error(self, status_code: int, body_text: str) -> EmbeddingError:
+    def _map_http_error(
+        self,
+        status_code: int,
+        body_text: str,
+        headers: Any = None,
+    ) -> EmbeddingError:
         short = (body_text or "")[:240].replace(self.api_key, "***") if self.api_key else (body_text or "")[:240]
         if status_code in (401, 403):
             return EmbeddingError(
@@ -228,10 +297,14 @@ class GeminiEmbeddingProvider:
                 status_code=status_code,
             )
         if status_code == 429:
+            retry_after = None
+            if headers is not None:
+                retry_after = parse_retry_after(headers.get("retry-after") or headers.get("Retry-After"))
             return EmbeddingError(
                 "retrieval_rate_limited",
-                f"Embedding API rate limit hit (HTTP 429)",
+                "Embedding API rate limit hit (HTTP 429)",
                 status_code=status_code,
+                retry_after_seconds=retry_after,
             )
         if status_code == 400 and ("API_KEY_INVALID" in short or "api key" in short.lower()):
             return EmbeddingError(
@@ -274,7 +347,7 @@ class GeminiEmbeddingProvider:
                     f"Embedding network error: {type(exc).__name__}",
                 ) from exc
             if resp.status_code != 200:
-                raise self._map_http_error(resp.status_code, resp.text)
+                raise self._map_http_error(resp.status_code, resp.text, resp.headers)
             data = resp.json()
             values = ((data.get("embedding") or {}).get("values")) or []
             if not values:
@@ -301,7 +374,7 @@ class GeminiEmbeddingProvider:
                 f"Embedding network error: {type(exc).__name__}",
             ) from exc
         if resp.status_code != 200:
-            raise self._map_http_error(resp.status_code, resp.text)
+            raise self._map_http_error(resp.status_code, resp.text, resp.headers)
         data = resp.json()
         embeddings = data.get("embeddings") or []
         if len(embeddings) != len(texts):

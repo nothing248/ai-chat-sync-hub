@@ -320,6 +320,8 @@ def init_db() -> None:
                 stop_requested INTEGER NOT NULL DEFAULT 0,
                 error_code TEXT NOT NULL DEFAULT '',
                 error_message TEXT NOT NULL DEFAULT '',
+                consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                retry_after_at TEXT NOT NULL DEFAULT '',
                 provider TEXT NOT NULL DEFAULT 'gemini',
                 model TEXT NOT NULL DEFAULT '',
                 started_at TEXT NOT NULL,
@@ -335,6 +337,11 @@ def init_db() -> None:
             """
         )
         # 兼容旧库平滑迁移（幂等）
+        job_cols = {r["name"] for r in conn.execute("PRAGMA table_info(retrieval_index_jobs)").fetchall()}
+        if "consecutive_failures" not in job_cols:
+            conn.execute("ALTER TABLE retrieval_index_jobs ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0")
+        if "retry_after_at" not in job_cols:
+            conn.execute("ALTER TABLE retrieval_index_jobs ADD COLUMN retry_after_at TEXT NOT NULL DEFAULT ''")
         acc_cols = {r["name"] for r in conn.execute("PRAGMA table_info(accounts)").fetchall()}
         if "platform" not in acc_cols:
             conn.execute("ALTER TABLE accounts ADD COLUMN platform TEXT NOT NULL DEFAULT 'gemini'")

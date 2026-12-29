@@ -1117,6 +1117,14 @@
                 <span data-i18n="retrieval.cfg.base_url">API Base URL</span>
                 <input type="url" id="ret-cfg-base-url" placeholder="https://generativelanguage.googleapis.com/v1beta" />
               </label>
+              <label class="field">
+                <span data-i18n="retrieval.cfg.batch_size">单批块数（免费层建议 20）</span>
+                <input type="number" id="ret-cfg-batch-size" min="1" max="100" step="1" placeholder="20" />
+              </label>
+              <label class="field">
+                <span data-i18n="retrieval.cfg.min_interval">批次间隔秒数（免费层建议 20）</span>
+                <input type="number" id="ret-cfg-min-interval" min="0" max="300" step="1" placeholder="20" />
+              </label>
             </div>
             <label class="field" style="margin-top:10px;">
               <span data-i18n="retrieval.cfg.api_key">Gemini API Key（仅存本机数据库，不回显、不入日志）</span>
