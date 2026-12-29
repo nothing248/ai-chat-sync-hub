@@ -73,12 +73,145 @@ def detect_google_dbsc_cookie_names(cookie_data: list[dict[str, Any]]) -> list[s
     return sorted(found)
 
 
+# Google 长周期身份 Cookie（仅用于内存计算 SHA-256 会话指纹，绝不读取/输出值）
+GOOGLE_SESSION_IDENTITY_COOKIES: tuple[str, ...] = (
+    "__Secure-1PSID",
+    "__Secure-3PSID",
+    "SID",
+)
+
+
+def compute_google_session_fingerprint(cookie_data: list[dict[str, Any]]) -> str:
+    """基于 .google.com 下的长周期稳定身份字段计算不可逆 SHA-256 指纹（16 位十六进制）。
+
+    - 排除 PSIDTS / SIDCC / PSIDCC 等高频轮转字段，确保同一会话不同导出时刻或轻微差异可判定为同会话。
+    - 若缺失全部身份字段则返回空字符串（避免误合并不同或不完整账号）。
+    - 绝不日志化、返回或暴露任何原始 Cookie 值。
+    """
+    parts: list[str] = []
+    seen: dict[str, str] = {}
+    for c in cookie_data:
+        if not isinstance(c, dict):
+            continue
+        name = str(c.get("name") or "").strip()
+        if name not in GOOGLE_SESSION_IDENTITY_COOKIES:
+            continue
+        dom = _normalize_cookie_domain(c.get("domain"), provider="google")
+        if dom != ".google.com":
+            continue
+        val = str(c.get("value") or "")
+        if not val:
+            continue
+        seen[name] = val
+    if not seen:
+        return ""
+    for name in sorted(seen.keys()):
+        parts.append(f"{name}={seen[name]}")
+    digest = hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+    return digest[:16]
+
+
+def compute_file_google_session_fingerprint(cookie_path: str) -> str:
+    """读取本地 Google Cookie 文件并计算会话指纹；失败则返回空字符串。"""
+    p = Path(cookie_path)
+    if not p.exists():
+        return ""
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            return ""
+        return compute_google_session_fingerprint(data)
+    except Exception:
+        return ""
+
+
+def sync_google_session_cookies_to_peers(source_path: str, peer_paths: list[str]) -> list[str]:
+    """将源文件中的 Google 认证白名单 Cookie 原子同步至同会话其他存量文件（保持 0o600）。
+
+    仅用于兼容历史上已存在的多文件同会话场景，返回发生变更的 Cookie 名称列表（绝不含值）。
+    """
+    if not peer_paths:
+        return []
+    src = Path(source_path)
+    if not src.exists():
+        return []
+    try:
+        src_data = json.loads(src.read_text(encoding="utf-8"))
+        if not isinstance(src_data, list):
+            return []
+    except Exception:
+        return []
+
+    allow_names = PROVIDER_ROTATABLE_COOKIES["google"]
+    src_updates: list[dict[str, Any]] = []
+    for c in _build_deduped_google_cookies(src_data):
+        if c["name"] in allow_names and c["domain"] == ".google.com":
+            src_updates.append(c)
+    if not src_updates:
+        return []
+
+    changed_all: set[str] = set()
+    for peer in peer_paths:
+        if not peer or peer == source_path:
+            continue
+        pp = Path(peer)
+        if not pp.exists():
+            continue
+        try:
+            existing = json.loads(pp.read_text(encoding="utf-8"))
+            if not isinstance(existing, list):
+                continue
+        except Exception:
+            continue
+
+        merged: list[dict[str, Any]] = []
+        index: dict[tuple[str, str, str], int] = {}
+        changed_here: list[str] = []
+        for item in existing:
+            if not isinstance(item, dict):
+                continue
+            dom_norm = _normalize_cookie_domain(item.get("domain"), provider="google")
+            path_norm = str(item.get("path") or "/").strip() or "/"
+            key = (item.get("name"), dom_norm, path_norm)
+            norm_item = {**item, "domain": dom_norm, "path": path_norm}
+            if key in index and item.get("name") in allow_names:
+                merged[index[key]] = norm_item
+                continue
+            index[key] = len(merged)
+            merged.append(norm_item)
+
+        for u in src_updates:
+            key = (u["name"], u["domain"], u["path"])
+            if key in index:
+                cur = merged[index[key]]
+                if cur.get("value") != u["value"]:
+                    cur["value"] = u["value"]
+                    cur["secure"] = bool(u["secure"] or cur.get("secure", False))
+                    changed_here.append(u["name"])
+            else:
+                index[key] = len(merged)
+                merged.append(dict(u))
+                changed_here.append(u["name"])
+
+        if changed_here:
+            tmp = pp.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.chmod(tmp, 0o600)
+            tmp.replace(pp)
+            try:
+                os.chmod(pp, 0o600)
+            except OSError:
+                pass
+            changed_all.update(changed_here)
+    return sorted(changed_all)
+
+
 def build_dbsc_warning_message(dbsc_names: list[str]) -> str:
     """生成 Google DBSC 设备绑定会话中文警告文案（供 API 与账号状态展示）。"""
     joined = ", ".join(dbsc_names) if dbsc_names else ", ".join(GOOGLE_DBSC_COOKIE_NAMES)
     return (
         f"检测到设备绑定会话（DBSC: {joined}），服务器无法长期保活，预计约 1-2 小时失效；"
-        "建议改用未启用 DBSC 的浏览器（如 Firefox）重新登录并导出 Cookie。"
+        "建议改用未产生 PSIDRTS 的浏览器会话（如 Safari、Firefox 等非 DBSC 环境）重新登录并导出 Cookie。"
     )
 
 # 平台 -> 保活 Provider 映射
@@ -514,7 +647,7 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
             msg = (
                 f"疑似 DBSC 设备绑定会话失效（检测到 {joined}，myaccount→/intro 且无 SNlM0e，"
                 f"连续失败 {fails} 次；{diag}）。服务器无法长期保活，预计约 1-2 小时失效；"
-                "建议改用 Firefox 等未启用 DBSC 的浏览器重新登录并导出 Cookie。"
+                "建议改用未产生 PSIDRTS 的浏览器会话（如 Safari、Firefox 等非 DBSC 环境）重新登录并导出 Cookie。"
             )
             reason = "dbsc_bound"
         else:
@@ -684,7 +817,11 @@ KEEPALIVE_PROVIDERS = {
 
 
 async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, Any]]:
-    """按 cookie_path 去重，分发至对应 Provider 执行保活心跳与 Set-Cookie 原子回写。"""
+    """按 cookie_path 与 Google 会话指纹双重去重，分发至对应 Provider 执行保活心跳与回写。
+
+    - 同一个 Google 会话即使被多个存量 cookie_path 引用，也仅执行 1 次轮换，并将轮换后的
+      白名单认证 Cookie 同步回写至所有同会话文件，避免双文件互相把对方 PSIDTS 踢失效。
+    """
     supported_platforms = tuple(PLATFORM_PROVIDER_MAP.keys())
     placeholders = ",".join("?" for _ in supported_platforms)
     with get_conn() as conn:
@@ -693,27 +830,83 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
             supported_platforms,
         ).fetchall()
 
-    by_path: dict[str, list[dict[str, Any]]] = {}
+    # 按 (provider_key, session_fingerprint_or_path) 分组
+    groups: dict[str, dict[str, Any]] = {}
     for r in rows:
         cp = r["cookie_path"]
-        if cp and Path(cp).exists():
-            by_path.setdefault(cp, []).append(dict(r))
+        if not cp or not Path(cp).exists():
+            continue
+        acc = dict(r)
+        plat = acc.get("platform") or "gemini"
+        provider_key = PLATFORM_PROVIDER_MAP.get(plat, "google")
+        fp = compute_file_google_session_fingerprint(cp) if provider_key == "google" else ""
+        group_key = f"{provider_key}:fp:{fp}" if fp else f"{provider_key}:path:{cp}"
+        grp = groups.setdefault(group_key, {"provider": provider_key, "fp": fp, "paths": [], "accounts": []})
+        if cp not in grp["paths"]:
+            grp["paths"].append(cp)
+        grp["accounts"].append(acc)
 
     now_epoch = datetime.now().timestamp()
     results: list[dict[str, Any]] = []
-    for cp, accs in by_path.items():
-        if (now_epoch - _get_last_ts(cp)) < min_interval_seconds:
-            continue
-        plat = accs[0].get("platform") or "gemini"
-        provider_key = PLATFORM_PROVIDER_MAP.get(plat, "google")
+    for grp in groups.values():
+        provider_key = grp["provider"]
+        paths: list[str] = grp["paths"]
+        accs: list[dict[str, Any]] = grp["accounts"]
+        fp: str = grp["fp"]
         handler = KEEPALIVE_PROVIDERS.get(provider_key)
-        if not handler:
+        if not handler or not paths:
             continue
 
-        _set_last_ts(cp, now_epoch)
-        res = await handler(cp)
-        ts = now_str()
+        # 存量双文件场景：优先选 mtime 最新（次选路径字典序）的文件作为主轮换文件
+        def _path_mtime(p_str: str) -> float:
+            try:
+                return Path(p_str).stat().st_mtime
+            except OSError:
+                return 0.0
+
+        primary_cp = max(paths, key=_path_mtime)
+        peer_paths = [p for p in paths if p != primary_cp]
+
+        # 冷却判定：同一会话任意关联路径在冷却窗口内已执行过，均跳过本轮
+        last_ts = max(_get_last_ts(p) for p in paths)
+        if (now_epoch - last_ts) < min_interval_seconds:
+            continue
+
+        for p in paths:
+            _set_last_ts(p, now_epoch)
+
         names = ", ".join(a["name"] for a in accs)
+        if peer_paths:
+            log_event(
+                "INFO",
+                "keepalive",
+                f"[{provider_key}] Deduplicated {len(paths)} cookie files sharing session fp={fp[:12]} for [{names}]",
+                event_code="keepalive_session_dedup",
+                event_params={
+                    "provider": provider_key,
+                    "accounts": names,
+                    "file_count": len(paths),
+                    "fingerprint": fp[:12],
+                },
+            )
+
+        res = await handler(primary_cp)
+
+        # 存量双文件场景：轮换完成后同步回写所有同会话文件，避免另一份旧 PSIDTS 失效
+        synced_peer_fields: list[str] = []
+        if provider_key == "google" and peer_paths and res.get("status") != "missing":
+            synced_peer_fields = sync_google_session_cookies_to_peers(primary_cp, peer_paths)
+
+        # 同步维护同会话所有路径的失败计数与告警去重状态
+        if res["status"] == "valid":
+            for p in peer_paths:
+                _set_fail_count(p, 0)
+        elif res["status"] == "invalid":
+            fails_sync = int(res.get("consecutive_failures", 0))
+            for p in peer_paths:
+                _set_fail_count(p, fails_sync)
+
+        ts = now_str()
         with get_conn() as conn:
             for a in accs:
                 if res["status"] == "valid":
@@ -738,9 +931,10 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
         alert_suppressed = False
 
         if res["status"] == "valid":
-            was_alerted = _is_alerted(cp)
+            was_alerted = any(_is_alerted(p) for p in paths)
             if was_alerted:
-                _set_alerted(cp, False)
+                for p in paths:
+                    _set_alerted(p, False)
                 log_event(
                     "INFO",
                     "keepalive",
@@ -779,7 +973,7 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
                         "cookies": ",".join(res.get("dbsc_cookie_names") or GOOGLE_DBSC_COOKIE_NAMES),
                     },
                 )
-            if _is_alerted(cp):
+            if any(_is_alerted(p) for p in paths):
                 alert_suppressed = True
                 log_event(
                     "WARNING",
@@ -800,7 +994,8 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
                     event_type="cookie_invalid",
                 )
                 if not isinstance(tg_res, dict) or tg_res.get("ok") is not False or tg_res.get("skipped"):
-                    _set_alerted(cp, True)
+                    for p in paths:
+                        _set_alerted(p, True)
                     alert_sent = not bool(isinstance(tg_res, dict) and tg_res.get("skipped"))
                 log_event(
                     "WARNING",
@@ -835,6 +1030,8 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
             )
         results.append({
             "accounts": names,
+            "deduped_files": len(paths),
+            "synced_peer_fields": synced_peer_fields,
             "alert_sent": alert_sent,
             "alert_suppressed": alert_suppressed,
             **res,

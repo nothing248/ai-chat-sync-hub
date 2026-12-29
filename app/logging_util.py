@@ -47,6 +47,7 @@ def setup_logging() -> logging.Logger:
 
 _EN_LOG_TEMPLATES: dict[str, str] = {
     "account_cookie_dbsc_detected": "Account {account} uploaded DBSC device-bound cookies ({cookies}); server keepalive cannot prevent ~1-2h expiry",
+    "account_cookie_shared_session": "Account {account} shares Google session fp={fingerprint} with [{shared_with}]; reused single cookie file",
     "account_cookie_uploaded": "Account {account} uploaded/updated cookies ({count} entries)",
     "account_created": "Account created [{platform}] ({source}): {name}",
     "account_deleted": "Deleted account {account}",
@@ -92,6 +93,7 @@ _EN_LOG_TEMPLATES: dict[str, str] = {
     "keepalive_ok": "[{provider}] Accounts [{accounts}] keepalive succeeded (client={client}, rc_status={rc_status}, rotated={rotated}, psidts_rotated={psidts_rotated}, has_psidrts={has_psidrts})",
     "keepalive_recovered": "[{provider}] Accounts [{accounts}] cookie keepalive recovered",
     "keepalive_rotate_error": "RotateCookies request error: {error}",
+    "keepalive_session_dedup": "[{provider}] Deduplicated {file_count} cookie files sharing session fp={fingerprint} for [{accounts}]",
     "keepalive_warn": "[{provider}] Accounts [{accounts}] keepalive warning (status={status}, rc_status={rc_status}, myaccount={myaccount_valid}, gemini={gemini_valid}, reason={reason}, has_psidrts={has_psidrts})",
     "notify_config_updated": "Telegram notification settings updated",
     "notify_error": "Telegram notification error ({event_type}): {error}",

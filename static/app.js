@@ -1906,6 +1906,13 @@
           tr("toast.cookie_dbsc_warning").replace("{n}", res.cookie_count).replace("{cookies}", dbscList),
         );
         showToast(warnMsg, "warning");
+      } else if (res.shared_cookie) {
+        const sharedAccs = (res.shared_with_accounts || []).join(", ");
+        showToast(
+          tr("toast.cookie_shared_session")
+            .replace("{n}", res.cookie_count)
+            .replace("{accounts}", sharedAccs),
+        );
       } else {
         showToast(tr("toast.cookie_uploaded").replace("{n}", res.cookie_count));
       }
