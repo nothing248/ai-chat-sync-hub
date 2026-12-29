@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Gemini 多账号会话同步看板</title>
-  <link rel="stylesheet" href="/static/styles.css?v=0.4.4" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.4.5" />
 </head>
 <body>
   <!-- 本地单用户认证遮罩（首次设置向导 / 登录） -->
@@ -110,9 +110,9 @@
               <span class="nav-platform-dot" style="background:#0284c7;" aria-hidden="true">W</span>
               <span class="nav-label">WebDAV</span>
             </button>
-            <button class="nav-item nav-platform" data-enter-platform="web_fetch" title="Web Fetch">
+            <button class="nav-item nav-platform" data-enter-platform="web_fetch" title="Fetch">
               <span class="nav-platform-dot" style="background:#0d9488;" aria-hidden="true">⇣</span>
-              <span class="nav-label">Web Fetch</span>
+              <span class="nav-label">Fetch</span>
             </button>
           </div>
         </div>
@@ -394,6 +394,9 @@
               <input type="password" id="gh-token-input" data-i18n-placeholder="gh.auth.token_ph" placeholder="输入 GitHub Personal Access Token" autocomplete="off" required />
               <button type="submit" id="btn-gh-save-auth" class="btn btn-primary" data-i18n="gh.auth.save_btn">验证并保存 PAT</button>
             </form>
+            <div class="gh-pat-help">
+              <a id="gh-pat-help-link" class="key-help-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" data-i18n="gh.auth.get_pat">获取 PAT ↗</a>
+            </div>
           </div>
           <div id="gh-tab-panel-oauth" class="gh-tab-panel hidden" role="tabpanel" aria-labelledby="gh-tab-btn-oauth">
             <div class="inline-form">
@@ -757,7 +760,7 @@
               <option value="claude_web">Claude Web</option>
               <option value="github">GitHub</option>
               <option value="webdav">WebDAV</option>
-              <option value="web_fetch">Web Fetch</option>
+              <option value="web_fetch">Fetch</option>
             </select>
             <select id="global-search-completeness" title="完整性筛选">
               <option value="" data-i18n="filter.all_comp">全部完整性</option>
@@ -880,7 +883,7 @@
               <option value="claude_web">Claude Web</option>
               <option value="github">GitHub</option>
               <option value="webdav">WebDAV</option>
-              <option value="web_fetch">Web Fetch</option>
+              <option value="web_fetch">Fetch</option>
             </select>
             <select id="purge-scope-account" class="hidden">
               <option value="" data-i18n="accounts.pick_target">选择目标账号</option>
@@ -1089,7 +1092,7 @@
   <!-- 隐藏的 cookie 文件上传 input -->
   <input type="file" id="hidden-cookie-input" accept=".json,application/json" style="display:none;" />
 
-  <script src="/static/i18n.js?v=0.4.4"></script>
-  <script src="/static/app.js?v=0.4.4"></script>
+  <script src="/static/i18n.js?v=0.4.5"></script>
+  <script src="/static/app.js?v=0.4.5"></script>
 </body>
 </html>

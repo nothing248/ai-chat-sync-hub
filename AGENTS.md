@@ -20,7 +20,7 @@ gemini-sync-dashboard/
 │   │   ├── ai_mode.py       # Google AI Mode 同步引擎（AimThreadsService，独立探活+防429）
 │   │   ├── chatgpt.py       # ChatGPT 同步引擎（backend-api + 官方 Data Export）
 │   │   ├── claude_web.py    # Claude Web 同步引擎（官方 Data Export + 可选增量）
-│   │   ├── web_fetch.py     # 聚合 Web Fetch 多账户有序 Fallback 引擎与质量门禁
+│   │   ├── web_fetch.py     # 聚合 Fetch 多账户有序 Fallback 引擎与质量门禁
 │   │   └── cli_sync.py      # Agent CLI 本地/SSH 只读发现与脱敏导入
 │   ├── scheduler.py         # 轻量 asyncio 每日定时任务循环（按账号独立计划）
 │   └── api/

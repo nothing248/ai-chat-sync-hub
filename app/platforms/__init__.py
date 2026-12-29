@@ -84,7 +84,7 @@ PLATFORMS: dict[str, dict[str, Any]] = {
     },
     "web_fetch": {
         "id": "web_fetch",
-        "name": "Web Fetch",
+        "name": "Fetch",
         "short_name": "Fetch",
         "description": "聚合网址抓取（Jina / Firecrawl / AI 三协议 / Crawl4AI / Scrapling 清洗），质量门禁与批量 Markdown 落盘",
         "icon": "⇣",

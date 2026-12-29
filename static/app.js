@@ -21,7 +21,7 @@
     claude_web: "Claude Web",
     github: "GitHub",
     webdav: "WebDAV",
-    web_fetch: "Web Fetch",
+    web_fetch: "Fetch",
     antigravity: "Antigravity",
     pi: "Pi Agent",
     claude_code: "Claude Code",
@@ -3102,6 +3102,40 @@
   });
 
   // ================= 聚合网址抓取（Web Fetch：三页 + 多账户 + 拖拽排序） =================
+  const OFFICIAL_KEY_URLS = {
+    jina: "https://jina.ai/api-dashboard/key-manager",
+    firecrawl: "https://www.firecrawl.dev/app/api-keys",
+    ai_openai: "https://platform.openai.com/api-keys",
+    ai_anthropic: "https://platform.claude.com/settings/keys",
+    ai_gemini: "https://aistudio.google.com/apikey",
+    github_pat: "https://github.com/settings/personal-access-tokens/new",
+  };
+
+  function normalizeOfficialUrl(url) {
+    return String(url || "").trim().replace(/\/+$/, "").toLowerCase();
+  }
+
+  function isWfOfficialEndpoint(type, rawUrl) {
+    const spec = WF_TYPE_DEFAULTS[type];
+    if (!spec) return false;
+    const defUrl = (spec.defaults && (spec.defaults.endpoint || spec.defaults.base_url)) || "";
+    if (!defUrl) return true;
+    const val = normalizeOfficialUrl(rawUrl);
+    if (!val) return true;
+    return val === normalizeOfficialUrl(defUrl);
+  }
+
+  function updateWfApiKeyLinkVisibility(type) {
+    const link = document.getElementById("wf-dyn-api-key-link");
+    if (!link) return;
+    const urlInput = document.getElementById("wf-dyn-endpoint") || document.getElementById("wf-dyn-base-url");
+    const show = !urlInput || isWfOfficialEndpoint(type, urlInput.value);
+    link.classList.toggle("hidden", !show);
+  }
+
+  const ghPatLinkEl = document.getElementById("gh-pat-help-link");
+  if (ghPatLinkEl) ghPatLinkEl.href = OFFICIAL_KEY_URLS.github_pat;
+
   const WF_TYPE_DEFAULTS = {
     jina: { fields: ["api_key"], required: [], defaults: {} },
     firecrawl: { fields: ["endpoint", "api_key"], required: ["endpoint", "api_key"], defaults: { endpoint: "https://api.firecrawl.dev/v1/scrape" } },
@@ -3207,12 +3241,24 @@
       const ph = isEdit && existing.has_api_key
         ? tr("wf.field.api_key_keep_ph", "已配置（留空保持不变）")
         : tr("wf.field.api_key_ph", "输入 API Key");
-      parts.push(`<label class="field">
-        <span>${esc(lbl)}</span>
+      const keyUrl = OFFICIAL_KEY_URLS[type] || "";
+      const keyLinkHtml = keyUrl
+        ? `<a id="wf-dyn-api-key-link" class="key-help-link" href="${esc(keyUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr("wf.field.get_api_key", "获取 API Key ↗"))}</a>`
+        : "";
+      parts.push(`<div class="field">
+        <div class="field-label-row">
+          <label for="wf-dyn-api-key">${esc(lbl)}</label>
+          ${keyLinkHtml}
+        </div>
         <input type="password" id="wf-dyn-api-key" value="" placeholder="${esc(ph)}" autocomplete="off" ${isReq ? "required" : ""} />
-      </label>`);
+      </div>`);
     }
     box.innerHTML = parts.join("");
+    const urlInput = document.getElementById("wf-dyn-endpoint") || document.getElementById("wf-dyn-base-url");
+    if (urlInput) {
+      urlInput.addEventListener("input", () => updateWfApiKeyLinkVisibility(type));
+    }
+    updateWfApiKeyLinkVisibility(type);
   }
 
   function resetWfAccountForm() {
