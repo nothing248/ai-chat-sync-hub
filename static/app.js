@@ -21,6 +21,7 @@
     claude_web: "Claude Web",
     github: "GitHub",
     webdav: "WebDAV",
+    web_fetch: "Web Fetch",
     antigravity: "Antigravity",
     pi: "Pi Agent",
     claude_code: "Claude Code",
@@ -275,10 +276,12 @@
     const cliMode = isCliPlatform(currentPlatform);
     const ghMode = currentPlatform === "github";
     const wdMode = currentPlatform === "webdav";
+    const wfMode = currentPlatform === "web_fetch";
     const syncTabBtn = document.querySelector('.ws-tab[data-page="sync"]');
-    if (syncTabBtn) syncTabBtn.classList.toggle("hidden", wdMode);
+    if (syncTabBtn) syncTabBtn.classList.toggle("hidden", wdMode || wfMode);
     const wsSyncBtn = document.getElementById("btn-ws-sync-platform");
     if (wsSyncBtn) {
+      wsSyncBtn.classList.toggle("hidden", wfMode);
       wsSyncBtn.textContent = wdMode
         ? tr("webdav.action.rescan", "重新扫描")
         : tr("ws.action.sync_platform", "同步本平台");
@@ -296,9 +299,16 @@
         : tr("filter.incomplete", "未同步完成");
     }
     const addAccCard = document.getElementById("add-account-card");
-    if (addAccCard) addAccCard.classList.toggle("hidden", ghMode || wdMode);
+    if (addAccCard) addAccCard.classList.toggle("hidden", ghMode || wdMode || wfMode);
     const ghCard = document.getElementById("github-auth-card");
     if (ghCard) ghCard.classList.toggle("hidden", !ghMode);
+    const wfCard = document.getElementById("web-fetch-card");
+    if (wfCard) {
+      wfCard.classList.toggle("hidden", !wfMode);
+      if (wfMode && currentPage === "accounts") {
+        loadWebFetchConfig().catch(() => {});
+      }
+    }
     const wdCard = document.getElementById("webdav-config-card");
     if (wdCard) {
       wdCard.classList.toggle("hidden", !wdMode);
@@ -508,7 +518,7 @@
 
   function switchPage(page) {
     if (!PAGE_TITLES[page]) return;
-    if (currentPlatform === "webdav" && page === "sync") {
+    if ((currentPlatform === "webdav" || currentPlatform === "web_fetch") && page === "sync") {
       page = "accounts";
     }
     currentPage = page;
@@ -3070,6 +3080,115 @@
       }
     } catch (err) {
       showToast(err.message, "err");
+    }
+  });
+
+  // ================= 聚合网址抓取（Web Fetch） =================
+  async function loadWebFetchConfig() {
+    const d = await api("/api/web-fetch/config");
+    const c = d.config || {};
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ""; };
+    setVal("wf-cfg-priority", (c.priority || []).join(","));
+    setVal("wf-cfg-min-chars", c.min_chars ?? 120);
+    setVal("wf-cfg-timeout", c.timeout_seconds ?? 25);
+    setVal("wf-cfg-jina-key", c.jina_api_key || "");
+    setVal("wf-cfg-firecrawl-ep", c.firecrawl_endpoint || "");
+    setVal("wf-cfg-firecrawl-key", c.firecrawl_api_key || "");
+    setVal("wf-cfg-crawl4ai-ep", c.crawl4ai_endpoint || "");
+    setVal("wf-cfg-openai-base", c.ai_openai_base_url || "");
+    setVal("wf-cfg-openai-model", c.ai_openai_model || "");
+    setVal("wf-cfg-openai-key", c.ai_openai_api_key || "");
+    setVal("wf-cfg-anthropic-base", c.ai_anthropic_base_url || "");
+    setVal("wf-cfg-anthropic-model", c.ai_anthropic_model || "");
+    setVal("wf-cfg-anthropic-key", c.ai_anthropic_api_key || "");
+    setVal("wf-cfg-gemini-base", c.ai_gemini_base_url || "");
+    setVal("wf-cfg-gemini-model", c.ai_gemini_model || "");
+    setVal("wf-cfg-gemini-key", c.ai_gemini_api_key || "");
+  }
+
+  document.getElementById("form-wf-config")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const gv = (id) => (document.getElementById(id)?.value || "").trim();
+    const prio = gv("wf-cfg-priority").split(",").map((s) => s.trim()).filter(Boolean);
+    try {
+      const res = await api("/api/web-fetch/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          priority: prio,
+          min_chars: Number(gv("wf-cfg-min-chars") || 120),
+          timeout_seconds: Number(gv("wf-cfg-timeout") || 25),
+          jina_api_key: gv("wf-cfg-jina-key"),
+          firecrawl_endpoint: gv("wf-cfg-firecrawl-ep"),
+          firecrawl_api_key: gv("wf-cfg-firecrawl-key"),
+          crawl4ai_endpoint: gv("wf-cfg-crawl4ai-ep"),
+          ai_openai_base_url: gv("wf-cfg-openai-base"),
+          ai_openai_model: gv("wf-cfg-openai-model"),
+          ai_openai_api_key: gv("wf-cfg-openai-key"),
+          ai_anthropic_base_url: gv("wf-cfg-anthropic-base"),
+          ai_anthropic_model: gv("wf-cfg-anthropic-model"),
+          ai_anthropic_api_key: gv("wf-cfg-anthropic-key"),
+          ai_gemini_base_url: gv("wf-cfg-gemini-base"),
+          ai_gemini_model: gv("wf-cfg-gemini-model"),
+          ai_gemini_api_key: gv("wf-cfg-gemini-key"),
+        }),
+      });
+      showToast(formatBackendMsg(res.message_code, res.message_params, "Saved"));
+      await loadWebFetchConfig();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("form-wf-batch")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const raw = (document.getElementById("wf-urls-input")?.value || "");
+    const urls = raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    if (!urls.length) {
+      showToast(tr("msg.wf_urls_required", "请至少输入一个有效 URL"), "err");
+      return;
+    }
+    const btn = document.getElementById("btn-wf-run");
+    const sumEl = document.getElementById("wf-batch-summary");
+    const wrap = document.getElementById("wf-results-wrap");
+    const tbody = document.getElementById("wf-results-tbody");
+    btn.disabled = true;
+    const origTxt = btn.textContent;
+    btn.textContent = tr("wf.running", "抓取中...");
+    try {
+      const res = await api("/api/web-fetch/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ urls }),
+      });
+      const summaryText = formatBackendMsg(res.message_code, res.message_params, "");
+      if (sumEl) sumEl.textContent = summaryText;
+      showToast(summaryText, res.failed > 0 && res.succeeded === 0 ? "err" : "ok");
+      wrap?.classList.remove("hidden");
+      if (tbody) {
+        tbody.innerHTML = (res.items || [])
+          .map((it) => {
+            const trace = (it.attempts || []).map((a) => `${a.provider}:${a.status}`).join(" → ");
+            const stBadge = it.ok
+              ? `<span class="badge badge-ok">${esc(tr("status.success", "成功"))}</span>`
+              : `<span class="badge badge-err">${esc(tr("status.failed", "失败"))}</span>`;
+            return `<tr>
+              <td class="small" style="word-break:break-all;">${esc(it.url)}</td>
+              <td><code class="small">${esc(it.provider || "-")}</code></td>
+              <td>${stBadge}</td>
+              <td>${esc(String(it.chars || 0))}</td>
+              <td class="muted small">${esc(trace || it.error || "-")}</td>
+            </tr>`;
+          })
+          .join("");
+      }
+      await loadOverview().catch(() => {});
+      await loadAccounts().catch(() => {});
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origTxt;
     }
   });
 

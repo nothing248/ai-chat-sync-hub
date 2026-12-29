@@ -128,6 +128,8 @@ _EN_LOG_TEMPLATES: dict[str, str] = {
     "webdav_index_deferred": "WebDAV file saved but indexing deferred for {path}: {error}",
     "webdav_put_failed": "WebDAV PUT failed for {path}: {error}",
     "webdav_scan_done": "WebDAV scan finished for {account}: found={found} add={added} upd={updated} unch={unchanged} rm={removed}",
+    "wf_batch_done": "Web Fetch batch finished: total={total}, ok={ok}, failed={failed}",
+    "wf_config_updated": "Web Fetch config updated (priority={priority}, min_chars={min_chars})",
 }
 
 

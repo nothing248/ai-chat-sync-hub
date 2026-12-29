@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Gemini 多账号会话同步看板</title>
-  <link rel="stylesheet" href="/static/styles.css?v=0.3.2" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.3.3" />
 </head>
 <body>
   <!-- 本地单用户认证遮罩（首次设置向导 / 登录） -->
@@ -80,7 +80,7 @@
         <div class="nav-group" data-nav-group="web_platforms">
           <button type="button" class="nav-group-toggle" data-group-toggle="web_platforms" aria-expanded="true">
             <span class="nav-group-label-text" data-i18n="nav.group.online">在线平台</span>
-            <span class="nav-group-count">6</span>
+            <span class="nav-group-count">7</span>
             <span class="nav-group-chevron" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </span>
@@ -109,6 +109,10 @@
             <button class="nav-item nav-platform" data-enter-platform="webdav" title="WebDAV">
               <span class="nav-platform-dot" style="background:#0284c7;" aria-hidden="true">W</span>
               <span class="nav-label">WebDAV</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="web_fetch" title="Web Fetch">
+              <span class="nav-platform-dot" style="background:#0d9488;" aria-hidden="true">⇣</span>
+              <span class="nav-label">Web Fetch</span>
             </button>
           </div>
         </div>
@@ -415,6 +419,78 @@
           </div>
         </div>
 
+        <div id="web-fetch-card" class="card hidden">
+          <div class="card-header">
+            <h2 data-i18n="wf.title">聚合网址抓取（Web Fetch）</h2>
+            <span class="muted small" data-i18n="wf.sub">平级优先级 fallback：Jina / Firecrawl / AI 三协议 / Crawl4AI / Scrapling 清洗 + 质量门禁</span>
+          </div>
+          <form id="form-wf-batch" class="stack-form">
+            <label class="field">
+              <span data-i18n="wf.urls_lbl">批量 URL（每行一个，仅支持 http/https）</span>
+              <textarea id="wf-urls-input" rows="4" data-i18n-placeholder="wf.urls_ph" placeholder="https://example.com" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-family:inherit; resize:vertical;"></textarea>
+            </label>
+            <div class="inline-form">
+              <button type="submit" id="btn-wf-run" class="btn btn-primary" data-i18n="wf.run_btn">批量抓取并落盘</button>
+              <span id="wf-batch-summary" class="muted small"></span>
+            </div>
+          </form>
+          <div id="wf-results-wrap" class="table-wrap hidden" style="margin-top:12px;">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th data-i18n="wf.th.url">URL</th>
+                  <th data-i18n="wf.th.provider">命中 Provider</th>
+                  <th data-i18n="wf.th.status">状态</th>
+                  <th data-i18n="wf.th.chars">字符数</th>
+                  <th data-i18n="wf.th.trace">Fallback 轨迹</th>
+                </tr>
+              </thead>
+              <tbody id="wf-results-tbody"></tbody>
+            </table>
+          </div>
+          <hr style="border:0; border-top:1px solid var(--border); margin:16px 0;" />
+          <h3 style="margin:0 0 10px; font-size:15px;" data-i18n="wf.cfg.title">Provider 优先级与质量门禁配置</h3>
+          <form id="form-wf-config" class="stack-form">
+            <div class="inline-form">
+              <label class="field" style="flex:2; min-width:220px;">
+                <span data-i18n="wf.cfg.priority_lbl">优先级顺序（逗号分隔）</span>
+                <input type="text" id="wf-cfg-priority" placeholder="jina,scrapling,firecrawl,crawl4ai,ai_openai,ai_anthropic,ai_gemini" />
+              </label>
+              <label class="field" style="max-width:140px;">
+                <span data-i18n="wf.cfg.min_chars_lbl">最小字符门禁</span>
+                <input type="number" id="wf-cfg-min-chars" min="20" max="5000" value="120" />
+              </label>
+              <label class="field" style="max-width:140px;">
+                <span data-i18n="wf.cfg.timeout_lbl">超时（秒）</span>
+                <input type="number" id="wf-cfg-timeout" min="5" max="120" value="25" />
+              </label>
+            </div>
+            <div class="inline-form">
+              <input type="password" id="wf-cfg-jina-key" data-i18n-placeholder="wf.cfg.jina_key_ph" placeholder="Jina API Key（选填，留空保持）" autocomplete="off" />
+              <input type="text" id="wf-cfg-firecrawl-ep" data-i18n-placeholder="wf.cfg.firecrawl_ep_ph" placeholder="Firecrawl Endpoint" />
+              <input type="password" id="wf-cfg-firecrawl-key" data-i18n-placeholder="wf.cfg.firecrawl_key_ph" placeholder="Firecrawl API Key（选填）" autocomplete="off" />
+              <input type="text" id="wf-cfg-crawl4ai-ep" data-i18n-placeholder="wf.cfg.crawl4ai_ep_ph" placeholder="Crawl4AI Endpoint" />
+            </div>
+            <div class="inline-form">
+              <input type="text" id="wf-cfg-openai-base" placeholder="OpenAI Base URL" />
+              <input type="text" id="wf-cfg-openai-model" placeholder="OpenAI Model" />
+              <input type="password" id="wf-cfg-openai-key" data-i18n-placeholder="wf.cfg.openai_key_ph" placeholder="OpenAI API Key（选填）" autocomplete="off" />
+            </div>
+            <div class="inline-form">
+              <input type="text" id="wf-cfg-anthropic-base" placeholder="Anthropic Base URL" />
+              <input type="text" id="wf-cfg-anthropic-model" placeholder="Anthropic Model" />
+              <input type="password" id="wf-cfg-anthropic-key" data-i18n-placeholder="wf.cfg.anthropic_key_ph" placeholder="Anthropic API Key（选填）" autocomplete="off" />
+            </div>
+            <div class="inline-form">
+              <input type="text" id="wf-cfg-gemini-base" placeholder="Gemini Base URL" />
+              <input type="text" id="wf-cfg-gemini-model" placeholder="Gemini Model" />
+              <input type="password" id="wf-cfg-gemini-key" data-i18n-placeholder="wf.cfg.gemini_key_ph" placeholder="Gemini API Key（选填）" autocomplete="off" />
+            </div>
+            <div>
+              <button type="submit" class="btn btn-secondary" data-i18n="wf.cfg.save_btn">保存抓取配置</button>
+            </div>
+          </form>
+        </div>
         <div id="webdav-config-card" class="card hidden">
           <div class="card-header">
             <h2 data-i18n="webdav.title">WebDAV 服务端笔记源</h2>
@@ -633,6 +709,7 @@
               <option value="claude_web">Claude Web</option>
               <option value="github">GitHub</option>
               <option value="webdav">WebDAV</option>
+              <option value="web_fetch">Web Fetch</option>
             </select>
             <select id="global-search-completeness" title="完整性筛选">
               <option value="" data-i18n="filter.all_comp">全部完整性</option>
@@ -755,6 +832,7 @@
               <option value="claude_web">Claude Web</option>
               <option value="github">GitHub</option>
               <option value="webdav">WebDAV</option>
+              <option value="web_fetch">Web Fetch</option>
             </select>
             <select id="purge-scope-account" class="hidden">
               <option value="" data-i18n="accounts.pick_target">选择目标账号</option>
@@ -963,7 +1041,7 @@
   <!-- 隐藏的 cookie 文件上传 input -->
   <input type="file" id="hidden-cookie-input" accept=".json,application/json" style="display:none;" />
 
-  <script src="/static/i18n.js?v=0.3.2"></script>
-  <script src="/static/app.js?v=0.3.2"></script>
+  <script src="/static/i18n.js?v=0.3.3"></script>
+  <script src="/static/app.js?v=0.3.3"></script>
 </body>
 </html>
