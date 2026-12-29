@@ -2369,11 +2369,86 @@ body {
     grid-template-columns: 1fr;
   }
 
-  .wf-priority-cell {
+  .wf-accounts-table,
+  .wf-accounts-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .wf-accounts-table thead {
+    display: none;
+  }
+
+  .wf-accounts-table tr.wf-account-row {
+    display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 12px 10px;
+    margin-bottom: 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+    box-sizing: border-box;
+    width: 100%;
+  }
+
+  .wf-accounts-table tr.wf-account-row td {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+  }
+
+  /* 优先级 + 手柄 + 上下移：左上 */
+  .wf-accounts-table tr.wf-account-row td:nth-child(1) {
+    flex: 0 0 auto;
+  }
+
+  /* 名称 */
+  .wf-accounts-table tr.wf-account-row td:nth-child(2) {
+    flex: 1 1 120px;
+    overflow-wrap: anywhere;
+  }
+
+  /* 类型徽标 */
+  .wf-accounts-table tr.wf-account-row td:nth-child(3) {
+    flex: 0 0 auto;
+  }
+
+  /* 启用/停用按钮 */
+  .wf-accounts-table tr.wf-account-row td:nth-child(4) {
+    flex: 0 0 auto;
+  }
+
+  /* 配置摘要：独占一行，自动折行不撑破宽度 */
+  .wf-accounts-table tr.wf-account-row td:nth-child(5) {
+    flex: 1 0 100%;
+    max-width: 100%;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* 编辑/删除操作：独占底行右对齐，375px 内完整可见无需横滑 */
+  .wf-accounts-table tr.wf-account-row td:nth-child(6) {
+    flex: 1 0 100%;
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border);
+  }
+
+  .wf-accounts-table tr.wf-account-row td:nth-child(6) .actions-cell {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .wf-priority-cell {
+    flex-wrap: nowrap;
   }
 
   .wf-summary-cell {
-    max-width: 180px;
+    max-width: 100%;
   }
 }

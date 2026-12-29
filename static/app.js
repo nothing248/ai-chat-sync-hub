@@ -320,10 +320,8 @@
     }
     const platSchedCard = document.getElementById("platform-schedule-card");
     if (platSchedCard) platSchedCard.classList.toggle("hidden", wfMode);
-    const syncHistCard = document.querySelector('#page-sync .card:last-of-type');
-    if (syncHistCard && syncHistCard.id !== "wf-sync-panel" && syncHistCard.id !== "platform-schedule-card") {
-      syncHistCard.classList.toggle("hidden", wfMode);
-    }
+    const syncHistCard = document.getElementById("sync-history-card");
+    if (syncHistCard) syncHistCard.classList.toggle("hidden", wfMode);
     const wdCard = document.getElementById("webdav-config-card");
     if (wdCard) {
       wdCard.classList.toggle("hidden", !wdMode);

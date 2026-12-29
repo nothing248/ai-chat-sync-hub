@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Gemini 多账号会话同步看板</title>
-  <link rel="stylesheet" href="/static/styles.css?v=0.4.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.4.1" />
 </head>
 <body>
   <!-- 本地单用户认证遮罩（首次设置向导 / 登录） -->
@@ -581,7 +581,7 @@
             </form>
           </div>
 
-          <div class="card">
+          <div id="wf-batch-card" class="card">
             <div class="card-header">
               <h2 data-i18n="wf.sync.batch_title">批量网址抓取</h2>
               <span class="muted small" data-i18n="wf.sync.batch_sub">按上方启用账户顺序依次尝试，未通过质量门禁自动 fallback</span>
@@ -645,7 +645,7 @@
           <div id="takeout-result" class="muted small hidden" style="margin-top:10px; line-height:1.7;"></div>
         </div>
 
-        <div class="card">
+        <div id="sync-history-card" class="card">
           <div class="card-header">
             <h2 data-i18n="sync.history.title">同步历史</h2>
           </div>
@@ -1089,7 +1089,7 @@
   <!-- 隐藏的 cookie 文件上传 input -->
   <input type="file" id="hidden-cookie-input" accept=".json,application/json" style="display:none;" />
 
-  <script src="/static/i18n.js?v=0.4.0"></script>
-  <script src="/static/app.js?v=0.4.0"></script>
+  <script src="/static/i18n.js?v=0.4.1"></script>
+  <script src="/static/app.js?v=0.4.1"></script>
 </body>
 </html>
