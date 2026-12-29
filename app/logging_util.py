@@ -46,6 +46,7 @@ def setup_logging() -> logging.Logger:
 
 
 _EN_LOG_TEMPLATES: dict[str, str] = {
+    "account_cookie_dbsc_detected": "Account {account} uploaded DBSC device-bound cookies ({cookies}); server keepalive cannot prevent ~1-2h expiry",
     "account_cookie_uploaded": "Account {account} uploaded/updated cookies ({count} entries)",
     "account_created": "Account created [{platform}] ({source}): {name}",
     "account_deleted": "Deleted account {account}",
@@ -85,12 +86,13 @@ _EN_LOG_TEMPLATES: dict[str, str] = {
     "gh_deepwiki_fallback": "DeepWiki MCP fallback for {repo}: {error}",
     "gh_private_excluded": "Excluded {count} private starred repo(s) for account {account}",
     "gh_repo_failed": "Failed syncing GitHub repo {repo}: {error}",
-    "keepalive_alert_sent": "[{provider}] Accounts [{accounts}] invalid cookie alert sent (failures={failures}, rc_status={rc_status})",
-    "keepalive_alert_suppressed": "[{provider}] Accounts [{accounts}] invalid cookie alert suppressed (already notified, failures={failures})",
-    "keepalive_ok": "[{provider}] Accounts [{accounts}] keepalive succeeded (client={client}, rc_status={rc_status}, rotated={rotated}, psidts_rotated={psidts_rotated})",
+    "keepalive_alert_sent": "[{provider}] Accounts [{accounts}] invalid cookie alert sent (failures={failures}, rc_status={rc_status}, reason={reason}, has_psidrts={has_psidrts})",
+    "keepalive_alert_suppressed": "[{provider}] Accounts [{accounts}] invalid cookie alert suppressed (already notified, failures={failures}, reason={reason}, has_psidrts={has_psidrts})",
+    "keepalive_invalid_dbsc": "[{provider}] Accounts [{accounts}] DBSC device-bound cookie invalidated (cookies={cookies}, failures={failures}, rc_status={rc_status})",
+    "keepalive_ok": "[{provider}] Accounts [{accounts}] keepalive succeeded (client={client}, rc_status={rc_status}, rotated={rotated}, psidts_rotated={psidts_rotated}, has_psidrts={has_psidrts})",
     "keepalive_recovered": "[{provider}] Accounts [{accounts}] cookie keepalive recovered",
     "keepalive_rotate_error": "RotateCookies request error: {error}",
-    "keepalive_warn": "[{provider}] Accounts [{accounts}] keepalive warning (status={status}, rc_status={rc_status}, myaccount={myaccount_valid}, gemini={gemini_valid})",
+    "keepalive_warn": "[{provider}] Accounts [{accounts}] keepalive warning (status={status}, rc_status={rc_status}, myaccount={myaccount_valid}, gemini={gemini_valid}, reason={reason}, has_psidrts={has_psidrts})",
     "notify_config_updated": "Telegram notification settings updated",
     "notify_error": "Telegram notification error ({event_type}): {error}",
     "notify_failed": "Telegram notification failed ({event_type}): {error}",

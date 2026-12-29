@@ -1,6 +1,7 @@
 """2. 账号管理 API（严格不回显 cookie 值，文件 600 权限）"""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -286,9 +287,26 @@ async def upload_cookie(account_id: int, file: UploadFile = File(...)):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    from app.keepalive import reset_keepalive_state
+    from app.keepalive import (
+        build_dbsc_warning_message,
+        detect_google_dbsc_cookie_names,
+        reset_keepalive_state,
+    )
 
     reset_keepalive_state(cookie_path)
+
+    platform = (row["platform"] if "platform" in row.keys() and row["platform"] else "gemini")
+    dbsc_names: list[str] = []
+    if platform in ("gemini", "ai_mode"):
+        try:
+            payload_list = json.loads(raw.decode("utf-8"))
+            if isinstance(payload_list, list):
+                dbsc_names = detect_google_dbsc_cookie_names(payload_list)
+        except Exception:
+            dbsc_names = []
+
+    has_psidrts = bool(dbsc_names)
+    cookie_msg = build_dbsc_warning_message(dbsc_names) if has_psidrts else "已上传，待检测"
 
     ts = now_str()
     with get_conn() as conn:
@@ -296,18 +314,47 @@ async def upload_cookie(account_id: int, file: UploadFile = File(...)):
             """
             UPDATE accounts
             SET cookie_path = ?, cookie_count = ?, cookie_updated_at = ?,
-                cookie_status = 'unchecked', cookie_message = '已上传，待检测', updated_at = ?
+                cookie_status = 'unchecked', cookie_message = ?, updated_at = ?
             WHERE id = ?
             """,
-            (cookie_path, count, ts, ts, account_id),
+            (cookie_path, count, ts, cookie_msg, ts, account_id),
         )
         updated = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
         cnt = conn.execute(
             "SELECT COUNT(*) FROM conversations WHERE account_id = ?", (account_id,)
         ).fetchone()[0]
 
-    log_event("INFO", "accounts", f"账号 {row['name']} 上传/更新 cookie（共 {count} 条，权限已设为 600）", event_code="account_cookie_uploaded", event_params={"account": row["name"], "count": count})
-    return {"ok": True, "cookie_count": count, "account": _public_account(updated, cnt)}
+    log_event(
+        "INFO",
+        "accounts",
+        f"账号 {row['name']} 上传/更新 cookie（共 {count} 条，权限已设为 600）",
+        event_code="account_cookie_uploaded",
+        event_params={"account": row["name"], "count": count},
+    )
+    resp: dict[str, Any] = {
+        "ok": True,
+        "cookie_count": count,
+        "has_psidrts": has_psidrts,
+        "dbsc_cookie_names": dbsc_names,
+        "account": _public_account(updated, cnt),
+    }
+    if has_psidrts:
+        joined = ",".join(dbsc_names)
+        resp.update(
+            {
+                "warning_code": "cookie_dbsc_bound",
+                "warning_params": {"cookies": joined},
+                "warning": cookie_msg,
+            }
+        )
+        log_event(
+            "WARNING",
+            "accounts",
+            f"Account {row['name']} uploaded DBSC device-bound cookies ({joined}); server keepalive cannot prevent ~1-2h expiry",
+            event_code="account_cookie_dbsc_detected",
+            event_params={"account": row["name"], "cookies": joined},
+        )
+    return resp
 
 
 @router.post("/{account_id}/check")

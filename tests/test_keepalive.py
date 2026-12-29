@@ -386,6 +386,134 @@ class KeepaliveTestCase(unittest.IsolatedAsyncioTestCase):
         gpt_mock.assert_awaited_once_with(cp_gpt)
         claude_mock.assert_awaited_once_with(cp_claude)
 
+    async def test_upload_cookie_detects_dbsc_and_warns_without_value_leak(self) -> None:
+        from io import BytesIO
+
+        from fastapi import UploadFile
+
+        import app.api.accounts as accounts_api
+
+        acc_id = self._insert_account("nick-dbsc", "gemini", "")
+        payload = json.dumps(
+            [
+                {"name": "__Secure-1PSID", "value": "TOP_SECRET_PSID", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "__Secure-1PSIDRTS", "value": "TOP_SECRET_1RTS", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "__Secure-3PSIDRTS", "value": "TOP_SECRET_3RTS", "domain": ".google.com", "path": "/", "secure": True},
+            ]
+        ).encode("utf-8")
+        up = UploadFile(filename="cookies.json", file=BytesIO(payload))
+
+        with patch.object(accounts_api, "save_cookie_file", return_value=(str(self.cookies_dir / "dbsc.json"), 3)):
+            res = await accounts_api.upload_cookie(acc_id, file=up)
+
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["has_psidrts"])
+        self.assertEqual(res["dbsc_cookie_names"], ["__Secure-1PSIDRTS", "__Secure-3PSIDRTS"])
+        self.assertEqual(res["warning_code"], "cookie_dbsc_bound")
+        self.assertEqual(res["warning_params"]["cookies"], "__Secure-1PSIDRTS,__Secure-3PSIDRTS")
+        self.assertIn("Firefox", res["warning"])
+        self.assertIn("1-2", res["account"]["cookie_message"])
+
+        serialized = json.dumps(res, ensure_ascii=False)
+        for secret in ("TOP_SECRET_PSID", "TOP_SECRET_1RTS", "TOP_SECRET_3RTS"):
+            self.assertNotIn(secret, serialized)
+
+    async def test_upload_cookie_without_dbsc_has_no_warning(self) -> None:
+        from io import BytesIO
+
+        from fastapi import UploadFile
+
+        import app.api.accounts as accounts_api
+
+        acc_id = self._insert_account("nick-clean", "gemini", "")
+        payload = json.dumps(
+            [
+                {"name": "__Secure-1PSID", "value": "CLEAN_PSID", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "__Secure-1PSIDTS", "value": "CLEAN_TS", "domain": ".google.com", "path": "/", "secure": True},
+            ]
+        ).encode("utf-8")
+        up = UploadFile(filename="cookies.json", file=BytesIO(payload))
+
+        with patch.object(accounts_api, "save_cookie_file", return_value=(str(self.cookies_dir / "clean.json"), 2)):
+            res = await accounts_api.upload_cookie(acc_id, file=up)
+
+        self.assertTrue(res["ok"])
+        self.assertFalse(res["has_psidrts"])
+        self.assertEqual(res["dbsc_cookie_names"], [])
+        self.assertNotIn("warning_code", res)
+        self.assertEqual(res["account"]["cookie_message"], "已上传，待检测")
+
+    async def test_keepalive_invalid_distinguishes_dbsc_vs_standard(self) -> None:
+        cp_dbsc = self._write_cookies(
+            "g_dbsc_inv.json",
+            [
+                {"name": "__Secure-1PSID", "value": "S1", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "__Secure-1PSIDRTS", "value": "SR1", "domain": ".google.com", "path": "/", "secure": True},
+            ],
+        )
+        cp_std = self._write_cookies(
+            "g_std_inv.json",
+            [{"name": "__Secure-1PSID", "value": "S2", "domain": ".google.com", "path": "/", "secure": True}],
+        )
+        self._insert_account("dbsc-acc", "gemini", cp_dbsc)
+        self._insert_account("std-acc", "gemini", cp_std)
+
+        def _make_invalid_session():
+            return _FakeSession(
+                post_resp=_FakeResponse(200, headers=_FakeHeaders(set_cookies=[])),
+                get_resps={
+                    "https://myaccount.google.com/": _FakeResponse(302, headers=_FakeHeaders(single={"location": "https://myaccount.google.com/intro"})),
+                    "https://gemini.google.com/app": _FakeResponse(200, "<html>guest</html>"),
+                },
+            )
+
+        with (
+            patch.object(keepalive, "_create_google_session", AsyncMock(side_effect=lambda _c: (_make_invalid_session(), {}, "curl_cffi"))),
+            patch.object(keepalive.asyncio, "sleep", AsyncMock(return_value=None)),
+        ):
+            res_dbsc = await keepalive.rotate_google_cookies(cp_dbsc)
+            res_std = await keepalive.rotate_google_cookies(cp_std)
+
+        self.assertTrue(res_dbsc["has_psidrts"])
+        self.assertEqual(res_dbsc["dbsc_cookie_names"], ["__Secure-1PSIDRTS"])
+        self.assertEqual(res_dbsc["reason"], "dbsc_bound")
+        self.assertIn("DBSC", res_dbsc["message"])
+        self.assertIn("Firefox", res_dbsc["message"])
+
+        self.assertFalse(res_std["has_psidrts"])
+        self.assertEqual(res_std["dbsc_cookie_names"], [])
+        self.assertEqual(res_std["reason"], "standard")
+        self.assertNotIn("DBSC", res_std["message"])
+
+        # Trigger 2nd failure via run_keepalive_once to verify keepalive_invalid_dbsc event logging
+        tg_mock = AsyncMock(return_value={"ok": True})
+        logged_events: list[tuple[str, dict]] = []
+        orig_log_event = keepalive.log_event
+
+        def _capture_log(level, source, message, *, event_code="", event_params=None):
+            logged_events.append((event_code, dict(event_params or {})))
+            return orig_log_event(level, source, message, event_code=event_code, event_params=event_params)
+
+        with (
+            patch.object(keepalive, "send_telegram_message", tg_mock),
+            patch.object(keepalive, "log_event", side_effect=_capture_log),
+            patch.object(keepalive, "_create_google_session", AsyncMock(side_effect=lambda _c: (_make_invalid_session(), {}, "curl_cffi"))),
+            patch.object(keepalive.asyncio, "sleep", AsyncMock(return_value=None)),
+        ):
+            await keepalive.run_keepalive_once(min_interval_seconds=0)
+
+        dbsc_events = [p for code, p in logged_events if code == "keepalive_invalid_dbsc"]
+        self.assertEqual(len(dbsc_events), 1)
+        self.assertEqual(dbsc_events[0]["cookies"], "__Secure-1PSIDRTS")
+        self.assertEqual(dbsc_events[0]["accounts"], "dbsc-acc")
+
+        sent_events = [p for code, p in logged_events if code == "keepalive_alert_sent"]
+        by_acc = {p["accounts"]: p for p in sent_events}
+        self.assertEqual(by_acc["dbsc-acc"]["reason"], "dbsc_bound")
+        self.assertEqual(by_acc["dbsc-acc"]["has_psidrts"], "true")
+        self.assertEqual(by_acc["std-acc"]["reason"], "standard")
+        self.assertEqual(by_acc["std-acc"]["has_psidrts"], "false")
+
 
 if __name__ == "__main__":
     unittest.main()

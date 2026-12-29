@@ -59,6 +59,28 @@ PROVIDER_ROTATABLE_COOKIES: dict[str, set[str]] = {
 # 兼容旧引用
 ROTATABLE_COOKIE_NAMES = PROVIDER_ROTATABLE_COOKIES["google"]
 
+# Google Chrome DBSC（Device Bound Session Credentials）设备绑定标识 Cookie（仅按键名检测）
+GOOGLE_DBSC_COOKIE_NAMES: tuple[str, ...] = ("__Secure-1PSIDRTS", "__Secure-3PSIDRTS")
+
+
+def detect_google_dbsc_cookie_names(cookie_data: list[dict[str, Any]]) -> list[str]:
+    """仅按键名检测 Google DBSC 设备绑定 Cookie（绝不读取或返回 Cookie 值）。"""
+    found = {
+        str(c.get("name"))
+        for c in cookie_data
+        if isinstance(c, dict) and c.get("name") in GOOGLE_DBSC_COOKIE_NAMES
+    }
+    return sorted(found)
+
+
+def build_dbsc_warning_message(dbsc_names: list[str]) -> str:
+    """生成 Google DBSC 设备绑定会话中文警告文案（供 API 与账号状态展示）。"""
+    joined = ", ".join(dbsc_names) if dbsc_names else ", ".join(GOOGLE_DBSC_COOKIE_NAMES)
+    return (
+        f"检测到设备绑定会话（DBSC: {joined}），服务器无法长期保活，预计约 1-2 小时失效；"
+        "建议改用未启用 DBSC 的浏览器（如 Firefox）重新登录并导出 Cookie。"
+    )
+
 # 平台 -> 保活 Provider 映射
 PLATFORM_PROVIDER_MAP: dict[str, str] = {
     "gemini": "google",
@@ -378,10 +400,8 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
     except Exception as exc:
         return {"ok": False, "provider": "google", "status": "missing", "rotated": [], "message": f"读取 Cookie 失败: {exc}"}
 
-    has_psidrts = any(
-        isinstance(c, dict) and c.get("name") in ("__Secure-1PSIDRTS", "__Secure-3PSIDRTS")
-        for c in cookie_data
-    )
+    dbsc_names = detect_google_dbsc_cookie_names(cookie_data)
+    has_psidrts = bool(dbsc_names)
     deduped_cookies = _build_deduped_google_cookies(cookie_data)
     rotated_all: list[str] = []
     rc_status: int | None = None
@@ -470,31 +490,49 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
         "rc_set_names": rc_set_names,
         "psidts_rotated": psidts_rotated,
         "has_psidrts": has_psidrts,
+        "dbsc_cookie_names": dbsc_names,
         "myaccount_valid": myacc_valid,
         "gemini_valid": gemini_valid,
     }
     if status == "valid":
         _set_fail_count(cookie_path, 0)
+        msg = f"保活成功（刷新字段: {unique_rotated or '无变化'}；{diag}）"
+        if has_psidrts:
+            msg = f"{msg}；{build_dbsc_warning_message(dbsc_names)}"
         return {
             "ok": True,
             "status": "valid",
             **base_info,
-            "message": f"保活成功（刷新字段: {unique_rotated or '无变化'}；{diag}）",
+            "reason": "dbsc_bound" if has_psidrts else "standard",
+            "message": msg,
         }
     if status == "invalid":
         fails = _get_fail_count(cookie_path) + 1
         _set_fail_count(cookie_path, fails)
+        if has_psidrts:
+            joined = ", ".join(dbsc_names)
+            msg = (
+                f"疑似 DBSC 设备绑定会话失效（检测到 {joined}，myaccount→/intro 且无 SNlM0e，"
+                f"连续失败 {fails} 次；{diag}）。服务器无法长期保活，预计约 1-2 小时失效；"
+                "建议改用 Firefox 等未启用 DBSC 的浏览器重新登录并导出 Cookie。"
+            )
+            reason = "dbsc_bound"
+        else:
+            msg = f"双重探活均失效（myaccount→/intro 且无 SNlM0e，连续失败 {fails} 次；{diag}）"
+            reason = "standard"
         return {
             "ok": False,
             "status": "invalid",
             **base_info,
+            "reason": reason,
             "consecutive_failures": fails,
-            "message": f"双重探活均失效（myaccount→/intro 且无 SNlM0e，连续失败 {fails} 次；{diag}）",
+            "message": msg,
         }
     return {
         "ok": False,
         "status": "error",
         **base_info,
+        "reason": "dbsc_bound" if has_psidrts else "standard",
         "message": (
             f"探活结果不确定或部分异常（myaccount={myacc_valid}, gemini={gemini_valid}），"
             f"暂不判为失效或有效（{diag}）"
@@ -692,6 +730,9 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
         rotated_str = ",".join(res.get("rotated") or []) or "none"
         rc_status_str = str(res.get("rc_status") if res.get("rc_status") is not None else "n/a")
         psidts_str = str(bool(res.get("psidts_rotated", False))).lower()
+        has_psidrts_flag = bool(res.get("has_psidrts", False))
+        has_psidrts_str = str(has_psidrts_flag).lower()
+        reason_str = str(res.get("reason") or ("dbsc_bound" if has_psidrts_flag else "standard"))
         client_str = str(res.get("client") or "default")
         alert_sent = False
         alert_suppressed = False
@@ -719,21 +760,38 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
                     "rc_status": rc_status_str,
                     "rotated": rotated_str,
                     "psidts_rotated": psidts_str,
+                    "has_psidrts": has_psidrts_str,
                 },
             )
         elif res["status"] == "invalid" and res.get("consecutive_failures", 0) >= 2:
             fails = int(res.get("consecutive_failures", 0))
+            if has_psidrts_flag:
+                log_event(
+                    "WARNING",
+                    "keepalive",
+                    f"[{provider_key}] Accounts [{names}] DBSC device-bound cookie invalidated (failures={fails})",
+                    event_code="keepalive_invalid_dbsc",
+                    event_params={
+                        "provider": provider_key,
+                        "accounts": names,
+                        "failures": fails,
+                        "rc_status": rc_status_str,
+                        "cookies": ",".join(res.get("dbsc_cookie_names") or GOOGLE_DBSC_COOKIE_NAMES),
+                    },
+                )
             if _is_alerted(cp):
                 alert_suppressed = True
                 log_event(
                     "WARNING",
                     "keepalive",
-                    f"[{provider_key}] Accounts [{names}] alert suppressed (already notified, failures={fails})",
+                    f"[{provider_key}] Accounts [{names}] alert suppressed (already notified, failures={fails}, reason={reason_str})",
                     event_code="keepalive_alert_suppressed",
                     event_params={
                         "provider": provider_key,
                         "accounts": names,
                         "failures": fails,
+                        "reason": reason_str,
+                        "has_psidrts": has_psidrts_str,
                     },
                 )
             else:
@@ -747,13 +805,15 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
                 log_event(
                     "WARNING",
                     "keepalive",
-                    f"[{provider_key}] Accounts [{names}] cookie invalid alert sent (failures={fails})",
+                    f"[{provider_key}] Accounts [{names}] cookie invalid alert sent (failures={fails}, reason={reason_str})",
                     event_code="keepalive_alert_sent",
                     event_params={
                         "provider": provider_key,
                         "accounts": names,
                         "failures": fails,
                         "rc_status": rc_status_str,
+                        "reason": reason_str,
+                        "has_psidrts": has_psidrts_str,
                     },
                 )
         elif res["status"] != "skipped":
@@ -769,6 +829,8 @@ async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, 
                     "rc_status": rc_status_str,
                     "myaccount_valid": str(res.get("myaccount_valid")),
                     "gemini_valid": str(res.get("gemini_valid")),
+                    "reason": reason_str,
+                    "has_psidrts": has_psidrts_str,
                 },
             )
         results.append({

@@ -753,7 +753,7 @@
           : `<td>${a.has_cookie ? `<span class="badge badge-ok">${esc(tr("accounts.cookie_count_tpl", "{n} 条").replace("{n}", a.cookie_count))}</span>` : `<span class="badge badge-muted">${esc(tr("status.missing", "未上传"))}</span>`}</td>
           <td>
             ${badgeForStatus(a.cookie_status)}
-            <div class="muted small">${esc(a.cookie_message || "")}</div>
+            <div class="${/PSIDRTS|DBSC/.test(a.cookie_message || "") ? "small badge-warn" : "muted small"}">${esc(a.cookie_message || "")}</div>
           </td>`;
         const ghMode = currentPlatform === "github";
         const wdMode = currentPlatform === "webdav";
@@ -1898,7 +1898,17 @@
         method: "POST",
         body: fd,
       });
-      showToast(tr("toast.cookie_uploaded").replace("{n}", res.cookie_count));
+      if (res.has_psidrts) {
+        const dbscList = (res.dbsc_cookie_names || []).join(", ");
+        const warnMsg = formatBackendMsg(
+          res.warning_code,
+          res.warning_params,
+          tr("toast.cookie_dbsc_warning").replace("{n}", res.cookie_count).replace("{cookies}", dbscList),
+        );
+        showToast(warnMsg, "warning");
+      } else {
+        showToast(tr("toast.cookie_uploaded").replace("{n}", res.cookie_count));
+      }
       await loadAccounts();
     } catch (err) {
       showToast(err.message, "err");

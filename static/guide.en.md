@@ -9,9 +9,14 @@ This dashboard is **local-first with bring-your-own cookies**. All cookie files 
 3. **Verify domains**: Gemini / AI Mode requires `.google.com` cookies; ChatGPT requires `.chatgpt.com` cookies (including `__Secure-next-auth.session-token`).
 4. **Upload & check**: Open the platform's **Accounts** tab, click **Upload Cookie**, then click **Check**. Once the badge turns green (**Valid**), you can sync.
 
+> **Important note for Gemini / AI Mode (Chrome DBSC device-bound sessions)**: Modern Chrome may enable **DBSC (Device Bound Session Credentials)** for Google logins, adding `__Secure-1PSIDRTS` or `__Secure-3PSIDRTS` cookies. Refreshing these sessions requires a hardware/device-bound private key signature (`RotateBoundCookies`), which **server-side scripts cannot perform — sessions typically expire in ~1-2 hours**.
+> - **Recommended workaround**: Sign in to Google and export cookies using **Firefox** or another browser that does not enforce DBSC for this session.
+> - **How detection works**: On upload and keepalive, this dashboard checks **cookie names only** (never reading or logging cookie values) and displays an explicit warning if those names are present.
+> - **Security note**: Disabling browser security features is **not recommended** as a default workaround. Manually disabling DBSC in Chrome weakens protection against session hijacking and carries security trade-offs.
+
 ### Method A: Browser Extension (Recommended)
 
-1. Install the open-source **Cookie-Editor** extension in Chrome or Edge.
+1. For Gemini / AI Mode, **prefer Firefox** and install the open-source **Cookie-Editor** extension (Chrome / Edge / Firefox work for ChatGPT / Claude Web).
 2. Open the signed-in tab for your target platform:
    - Gemini / AI Mode: `https://gemini.google.com/app` (AI Mode can reuse Gemini cookies)
    - ChatGPT: `https://chatgpt.com`

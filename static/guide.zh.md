@@ -9,9 +9,14 @@
 3. **核对目标域名**：Gemini / AI Mode 需含 `.google.com` 域；ChatGPT 需含 `.chatgpt.com` 域（至少含 `__Secure-next-auth.session-token`）。
 4. **上传并检测**：在对应平台「账号」页点击「传 Cookie」，上传完成后点击「检测」，显示绿色「有效」即可开始同步。
 
+> **Gemini / AI Mode 重要提示（Chrome DBSC 设备绑定）**：新版 Chrome 可能为 Google 登录态启用 **DBSC（Device Bound Session Credentials，设备绑定会话凭证）**，导出后的 Cookie 会包含 `__Secure-1PSIDRTS` 或 `__Secure-3PSIDRTS`。这类会话的刷新依赖原设备私钥签名（`RotateBoundCookies`），**服务器脚本无法完成长期保活，通常约 1-2 小时就会失效**。
+> - **推荐方案**：优先使用 **Firefox** 或其他未启用 DBSC 的浏览器重新登录 Google 并导出 Cookie。
+> - **如何检测**：本看板在上传与保活时**仅检查 Cookie 键名**（绝不读取或记录 Cookie 值），若检测到上述字段会在界面与日志中给出明确警告。
+> - **安全提醒**：不建议为导出 Cookie 而关闭浏览器安全功能；即使手动禁用 Chrome DBSC，也会降低浏览器防会话盗用能力，存在明显安全代价，**非推荐方案**。
+
 ### 方式 A：浏览器扩展导出（推荐）
 
-1. 在 Chrome / Edge 安装开源扩展 **Cookie-Editor**。
+1. Gemini / AI Mode **优先在 Firefox** 安装开源扩展 **Cookie-Editor**（ChatGPT / Claude Web 可用 Chrome / Edge / Firefox）。
 2. 分别打开已登录的目标标签页：
    - Gemini / AI Mode：`https://gemini.google.com/app`（AI Mode 可直接复用 Gemini Cookie）
    - ChatGPT：`https://chatgpt.com`
