@@ -77,6 +77,13 @@
           <span class="nav-label" data-i18n="nav.search">全局搜索</span>
         </button>
 
+        <button class="nav-item" data-page="retrieval" title="知识检索">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>
+          </span>
+          <span class="nav-label" data-i18n="nav.retrieval">检索</span>
+        </button>
+
         <div class="nav-group" data-nav-group="web_platforms">
           <button type="button" class="nav-group-toggle" data-group-toggle="web_platforms" aria-expanded="true">
             <span class="nav-group-label-text" data-i18n="nav.group.online">在线平台</span>
@@ -1029,6 +1036,145 @@
             <div id="global-view-body" class="markdown-body">
               <p class="muted" data-i18n="search.viewer_hint">点击任意平台搜索结果即可预览 Markdown 内容。</p>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 知识库薄检索层 -->
+      <section id="page-retrieval" class="page">
+        <div class="card retrieval-card">
+          <div class="card-header retrieval-card-head">
+            <div>
+              <h2 data-i18n="retrieval.index.title">索引状态与任务</h2>
+              <div id="retrieval-completeness-sub" class="muted small" data-i18n="retrieval.index.desc">增量切块 + SQLite BLOB 向量 + FTS5 全文索引</div>
+            </div>
+            <div class="retrieval-head-actions">
+              <span id="retrieval-completeness-badge" class="status-pill pending" data-i18n="retrieval.status.loading">加载中...</span>
+              <button id="btn-retrieval-refresh" type="button" class="btn btn-sm btn-secondary" data-i18n="retrieval.btn.refresh">刷新</button>
+            </div>
+          </div>
+
+          <div class="retrieval-metrics-grid">
+            <div class="retrieval-metric">
+              <span class="retrieval-metric-label" data-i18n="retrieval.metric.docs">文档（已索引 / 总数）</span>
+              <strong id="ret-stat-docs" class="retrieval-metric-val">0 / 0</strong>
+            </div>
+            <div class="retrieval-metric">
+              <span class="retrieval-metric-label" data-i18n="retrieval.metric.embedded">已嵌块数</span>
+              <strong id="ret-stat-embedded" class="retrieval-metric-val">0</strong>
+            </div>
+            <div class="retrieval-metric">
+              <span class="retrieval-metric-label" data-i18n="retrieval.metric.pending">待嵌块数</span>
+              <strong id="ret-stat-pending" class="retrieval-metric-val">0</strong>
+            </div>
+            <div class="retrieval-metric">
+              <span class="retrieval-metric-label" data-i18n="retrieval.metric.failed">失败块数</span>
+              <strong id="ret-stat-failed" class="retrieval-metric-val">0</strong>
+            </div>
+          </div>
+
+          <div class="retrieval-index-actions">
+            <button id="btn-retrieval-index-inc" type="button" class="btn btn-primary" data-i18n="retrieval.btn.index_inc">增量索引</button>
+            <button id="btn-retrieval-index-full" type="button" class="btn btn-secondary" data-i18n="retrieval.btn.index_full">全量重建</button>
+            <button id="btn-retrieval-index-stop" type="button" class="btn btn-danger" disabled data-i18n="retrieval.btn.stop">停止</button>
+          </div>
+
+          <div id="retrieval-job-box" class="retrieval-job-box hidden">
+            <div class="retrieval-job-meta">
+              <span id="ret-job-status" class="status-pill pending">-</span>
+              <span id="ret-job-progress-text" class="small muted">0 / 0</span>
+              <span id="ret-job-detail" class="small muted"></span>
+            </div>
+            <div class="retrieval-progress-track">
+              <div id="ret-job-progress-bar" class="retrieval-progress-bar" style="width:0%"></div>
+            </div>
+            <div id="ret-job-error" class="retrieval-error-banner hidden"></div>
+          </div>
+        </div>
+
+        <details id="retrieval-config-details" class="card retrieval-card">
+          <summary class="retrieval-config-summary">
+            <span data-i18n="retrieval.cfg.title">嵌入 Provider 配置</span>
+            <span id="ret-cfg-summary-badge" class="status-pill pending">-</span>
+          </summary>
+          <form id="form-retrieval-config" class="retrieval-config-form">
+            <div class="retrieval-config-grid">
+              <label class="field">
+                <span data-i18n="retrieval.cfg.provider">Provider</span>
+                <select id="ret-cfg-provider">
+                  <option value="gemini">Google Gemini</option>
+                </select>
+              </label>
+              <label class="field">
+                <span data-i18n="retrieval.cfg.model">嵌入模型</span>
+                <input type="text" id="ret-cfg-model" placeholder="gemini-embedding-001" required />
+              </label>
+              <label class="field">
+                <span data-i18n="retrieval.cfg.dim">输出维度（0=默认）</span>
+                <input type="number" id="ret-cfg-dim" min="0" max="3072" step="1" placeholder="768" />
+              </label>
+              <label class="field">
+                <span data-i18n="retrieval.cfg.base_url">API Base URL</span>
+                <input type="url" id="ret-cfg-base-url" placeholder="https://generativelanguage.googleapis.com/v1beta" />
+              </label>
+            </div>
+            <label class="field" style="margin-top:10px;">
+              <span data-i18n="retrieval.cfg.api_key">Gemini API Key（仅存本机数据库，不回显、不入日志）</span>
+              <div class="retrieval-key-row">
+                <input type="password" id="ret-cfg-api-key" data-i18n-placeholder="retrieval.cfg.api_key_ph" placeholder="输入新 Key；留空则保留现有 Key" autocomplete="new-password" />
+                <span id="ret-cfg-key-mask" class="small muted retrieval-key-mask"></span>
+              </div>
+            </label>
+            <div class="retrieval-config-actions">
+              <button type="submit" class="btn btn-primary" data-i18n="retrieval.btn.save_cfg">保存配置</button>
+              <button id="btn-retrieval-test-cfg" type="button" class="btn btn-secondary" data-i18n="retrieval.btn.test_cfg">测试连接</button>
+              <button id="btn-retrieval-clear-key" type="button" class="btn btn-danger" data-i18n="retrieval.btn.clear_key">清除 Key</button>
+            </div>
+            <div id="ret-cfg-feedback" class="small muted" style="margin-top:8px;"></div>
+          </form>
+        </details>
+
+        <div class="card retrieval-card">
+          <div class="card-header">
+            <h2 data-i18n="retrieval.query.title">混合检索（向量 + FTS5 · RRF）</h2>
+          </div>
+          <form id="form-retrieval-query" class="retrieval-query-form">
+            <input type="text" id="ret-query-input" class="retrieval-query-input" data-i18n-placeholder="retrieval.query.ph" placeholder="输入查询语句，返回最相关原文片段与出处..." />
+            <select id="ret-query-mode" title="检索模式">
+              <option value="hybrid" data-i18n="retrieval.mode.hybrid">混合 RRF</option>
+              <option value="fts" data-i18n="retrieval.mode.fts">仅全文 FTS5</option>
+              <option value="vector" data-i18n="retrieval.mode.vector">仅向量</option>
+            </select>
+            <select id="ret-query-platform" title="来源平台">
+              <option value="" data-i18n="common.all_platforms">全部平台</option>
+              <option value="gemini">Gemini</option>
+              <option value="ai_mode">Google AI Mode</option>
+              <option value="chatgpt">ChatGPT</option>
+              <option value="claude_web">Claude Web</option>
+              <option value="github">GitHub</option>
+              <option value="webdav">WebDAV</option>
+              <option value="web_fetch">Fetch</option>
+              <option value="files" data-i18n="platform.name.files">文件</option>
+              <option value="antigravity">Antigravity</option>
+              <option value="pi">Pi Agent</option>
+              <option value="claude_code">Claude Code</option>
+              <option value="grok">Grok CLI</option>
+              <option value="deepseek_dsh">DeepSeek DSH</option>
+              <option value="hermes">Hermes Agent</option>
+            </select>
+            <select id="ret-query-topk" title="Top K">
+              <option value="5">Top 5</option>
+              <option value="10">Top 10</option>
+              <option value="20">Top 20</option>
+            </select>
+            <button id="btn-retrieval-query" type="submit" class="btn btn-primary" data-i18n="retrieval.btn.search">检索</button>
+          </form>
+
+          <div id="ret-query-warning" class="retrieval-error-banner hidden"></div>
+          <div id="ret-query-meta" class="muted small retrieval-query-meta" data-i18n="retrieval.query.hint">只做检索返回原文片段与出处，不做问答生成。</div>
+
+          <div id="ret-results-list" class="retrieval-results-list">
+            <div class="empty-cell" data-i18n="retrieval.results.empty">输入查询开始检索</div>
           </div>
         </div>
       </section>

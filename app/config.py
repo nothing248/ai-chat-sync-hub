@@ -33,6 +33,11 @@ DEFAULT_SETTINGS = {
     "aimode_fetch_details": "true",
     "keepalive_enabled": "true",
     "keepalive_interval_minutes": "10",
+    "retrieval_provider": "gemini",
+    "retrieval_model": "gemini-embedding-001",
+    "retrieval_output_dim": "768",
+    "retrieval_base_url": "https://generativelanguage.googleapis.com/v1beta",
+    "retrieval_batch_size": "16",
 }
 
 

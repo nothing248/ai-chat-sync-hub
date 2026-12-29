@@ -10,6 +10,7 @@
     "cookie-guide": "使用引导",
     logs: "运行日志",
     search: "全局搜索",
+    retrieval: "知识检索",
     cli: "SSH 主机",
     privacy: "隐私说明",
   };
@@ -596,6 +597,7 @@
         await loadAccountsCacheOnly();
         await loadConversations({ reset: true });
       } else if (currentPage === "search") await loadGlobalSearch();
+      else if (currentPage === "retrieval") await loadRetrievalPage();
       else if (currentPage === "cli") await loadCliCenter();
       else if (currentPage === "storage") {
         await loadStorage();
@@ -4819,7 +4821,357 @@
     }
   });
 
+  // --- Thin Retrieval Layer ---
+  let retrievalPollTimer = null;
+  let retrievalLastQueryResult = null;
+  let retrievalLastStatus = null;
+
+  function retrievalErrText(code, fallback = "") {
+    if (code === "retrieval_no_api_key") return tr("retrieval.err.no_api_key", fallback || code);
+    if (code === "retrieval_invalid_api_key") return tr("retrieval.err.invalid_api_key", fallback || code);
+    if (code === "retrieval_rate_limited") return tr("retrieval.err.rate_limited", fallback || code);
+    if (code === "retrieval_network_error") return tr("retrieval.err.network_error", fallback || code);
+    return fallback || code || "";
+  }
+
+  function retrievalStatusBadgeClass(status) {
+    if (status === "completed" || status === "complete" || status === "configured") return "ok";
+    if (status === "running" || status === "partial" || status === "pending") return "pending";
+    return "failed";
+  }
+
+  function renderRetrievalStatus(data) {
+    retrievalLastStatus = data;
+    const docsEl = document.getElementById("ret-stat-docs");
+    const embEl = document.getElementById("ret-stat-embedded");
+    const pendEl = document.getElementById("ret-stat-pending");
+    const failEl = document.getElementById("ret-stat-failed");
+    if (docsEl) docsEl.textContent = `${data.indexed_docs || 0} / ${data.total_docs || 0}`;
+    if (embEl) embEl.textContent = String(data.embedded_chunks || 0);
+    if (pendEl) pendEl.textContent = String(data.pending_chunks || 0);
+    if (failEl) failEl.textContent = String(data.failed_chunks || 0);
+
+    const cfg = data.config || {};
+    const compBadge = document.getElementById("retrieval-completeness-badge");
+    if (compBadge) {
+      if (!cfg.has_api_key) {
+        compBadge.className = "status-pill failed";
+        compBadge.textContent = tr("retrieval.status.missing_key", "未配置 API Key");
+      } else if (data.active_job) {
+        compBadge.className = "status-pill pending";
+        compBadge.textContent = tr("retrieval.status.running", "运行中");
+      } else if (data.is_complete) {
+        compBadge.className = "status-pill ok";
+        compBadge.textContent = tr("retrieval.status.complete", "索引完整");
+      } else {
+        compBadge.className = "status-pill pending";
+        compBadge.textContent = tr("retrieval.status.incomplete", "未完成");
+      }
+    }
+
+    const cfgBadge = document.getElementById("ret-cfg-summary-badge");
+    if (cfgBadge) {
+      cfgBadge.className = `status-pill ${cfg.has_api_key ? "ok" : "failed"}`;
+      cfgBadge.textContent = cfg.has_api_key
+        ? `${tr("retrieval.status.configured", "已配置")} (${cfg.model || ""})`
+        : tr("retrieval.status.missing_key", "未配置 API Key");
+    }
+
+    const details = document.getElementById("retrieval-config-details");
+    if (details && !cfg.has_api_key && !details.dataset.userToggled) {
+      details.open = true;
+    }
+
+    const modelInput = document.getElementById("ret-cfg-model");
+    const dimInput = document.getElementById("ret-cfg-dim");
+    const baseInput = document.getElementById("ret-cfg-base-url");
+    const maskEl = document.getElementById("ret-cfg-key-mask");
+    if (modelInput && document.activeElement !== modelInput) modelInput.value = cfg.model || "gemini-embedding-001";
+    if (dimInput && document.activeElement !== dimInput) dimInput.value = String(cfg.output_dim ?? 768);
+    if (baseInput && document.activeElement !== baseInput) baseInput.value = cfg.base_url || "";
+    if (maskEl) maskEl.textContent = cfg.has_api_key ? cfg.api_key_masked : tr("retrieval.cfg.no_key", "未配置");
+
+    const stopBtn = document.getElementById("btn-retrieval-index-stop");
+    const incBtn = document.getElementById("btn-retrieval-index-inc");
+    const fullBtn = document.getElementById("btn-retrieval-index-full");
+    const running = Boolean(data.active_job);
+    if (stopBtn) stopBtn.disabled = !running;
+    if (incBtn) incBtn.disabled = running;
+    if (fullBtn) fullBtn.disabled = running;
+
+    const job = data.active_job || data.latest_job;
+    const jobBox = document.getElementById("retrieval-job-box");
+    if (jobBox) {
+      if (!job) {
+        jobBox.classList.add("hidden");
+      } else {
+        jobBox.classList.remove("hidden");
+        const jStatus = document.getElementById("ret-job-status");
+        const jText = document.getElementById("ret-job-progress-text");
+        const jDetail = document.getElementById("ret-job-detail");
+        const jBar = document.getElementById("ret-job-progress-bar");
+        const jErr = document.getElementById("ret-job-error");
+        const st = job.status || "pending";
+        if (jStatus) {
+          jStatus.className = `status-pill ${retrievalStatusBadgeClass(st)}`;
+          jStatus.textContent = tr(`retrieval.status.${st}`, st);
+        }
+        const total = Number(job.total_docs || 0);
+        const done = Number(job.processed_docs || 0);
+        const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : (st === "completed" ? 100 : 0);
+        if (jBar) jBar.style.width = `${pct}%`;
+        if (jText) {
+          jText.textContent = tr("retrieval.job.progress", "文档 {done}/{total} · 已嵌 {emb} · 跳过 {skip} · 失败 {fail}")
+            .replace("{done}", String(done))
+            .replace("{total}", String(total))
+            .replace("{emb}", String(job.embedded_chunks || 0))
+            .replace("{skip}", String(job.skipped_chunks || 0))
+            .replace("{fail}", String(job.failed_chunks || 0));
+        }
+        if (jDetail) jDetail.textContent = job.current_doc || "";
+        if (jErr) {
+          if (job.error_code || job.error_message) {
+            jErr.classList.remove("hidden");
+            jErr.textContent = `[${job.error_code || "error"}] ${retrievalErrText(job.error_code, job.error_message)}`;
+          } else {
+            jErr.classList.add("hidden");
+            jErr.textContent = "";
+          }
+        }
+      }
+    }
+
+    if (running) {
+      if (!retrievalPollTimer) {
+        retrievalPollTimer = setInterval(() => {
+          if (currentPage === "retrieval") {
+            loadRetrievalPage({ silent: true }).catch(() => {});
+          } else {
+            clearInterval(retrievalPollTimer);
+            retrievalPollTimer = null;
+          }
+        }, 1500);
+      }
+    } else if (retrievalPollTimer) {
+      clearInterval(retrievalPollTimer);
+      retrievalPollTimer = null;
+    }
+  }
+
+  async function loadRetrievalPage(opts = {}) {
+    const data = await api("/api/retrieval/status");
+    renderRetrievalStatus(data);
+    if (!opts.silent && retrievalLastQueryResult) {
+      renderRetrievalResults(retrievalLastQueryResult);
+    }
+  }
+
+  function renderRetrievalResults(res) {
+    retrievalLastQueryResult = res;
+    const warnEl = document.getElementById("ret-query-warning");
+    const metaEl = document.getElementById("ret-query-meta");
+    const listEl = document.getElementById("ret-results-list");
+    if (!listEl) return;
+
+    if (warnEl) {
+      if (res.degraded && res.warning_code) {
+        warnEl.classList.remove("hidden");
+        const reason = retrievalErrText(res.warning_code, res.warning_message);
+        warnEl.textContent = tr("retrieval.results.degraded", "已降级为仅全文检索：{reason}").replace("{reason}", reason);
+      } else {
+        warnEl.classList.add("hidden");
+        warnEl.textContent = "";
+      }
+    }
+    if (metaEl) {
+      metaEl.textContent = tr("retrieval.results.meta", "模式：{mode} · 耗时：{ms}ms · 返回 {total} 条（向量候选 {vec} / FTS 候选 {fts}）")
+        .replace("{mode}", res.mode_used || res.mode_requested || "hybrid")
+        .replace("{ms}", String(res.latency_ms ?? 0))
+        .replace("{total}", String(res.total ?? 0))
+        .replace("{vec}", String(res.vector_hit_count ?? 0))
+        .replace("{fts}", String(res.fts_hit_count ?? 0));
+    }
+
+    const items = res.results || [];
+    if (!items.length) {
+      listEl.innerHTML = `<div class="empty-cell">${esc(tr("retrieval.results.none", "未命中相关片段"))}</div>`;
+      return;
+    }
+
+    listEl.innerHTML = items
+      .map((it) => {
+        const plat = esc(it.platform || "");
+        const platLabel = esc(tr(`platform.name.${it.platform}`, PLATFORM_NAMES[it.platform] || it.platform || "-"));
+        const title = esc(it.title || it.cid || `#${it.conversation_id}`);
+        const heading = it.heading ? `<span>${esc(it.heading)}</span>` : "";
+        const chunkLbl = esc(tr("retrieval.results.chunk_label", "块 #{idx}").replace("{idx}", String(it.chunk_index ?? 0)));
+        const scoreBadges = [
+          `<span class="retrieval-score-chip">RRF ${Number(it.rrf_score ?? it.score ?? 0).toFixed(4)}</span>`,
+        ];
+        if (it.vector_score !== null && it.vector_score !== undefined) {
+          scoreBadges.push(`<span class="retrieval-score-chip">VEC ${Number(it.vector_score).toFixed(3)} (#${it.vector_rank})</span>`);
+        }
+        if (it.fts_rank !== null && it.fts_rank !== undefined) {
+          scoreBadges.push(`<span class="retrieval-score-chip">FTS #${it.fts_rank}</span>`);
+        }
+        const srcUrl = it.source_url || "";
+        const srcHtml = srcUrl.startsWith("http://") || srcUrl.startsWith("https://")
+          ? `<a class="retrieval-source-link" href="${esc(srcUrl)}" target="_blank" rel="noopener noreferrer">${esc(srcUrl)}</a>`
+          : `<span>${esc(it.file_path || srcUrl)}</span>`;
+        return `
+          <article class="retrieval-result-item">
+            <div class="retrieval-result-head">
+              <div class="retrieval-result-title">
+                <span class="platform-badge ${plat}">${platLabel}</span>
+                ${title}
+              </div>
+              <div class="retrieval-score-badges">${scoreBadges.join("")}</div>
+            </div>
+            <div class="retrieval-result-meta">
+              <span>${chunkLbl}</span>
+              ${heading}
+              ${srcHtml}
+            </div>
+            <pre class="retrieval-result-content">${esc(it.content || "")}</pre>
+          </article>
+        `;
+      })
+      .join("");
+  }
+
+  document.getElementById("retrieval-config-details")?.addEventListener("toggle", (e) => {
+    e.currentTarget.dataset.userToggled = "1";
+  });
+
+  document.getElementById("btn-retrieval-refresh")?.addEventListener("click", () => {
+    loadRetrievalPage().catch((err) => showToast(err.message, "err"));
+  });
+
+  document.getElementById("btn-retrieval-index-inc")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/retrieval/index/start", {
+        method: "POST",
+        body: JSON.stringify({ mode: "incremental", force_reembed: false }),
+      });
+      showToast(res.already_running ? tr("retrieval.msg.index_already_running", "已有索引任务正在运行") : tr("retrieval.msg.index_started", "索引任务已启动"), "ok");
+      await loadRetrievalPage();
+    } catch (err) {
+      const code = err.code || "";
+      showToast(retrievalErrText(code, err.message), "err");
+    }
+  });
+
+  document.getElementById("btn-retrieval-index-full")?.addEventListener("click", async () => {
+    if (!window.confirm(tr("retrieval.msg.confirm_full", "全量重建将重新计算全部文档块的嵌入向量，是否继续？"))) return;
+    try {
+      const res = await api("/api/retrieval/index/start", {
+        method: "POST",
+        body: JSON.stringify({ mode: "full", force_reembed: true }),
+      });
+      showToast(res.already_running ? tr("retrieval.msg.index_already_running", "已有索引任务正在运行") : tr("retrieval.msg.index_started", "索引任务已启动"), "ok");
+      await loadRetrievalPage();
+    } catch (err) {
+      showToast(retrievalErrText(err.code || "", err.message), "err");
+    }
+  });
+
+  document.getElementById("btn-retrieval-index-stop")?.addEventListener("click", async () => {
+    try {
+      await api("/api/retrieval/index/stop", { method: "POST" });
+      showToast(tr("retrieval.msg.stop_requested", "已请求停止索引任务"), "ok");
+      await loadRetrievalPage();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("form-retrieval-config")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fb = document.getElementById("ret-cfg-feedback");
+    const apiKeyInput = document.getElementById("ret-cfg-api-key");
+    const payload = {
+      provider: document.getElementById("ret-cfg-provider")?.value || "gemini",
+      model: (document.getElementById("ret-cfg-model")?.value || "").trim(),
+      output_dim: Number(document.getElementById("ret-cfg-dim")?.value || 0),
+      base_url: (document.getElementById("ret-cfg-base-url")?.value || "").trim(),
+    };
+    const keyVal = (apiKeyInput?.value || "").trim();
+    if (keyVal) payload.api_key = keyVal;
+    try {
+      await api("/api/retrieval/config", { method: "PUT", body: JSON.stringify(payload) });
+      if (apiKeyInput) apiKeyInput.value = "";
+      if (fb) fb.textContent = tr("retrieval.cfg.saved", "嵌入配置已保存");
+      showToast(tr("retrieval.cfg.saved", "嵌入配置已保存"), "ok");
+      await loadRetrievalPage();
+    } catch (err) {
+      if (fb) fb.textContent = err.message;
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("btn-retrieval-test-cfg")?.addEventListener("click", async () => {
+    const fb = document.getElementById("ret-cfg-feedback");
+    try {
+      const res = await api("/api/retrieval/config/test", { method: "POST" });
+      const msg = tr("retrieval.cfg.test_ok", "连接测试成功（维度：{dim}）").replace("{dim}", String(res.dim || 0));
+      if (fb) fb.textContent = msg;
+      showToast(msg, "ok");
+    } catch (err) {
+      const msg = retrievalErrText(err.code || "", err.message);
+      if (fb) fb.textContent = msg;
+      showToast(msg, "err");
+    }
+  });
+
+  document.getElementById("btn-retrieval-clear-key")?.addEventListener("click", async () => {
+    if (!window.confirm(tr("retrieval.msg.confirm_clear_key", "确定清除已保存的 Gemini API Key？"))) return;
+    try {
+      await api("/api/retrieval/config/api-key", { method: "DELETE" });
+      showToast(tr("retrieval.cfg.key_cleared", "API Key 已清除"), "ok");
+      await loadRetrievalPage();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("form-retrieval-query")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = (document.getElementById("ret-query-input")?.value || "").trim();
+    const mode = document.getElementById("ret-query-mode")?.value || "hybrid";
+    const platform = document.getElementById("ret-query-platform")?.value || "";
+    const topK = Number(document.getElementById("ret-query-topk")?.value || 5);
+    const btn = document.getElementById("btn-retrieval-query");
+    if (!q) return;
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api("/api/retrieval/query", {
+        method: "POST",
+        body: JSON.stringify({
+          query: q,
+          mode,
+          top_k: topK,
+          platforms: platform ? [platform] : [],
+        }),
+      });
+      renderRetrievalResults(res);
+    } catch (err) {
+      const msg = retrievalErrText(err.code || "", err.message);
+      const warnEl = document.getElementById("ret-query-warning");
+      if (warnEl) {
+        warnEl.classList.remove("hidden");
+        warnEl.textContent = msg;
+      }
+      showToast(msg, "err");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
   window.addEventListener("gsd:locale-change", () => {
+    if (currentPage === "retrieval") {
+      if (retrievalLastStatus) renderRetrievalStatus(retrievalLastStatus);
+      if (retrievalLastQueryResult) renderRetrievalResults(retrievalLastQueryResult);
+    }
     const runBtn = document.getElementById("btn-wf-run");
     if (runBtn) runBtn.textContent = wfBatchInFlight ? tr("wf.running", "抓取中...") : tr("wf.run_btn", "批量抓取并落盘");
     if (wfLastBatchResult) renderWfBatchResult(wfLastBatchResult);
