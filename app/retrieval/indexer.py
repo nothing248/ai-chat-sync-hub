@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import uuid
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +25,56 @@ from app.retrieval.embeddings import (
 _INDEX_LOCK = threading.Lock()
 _ACTIVE_JOB_ID: str | None = None
 _ACTIVE_THREAD: threading.Thread | None = None
+
+_ACTIVE_STATUSES = ("running", "waiting")
+
+DEFAULT_MAX_CONSECUTIVE_RATE_LIMITS = 5
+DEFAULT_BACKOFF_BASE_SECONDS = 15.0
+DEFAULT_BACKOFF_MAX_SECONDS = 120.0
+MAX_RETRY_AFTER_SECONDS = 300.0
+_STOP_POLL_STEP_SECONDS = 0.5
+
+
+def compute_backoff_seconds(
+    attempt: int,
+    retry_after_seconds: float | None = None,
+    *,
+    base_seconds: float = DEFAULT_BACKOFF_BASE_SECONDS,
+    max_seconds: float = DEFAULT_BACKOFF_MAX_SECONDS,
+) -> float:
+    """Compute wait duration for HTTP 429: honor Retry-After when present, else exponential backoff."""
+    if retry_after_seconds is not None:
+        return min(MAX_RETRY_AFTER_SECONDS, max(0.0, float(retry_after_seconds)))
+    exp = base_seconds * (2 ** max(0, int(attempt) - 1))
+    return min(max_seconds, max(0.0, float(exp)))
+
+
+def _future_ts_str(seconds: float) -> str:
+    target = datetime.now(timezone.utc) + timedelta(seconds=max(0.0, seconds))
+    return target.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _sleep_interruptible(
+    seconds: float,
+    job_id: str,
+    sleeper: Callable[[float], None] | None,
+) -> bool:
+    """Sleep for `seconds` while checking stop_requested. Returns True if interrupted by stop."""
+    if _is_stop_requested(job_id):
+        return True
+    if seconds <= 0:
+        return False
+    if sleeper is not None:
+        sleeper(seconds)
+        return _is_stop_requested(job_id)
+    remaining = float(seconds)
+    while remaining > 0:
+        step = min(remaining, _STOP_POLL_STEP_SECONDS)
+        time.sleep(step)
+        remaining -= step
+        if _is_stop_requested(job_id):
+            return True
+    return False
 
 
 def _upsert_fts(conn: Any, chunk_id: int, title: str, heading: str, content: str) -> None:
@@ -302,13 +355,27 @@ def _count_pending_chunks() -> int:
         )
 
 
-def _embed_chunk_batch(
+def _mark_chunks_failed(chunk_rows: list[dict[str, Any]], err_label: str) -> None:
+    ts = now_str()
+    with get_conn() as conn:
+        for r in chunk_rows:
+            conn.execute(
+                """
+                UPDATE retrieval_chunks
+                SET embedding_status = 'failed', embedding_error = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (err_label, ts, int(r["id"])),
+            )
+
+
+def _embed_chunk_batch_once(
     provider: EmbeddingProvider,
     chunk_rows: list[dict[str, Any]],
-) -> tuple[int, int, str, str]:
-    """Embed a batch of chunk rows. Returns (embedded_count, failed_count, err_code, err_msg)."""
+) -> tuple[bool, int, str, str, float | None]:
+    """Attempt one embedding call. Returns (ok, embedded_count, err_code, err_msg, retry_after_seconds)."""
     if not chunk_rows:
-        return 0, 0, "", ""
+        return True, 0, "", "", None
     texts = [
         "\n".join(p for p in (r["title"], r["heading"], r["content"]) if p).strip()
         for r in chunk_rows
@@ -317,42 +384,9 @@ def _embed_chunk_batch(
     try:
         vectors = provider.embed_texts(texts, task_type="RETRIEVAL_DOCUMENT")
     except EmbeddingError as exc:
-        with get_conn() as conn:
-            for r in chunk_rows:
-                conn.execute(
-                    """
-                    UPDATE retrieval_chunks
-                    SET embedding_status = 'failed', embedding_error = ?, updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (f"{exc.code}: {exc.message}", ts, int(r["id"])),
-                )
-        log_event(
-            "WARNING",
-            "retrieval",
-            f"Embedding batch failed ({exc.code}): {exc.message}",
-            event_code="retrieval_embed_failed",
-            event_params={
-                "provider": provider.provider_name,
-                "model": provider.model_name,
-                "code": exc.code,
-                "error": exc.message,
-            },
-        )
-        return 0, len(chunk_rows), exc.code, exc.message
+        return False, 0, exc.code, exc.message, exc.retry_after_seconds
     except Exception as exc:
-        msg = str(exc)[:240]
-        with get_conn() as conn:
-            for r in chunk_rows:
-                conn.execute(
-                    """
-                    UPDATE retrieval_chunks
-                    SET embedding_status = 'failed', embedding_error = ?, updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (f"retrieval_embed_error: {msg}", ts, int(r["id"])),
-                )
-        return 0, len(chunk_rows), "retrieval_embed_error", msg
+        return False, 0, "retrieval_embed_error", str(exc)[:240], None
 
     with get_conn() as conn:
         for r, vec in zip(chunk_rows, vectors):
@@ -366,7 +400,32 @@ def _embed_chunk_batch(
                 """,
                 (blob, provider.model_name, len(vec), ts, int(r["id"])),
             )
-    return len(chunk_rows), 0, "", ""
+    return True, len(chunk_rows), "", "", None
+
+
+def _embed_chunk_batch(
+    provider: EmbeddingProvider,
+    chunk_rows: list[dict[str, Any]],
+) -> tuple[int, int, str, str]:
+    """Embed a batch of chunk rows without retry. Returns (embedded_count, failed_count, err_code, err_msg)."""
+    ok, emb_count, ecode, emsg, _ = _embed_chunk_batch_once(provider, chunk_rows)
+    if ok:
+        return emb_count, 0, "", ""
+    _mark_chunks_failed(chunk_rows, f"{ecode}: {emsg}")
+    if ecode != "retrieval_embed_error":
+        log_event(
+            "WARNING",
+            "retrieval",
+            f"Embedding batch failed ({ecode}): {emsg}",
+            event_code="retrieval_embed_failed",
+            event_params={
+                "provider": provider.provider_name,
+                "model": provider.model_name,
+                "code": ecode,
+                "error": emsg,
+            },
+        )
+    return 0, len(chunk_rows), ecode, emsg
 
 
 def run_index_job(
@@ -376,19 +435,38 @@ def run_index_job(
     provider: EmbeddingProvider | None = None,
     job_id: str | None = None,
     platforms: list[str] | None = None,
+    sleeper: Callable[[float], None] | None = None,
+    clock: Callable[[], float] | None = None,
+    min_batch_interval_seconds: float | None = None,
+    max_consecutive_failures: int = DEFAULT_MAX_CONSECUTIVE_RATE_LIMITS,
+    backoff_base_seconds: float = DEFAULT_BACKOFF_BASE_SECONDS,
+    backoff_max_seconds: float = DEFAULT_BACKOFF_MAX_SECONDS,
 ) -> dict[str, Any]:
     """Execute an indexing job synchronously (used by background thread and unit tests)."""
     cfg = load_retrieval_config()
     eff_provider = provider or build_embedding_provider(cfg)
+    eff_interval = (
+        cfg.min_batch_interval_seconds
+        if min_batch_interval_seconds is None
+        else max(0.0, float(min_batch_interval_seconds))
+    )
+    eff_max_failures = max(1, int(max_consecutive_failures))
+    now_fn = clock or time.monotonic
     mode_norm = "full" if mode == "full" else "incremental"
     jid = job_id or _create_job(mode_norm, force_reembed, eff_provider.provider_name, eff_provider.model_name)
 
     log_event(
         "INFO",
         "retrieval",
-        f"Retrieval index job started: {jid} (mode={mode_norm})",
+        f"Retrieval index job started: {jid} (mode={mode_norm}, batch_size={cfg.batch_size}, min_interval={eff_interval:.1f}s)",
         event_code="retrieval_index_started",
-        event_params={"job_id": jid, "mode": mode_norm, "force": force_reembed},
+        event_params={
+            "job_id": jid,
+            "mode": mode_norm,
+            "force": force_reembed,
+            "batch_size": cfg.batch_size,
+            "min_interval_seconds": eff_interval,
+        },
     )
 
     deleted_docs = purge_deleted_documents()
@@ -428,9 +506,13 @@ def run_index_job(
     last_err_msg = ""
     stopped = False
     fatal_api_error = False
+    fatal_rate_limit = False
+    consecutive_failures = 0
+    last_request_ts: float | None = None
 
     def flush_batch(batch_ids: list[int]) -> None:
-        nonlocal embedded_chunks, failed_chunks, last_err_code, last_err_msg, fatal_api_error
+        nonlocal embedded_chunks, failed_chunks, last_err_code, last_err_msg
+        nonlocal fatal_api_error, fatal_rate_limit, stopped, consecutive_failures, last_request_ts
         if not batch_ids:
             return
         with get_conn() as conn:
@@ -442,14 +524,139 @@ def run_index_job(
                     batch_ids,
                 ).fetchall()
             ]
-        emb_ok, emb_fail, ecode, emsg = _embed_chunk_batch(eff_provider, rows)
-        embedded_chunks += emb_ok
-        failed_chunks += emb_fail
-        if ecode:
+        if not rows:
+            return
+
+        # 批次间最小间隔节流，适配免费层 TPM/RPM
+        if last_request_ts is not None and eff_interval > 0:
+            wait_needed = eff_interval - (now_fn() - last_request_ts)
+            if wait_needed > 0:
+                if _sleep_interruptible(wait_needed, jid, sleeper):
+                    stopped = True
+                    return
+
+        while True:
+            if _is_stop_requested(jid):
+                stopped = True
+                return
+
+            ok, emb_count, ecode, emsg, retry_after_sec = _embed_chunk_batch_once(eff_provider, rows)
+            last_request_ts = now_fn()
+
+            if ok:
+                embedded_chunks += emb_count
+                if consecutive_failures > 0:
+                    consecutive_failures = 0
+                    last_err_code = ""
+                    last_err_msg = ""
+                    _update_job(
+                        jid,
+                        status="running",
+                        consecutive_failures=0,
+                        retry_after_at="",
+                        error_code="",
+                        error_message="",
+                    )
+                return
+
+            if ecode == "retrieval_rate_limited":
+                consecutive_failures += 1
+                if consecutive_failures >= eff_max_failures:
+                    abort_msg = (
+                        f"Rate limit (HTTP 429) hit {consecutive_failures} consecutive times; "
+                        f"job aborted (threshold={eff_max_failures})"
+                    )
+                    _mark_chunks_failed(rows, f"retrieval_rate_limited: {emsg}")
+                    failed_chunks += len(rows)
+                    fatal_rate_limit = True
+                    last_err_code = "retrieval_rate_limit_aborted"
+                    last_err_msg = abort_msg
+                    _update_job(
+                        jid,
+                        consecutive_failures=consecutive_failures,
+                        retry_after_at="",
+                        failed_chunks=failed_chunks,
+                        error_code=last_err_code,
+                        error_message=last_err_msg,
+                    )
+                    log_event(
+                        "WARNING",
+                        "retrieval",
+                        abort_msg,
+                        event_code="retrieval_rate_limit_aborted",
+                        event_params={
+                            "job_id": jid,
+                            "provider": eff_provider.provider_name,
+                            "model": eff_provider.model_name,
+                            "attempts": consecutive_failures,
+                            "threshold": eff_max_failures,
+                            "failed_batch_size": len(rows),
+                        },
+                    )
+                    return
+
+                wait_sec = compute_backoff_seconds(
+                    consecutive_failures,
+                    retry_after_sec,
+                    base_seconds=backoff_base_seconds,
+                    max_seconds=backoff_max_seconds,
+                )
+                retry_at = _future_ts_str(wait_sec)
+                wait_msg = (
+                    f"Rate limit (HTTP 429); waiting {wait_sec:.0f}s before retry "
+                    f"({consecutive_failures}/{eff_max_failures})"
+                )
+                last_err_code = "retrieval_rate_limited"
+                last_err_msg = wait_msg
+                _update_job(
+                    jid,
+                    status="waiting",
+                    consecutive_failures=consecutive_failures,
+                    retry_after_at=retry_at,
+                    error_code=last_err_code,
+                    error_message=last_err_msg,
+                )
+                log_event(
+                    "WARNING",
+                    "retrieval",
+                    wait_msg,
+                    event_code="retrieval_rate_limited",
+                    event_params={
+                        "job_id": jid,
+                        "provider": eff_provider.provider_name,
+                        "model": eff_provider.model_name,
+                        "attempt": consecutive_failures,
+                        "max_attempts": eff_max_failures,
+                        "wait_seconds": round(wait_sec, 2),
+                        "retry_after_header": retry_after_sec,
+                    },
+                )
+                if _sleep_interruptible(wait_sec, jid, sleeper):
+                    stopped = True
+                    return
+                continue
+
+            # 非 429 错误：直接标记失败并退出当前批次重试
+            _mark_chunks_failed(rows, f"{ecode}: {emsg}")
+            failed_chunks += len(rows)
             last_err_code = ecode
             last_err_msg = emsg
+            if ecode != "retrieval_embed_error":
+                log_event(
+                    "WARNING",
+                    "retrieval",
+                    f"Embedding batch failed ({ecode}): {emsg}",
+                    event_code="retrieval_embed_failed",
+                    event_params={
+                        "provider": eff_provider.provider_name,
+                        "model": eff_provider.model_name,
+                        "code": ecode,
+                        "error": emsg,
+                    },
+                )
             if ecode in ("retrieval_no_api_key", "retrieval_invalid_api_key"):
                 fatal_api_error = True
+            return
 
     batch_size = cfg.batch_size
     for doc in docs:
@@ -516,7 +723,7 @@ def run_index_job(
                 force_reembed=(force_reembed and mode_norm == "full"),
             )
         skipped_chunks += reused
-        if not fatal_api_error:
+        if not fatal_api_error and not fatal_rate_limit:
             pending_embed_ids.extend(need_ids)
             while len(pending_embed_ids) >= batch_size:
                 if _is_stop_requested(jid):
@@ -525,7 +732,7 @@ def run_index_job(
                 chunk_slice = pending_embed_ids[:batch_size]
                 pending_embed_ids = pending_embed_ids[batch_size:]
                 flush_batch(chunk_slice)
-                if fatal_api_error:
+                if fatal_api_error or fatal_rate_limit or stopped:
                     break
         else:
             failed_chunks += len(need_ids)
@@ -539,19 +746,22 @@ def run_index_job(
             skipped_chunks=skipped_chunks,
             failed_chunks=failed_chunks,
             pending_chunks=_count_pending_chunks(),
+            consecutive_failures=consecutive_failures,
             error_code=last_err_code,
             error_message=last_err_msg,
         )
-        if stopped:
+        if stopped or fatal_rate_limit:
             break
 
-    if not stopped and not fatal_api_error and pending_embed_ids:
+    if not stopped and not fatal_api_error and not fatal_rate_limit and pending_embed_ids:
         flush_batch(pending_embed_ids)
         pending_embed_ids = []
 
     pending_total = _count_pending_chunks()
     if stopped:
         final_status = "stopped"
+    elif fatal_rate_limit:
+        final_status = "failed"
     elif fatal_api_error and embedded_chunks == 0:
         final_status = "failed"
     elif failed_chunks > 0:
@@ -570,6 +780,8 @@ def run_index_job(
         skipped_chunks=skipped_chunks,
         failed_chunks=failed_chunks,
         pending_chunks=pending_total,
+        consecutive_failures=consecutive_failures,
+        retry_after_at="",
         current_doc="",
         error_code=last_err_code,
         error_message=last_err_msg,
@@ -610,7 +822,7 @@ def start_index_job(*, mode: str = "incremental", force_reembed: bool = False) -
     with _INDEX_LOCK:
         if _ACTIVE_THREAD is not None and _ACTIVE_THREAD.is_alive() and _ACTIVE_JOB_ID:
             cur = get_job(_ACTIVE_JOB_ID)
-            if cur and cur.get("status") == "running":
+            if cur and cur.get("status") in _ACTIVE_STATUSES:
                 return {"already_running": True, "job": cur}
 
         cfg = load_retrieval_config()
@@ -656,7 +868,7 @@ def request_stop_index_job() -> dict[str, Any]:
     if not active_id:
         with get_conn() as conn:
             row = conn.execute(
-                "SELECT id FROM retrieval_index_jobs WHERE status = 'running' ORDER BY started_at DESC LIMIT 1"
+                "SELECT id FROM retrieval_index_jobs WHERE status IN ('running', 'waiting') ORDER BY started_at DESC LIMIT 1"
             ).fetchone()
             if row:
                 active_id = str(row["id"])
@@ -738,7 +950,7 @@ def get_retrieval_status() -> dict[str, Any]:
         ).fetchall()
 
     jobs = list_jobs(limit=5)
-    active_job = next((j for j in jobs if j.get("status") == "running"), None)
+    active_job = next((j for j in jobs if j.get("status") in _ACTIVE_STATUSES), None)
     latest_job = jobs[0] if jobs else None
     is_complete = (
         total_docs == indexed_docs

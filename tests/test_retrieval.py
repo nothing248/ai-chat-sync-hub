@@ -422,6 +422,233 @@ class RetrievalLayerTestCase(unittest.TestCase):
         self.assertEqual(report["hit_rate"], 1.0)
         self.assertIsNotNone(report["avg_rank_on_hits"])
 
+    def test_retry_after_parsing_and_default_throttle_config(self) -> None:
+        from datetime import datetime, timedelta, timezone
+        from email.utils import format_datetime
+
+        self.assertEqual(embeddings.DEFAULT_BATCH_SIZE, 20)
+        self.assertEqual(embeddings.DEFAULT_MIN_BATCH_INTERVAL_SECONDS, 20.0)
+        cfg = embeddings.load_retrieval_config()
+        self.assertEqual(cfg.batch_size, 20)
+        self.assertEqual(cfg.min_batch_interval_seconds, 20.0)
+
+        self.assertEqual(embeddings.parse_retry_after("12"), 12.0)
+        self.assertEqual(embeddings.parse_retry_after("3.5"), 3.5)
+        self.assertIsNone(embeddings.parse_retry_after("-5"))
+        self.assertIsNone(embeddings.parse_retry_after("not-a-date"))
+        future = datetime.now(timezone.utc) + timedelta(seconds=30)
+        parsed = embeddings.parse_retry_after(format_datetime(future, usegmt=True))
+        self.assertIsNotNone(parsed)
+        self.assertGreater(parsed, 15.0)
+        self.assertLessEqual(parsed, 31.0)
+
+        # Provider _map_http_error propagates Retry-After header
+        prov = embeddings.GeminiEmbeddingProvider(api_key="test-key")
+        err = prov._map_http_error(429, "quota exceeded", {"Retry-After": "9"})
+        self.assertEqual(err.code, "retrieval_rate_limited")
+        self.assertEqual(err.retry_after_seconds, 9.0)
+
+        # Config update validates interval
+        saved = embeddings.save_retrieval_config({"batch_size": 10, "min_batch_interval_seconds": 15})
+        self.assertEqual(saved["batch_size"], 10)
+        self.assertEqual(saved["min_batch_interval_seconds"], 15.0)
+        with self.assertRaises(ValueError):
+            embeddings.save_retrieval_config({"min_batch_interval_seconds": -1})
+
+    def test_rate_limit_exponential_backoff_retry_after_and_waiting_status(self) -> None:
+        self._add_doc(
+            account_id=2,
+            platform="webdav",
+            cid="rl-doc-1",
+            title="Rate Limit Recovery",
+            filename="rl1.md",
+            content="# Retry\n测试 429 指数退避与 Retry-After。\n",
+        )
+        delegate = FakeEmbedder(dim=32)
+        responses: list[float | None | str] = [None, None, 7.0, "ok"]
+
+        class FlakyRateLimitEmbedder:
+            provider_name = "gemini"
+            model_name = delegate.model_name
+            output_dim = delegate.output_dim
+
+            def __init__(self) -> None:
+                self.attempts = 0
+
+            def embed_texts(self, texts: list[str], *, task_type: str = "RETRIEVAL_DOCUMENT") -> list[list[float]]:
+                step = responses[self.attempts]
+                self.attempts += 1
+                if step == "ok":
+                    return delegate.embed_texts(texts, task_type=task_type)
+                raise embeddings.EmbeddingError(
+                    "retrieval_rate_limited",
+                    "HTTP 429",
+                    status_code=429,
+                    retry_after_seconds=step,
+                )
+
+        sleeps: list[float] = []
+        observed_statuses: list[dict] = []
+
+        def fake_sleeper(seconds: float) -> None:
+            sleeps.append(seconds)
+            st = indexer.get_retrieval_status()
+            active = st.get("active_job")
+            self.assertIsNotNone(active)
+            observed_statuses.append(dict(active))
+
+        embedder = FlakyRateLimitEmbedder()
+        job = indexer.run_index_job(
+            mode="incremental",
+            provider=embedder,
+            sleeper=fake_sleeper,
+            min_batch_interval_seconds=0.0,
+            backoff_base_seconds=15.0,
+            backoff_max_seconds=120.0,
+            max_consecutive_failures=5,
+        )
+
+        self.assertEqual(embedder.attempts, 4)
+        self.assertEqual(sleeps, [15.0, 30.0, 7.0])
+        self.assertEqual([s["status"] for s in observed_statuses], ["waiting", "waiting", "waiting"])
+        self.assertEqual([s["consecutive_failures"] for s in observed_statuses], [1, 2, 3])
+        self.assertTrue(all(s["retry_after_at"] for s in observed_statuses))
+        self.assertEqual(job["status"], "completed")
+        self.assertEqual(job["consecutive_failures"], 0)
+        self.assertEqual(job["embedded_chunks"], 1)
+        self.assertEqual(job["failed_chunks"], 0)
+        self.assertTrue(indexer.get_retrieval_status()["is_complete"])
+
+    def test_rate_limit_circuit_breaker_and_idempotent_rerun_only_failed(self) -> None:
+        embeddings.save_retrieval_config({"batch_size": 1})
+        for i in range(3):
+            self._add_doc(
+                account_id=2,
+                platform="webdav",
+                cid=f"cb-{i}",
+                title=f"CB Doc {i}",
+                filename=f"cb{i}.md",
+                content=f"# Doc {i}\n测试熔断与增量只补失败块 {i}。\n",
+            )
+        delegate = FakeEmbedder(dim=32)
+
+        class Always429AfterOneEmbedder:
+            provider_name = "gemini"
+            model_name = delegate.model_name
+            output_dim = delegate.output_dim
+
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def embed_texts(self, texts: list[str], *, task_type: str = "RETRIEVAL_DOCUMENT") -> list[list[float]]:
+                self.calls += 1
+                if self.calls == 1:
+                    return delegate.embed_texts(texts, task_type=task_type)
+                raise embeddings.EmbeddingError("retrieval_rate_limited", "HTTP 429", status_code=429)
+
+        sleeps: list[float] = []
+        flaky = Always429AfterOneEmbedder()
+        job1 = indexer.run_index_job(
+            mode="incremental",
+            provider=flaky,
+            sleeper=sleeps.append,
+            min_batch_interval_seconds=0.0,
+            backoff_base_seconds=15.0,
+            backoff_max_seconds=120.0,
+            max_consecutive_failures=5,
+        )
+
+        # 1 success + 5 consecutive 429s -> circuit breaker aborts job as failed
+        self.assertEqual(flaky.calls, 6)
+        self.assertEqual(sleeps, [15.0, 30.0, 60.0, 120.0])
+        self.assertEqual(job1["status"], "failed")
+        self.assertEqual(job1["error_code"], "retrieval_rate_limit_aborted")
+        self.assertEqual(job1["embedded_chunks"], 1)
+        self.assertEqual(job1["failed_chunks"], 1)
+        status1 = indexer.get_retrieval_status()
+        self.assertFalse(status1["is_complete"])
+        self.assertEqual(status1["failed_chunks"], 1)
+
+        # Rerun with healthy embedder: skips already-embedded doc 0, embeds only failed doc 1 + unvisited doc 2
+        healthy = FakeEmbedder(dim=32)
+        job2 = indexer.run_index_job(
+            mode="incremental",
+            provider=healthy,
+            sleeper=lambda _s: None,
+            min_batch_interval_seconds=0.0,
+        )
+        self.assertEqual(job2["status"], "completed")
+        self.assertEqual(job2["skipped_chunks"], 1)
+        self.assertEqual(job2["embedded_chunks"], 2)
+        self.assertEqual(job2["failed_chunks"], 0)
+        self.assertEqual(len(healthy.calls), 2)
+        self.assertTrue(indexer.get_retrieval_status()["is_complete"])
+
+    def test_batch_min_interval_throttling_and_stop_during_wait(self) -> None:
+        embeddings.save_retrieval_config({"batch_size": 1})
+        for i in range(2):
+            self._add_doc(
+                account_id=2,
+                platform="webdav",
+                cid=f"thr-{i}",
+                title=f"Throttle {i}",
+                filename=f"thr{i}.md",
+                content=f"# Throttle {i}\n测试批次间隔节流 {i}。\n",
+            )
+        clock_now = [100.0]
+        sleeps: list[float] = []
+
+        def fake_clock() -> float:
+            return clock_now[0]
+
+        def fake_sleeper(seconds: float) -> None:
+            sleeps.append(seconds)
+            clock_now[0] += seconds
+
+        embedder = FakeEmbedder(dim=32)
+        job = indexer.run_index_job(
+            mode="incremental",
+            provider=embedder,
+            clock=fake_clock,
+            sleeper=fake_sleeper,
+            min_batch_interval_seconds=20.0,
+        )
+        self.assertEqual(job["status"], "completed")
+        self.assertEqual(sleeps, [20.0])
+
+        # Stop requested while waiting for 429 backoff exits cleanly as stopped
+        self._add_doc(
+            account_id=2,
+            platform="webdav",
+            cid="stop-wait",
+            title="Stop Wait",
+            filename="sw.md",
+            content="# Stop\n测试等待期间停止。\n",
+        )
+        jid = indexer._create_job("incremental", False, "gemini", "gemini-embedding-001")
+
+        class Always429:
+            provider_name = "gemini"
+            model_name = "gemini-embedding-001"
+            output_dim = 32
+
+            def embed_texts(self, texts: list[str], *, task_type: str = "RETRIEVAL_DOCUMENT") -> list[list[float]]:
+                raise embeddings.EmbeddingError("retrieval_rate_limited", "HTTP 429", status_code=429)
+
+        def stop_on_sleep(_seconds: float) -> None:
+            indexer._update_job(jid, stop_requested=1)
+
+        stopped = indexer.run_index_job(
+            mode="incremental",
+            provider=Always429(),
+            job_id=jid,
+            sleeper=stop_on_sleep,
+            min_batch_interval_seconds=0.0,
+        )
+        self.assertEqual(stopped["status"], "stopped")
+        self.assertEqual(stopped["failed_chunks"], 0)
+        self.assertFalse(indexer.get_retrieval_status()["is_complete"])
+
 
 if __name__ == "__main__":
     unittest.main()

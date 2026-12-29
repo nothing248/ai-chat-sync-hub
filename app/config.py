@@ -37,7 +37,8 @@ DEFAULT_SETTINGS = {
     "retrieval_model": "gemini-embedding-001",
     "retrieval_output_dim": "768",
     "retrieval_base_url": "https://generativelanguage.googleapis.com/v1beta",
-    "retrieval_batch_size": "16",
+    "retrieval_batch_size": "20",
+    "retrieval_min_batch_interval_seconds": "20.0",
 }
 
 

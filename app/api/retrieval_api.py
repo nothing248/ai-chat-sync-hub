@@ -32,6 +32,7 @@ class RetrievalConfigUpdate(BaseModel):
     output_dim: int | None = None
     base_url: str | None = None
     batch_size: int | None = None
+    min_batch_interval_seconds: float | None = None
     api_key: str | None = None
 
 
