@@ -5051,6 +5051,7 @@
     try {
       const res = await api("/api/retrieval/index/start", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: "incremental", force_reembed: false }),
       });
       showToast(res.already_running ? tr("retrieval.msg.index_already_running", "已有索引任务正在运行") : tr("retrieval.msg.index_started", "索引任务已启动"), "ok");
@@ -5066,6 +5067,7 @@
     try {
       const res = await api("/api/retrieval/index/start", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: "full", force_reembed: true }),
       });
       showToast(res.already_running ? tr("retrieval.msg.index_already_running", "已有索引任务正在运行") : tr("retrieval.msg.index_started", "索引任务已启动"), "ok");
@@ -5146,6 +5148,7 @@
     try {
       const res = await api("/api/retrieval/query", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           query: q,
           mode,
