@@ -217,6 +217,50 @@ def init_db() -> None:
                 FOREIGN KEY(job_id) REFERENCES bookmark_import_jobs(id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS file_originals (
+                sha256 TEXT PRIMARY KEY,
+                ext TEXT NOT NULL DEFAULT '',
+                storage_rel_path TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                ref_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS file_versions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conversation_id INTEGER NOT NULL,
+                account_id INTEGER NOT NULL,
+                filename TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                ext TEXT NOT NULL DEFAULT '',
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                converted_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'success',
+                version_no INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS file_ingest_jobs (
+                id TEXT PRIMARY KEY,
+                account_id INTEGER NOT NULL,
+                account_name TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'running',
+                total_files INTEGER NOT NULL DEFAULT 0,
+                processed_files INTEGER NOT NULL DEFAULT 0,
+                added_count INTEGER NOT NULL DEFAULT 0,
+                updated_count INTEGER NOT NULL DEFAULT 0,
+                skipped_count INTEGER NOT NULL DEFAULT 0,
+                failed_count INTEGER NOT NULL DEFAULT 0,
+                deleted_conflict_count INTEGER NOT NULL DEFAULT 0,
+                current_file TEXT NOT NULL DEFAULT '',
+                stop_requested INTEGER NOT NULL DEFAULT 0,
+                results_json TEXT NOT NULL DEFAULT '[]',
+                started_at TEXT NOT NULL,
+                finished_at TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE
+            );
+
             CREATE INDEX IF NOT EXISTS idx_conv_account_date ON conversations(account_id, conv_date);
             CREATE INDEX IF NOT EXISTS idx_conv_cid ON conversations(cid);
             CREATE INDEX IF NOT EXISTS idx_sync_runs_started ON sync_runs(started_at DESC);
@@ -224,6 +268,9 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_bm_items_job ON bookmark_import_items(job_id);
             CREATE INDEX IF NOT EXISTS idx_bm_items_job_status ON bookmark_import_items(job_id, probe_status);
             CREATE INDEX IF NOT EXISTS idx_bm_items_job_folder ON bookmark_import_items(job_id, folder);
+            CREATE INDEX IF NOT EXISTS idx_file_versions_conv ON file_versions(conversation_id, version_no DESC);
+            CREATE INDEX IF NOT EXISTS idx_file_versions_sha ON file_versions(sha256);
+            CREATE INDEX IF NOT EXISTS idx_file_ingest_jobs_updated ON file_ingest_jobs(updated_at DESC);
             """
         )
         # 兼容旧库平滑迁移（幂等）

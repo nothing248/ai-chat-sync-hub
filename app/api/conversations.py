@@ -39,6 +39,12 @@ def is_conversation_complete(platform: str | None, extra_meta: str | None) -> bo
             return bool(meta.get("deepwiki_indexed"))
         except Exception:
             return False
+    if plat == "files":
+        try:
+            meta = json.loads(extra_meta or "{}")
+            return meta.get("conversion_status") == "success"
+        except Exception:
+            return False
     if plat != "ai_mode":
         return True
     try:
@@ -52,15 +58,19 @@ def completeness_where_clause(completeness: str | None) -> str:
     val = (completeness or "").strip().lower()
     if val == "complete":
         return (
-            "((c.platform NOT IN ('ai_mode', 'github')) "
+            "((c.platform NOT IN ('ai_mode', 'github', 'files')) "
             "OR (c.platform = 'ai_mode' AND c.extra_meta LIKE '%\"has_model_reply\": true%') "
-            "OR (c.platform = 'github' AND c.extra_meta LIKE '%\"deepwiki_indexed\": true%'))"
+            "OR (c.platform = 'github' AND c.extra_meta LIKE '%\"deepwiki_indexed\": true%') "
+            "OR (c.platform = 'files' AND c.extra_meta LIKE '%\"conversion_status\": \"success\"%'))"
         )
     if val == "incomplete":
         return (
             "((c.platform = 'ai_mode' AND (c.extra_meta IS NULL OR c.extra_meta NOT LIKE '%\"has_model_reply\": true%')) "
-            "OR (c.platform = 'github' AND (c.extra_meta IS NULL OR c.extra_meta NOT LIKE '%\"deepwiki_indexed\": true%')))"
+            "OR (c.platform = 'github' AND (c.extra_meta IS NULL OR c.extra_meta NOT LIKE '%\"deepwiki_indexed\": true%')) "
+            "OR (c.platform = 'files' AND (c.extra_meta IS NULL OR c.extra_meta NOT LIKE '%\"conversion_status\": \"success\"%')))"
         )
+    if val in ("failed", "empty", "pending", "success"):
+        return f"(c.platform = 'files' AND c.extra_meta LIKE '%\"conversion_status\": \"{val}\"%')"
     return ""
 
 SORT_COLUMN_MAP = {
@@ -160,6 +170,20 @@ def list_conversations(
                             d["deepwiki_url"] = str(m_obj["deepwiki_url"])
                     elif plat == "web_fetch":
                         d["wf_meta"] = _extract_webfetch_meta(m_obj)
+                    elif plat == "files":
+                        d["file_meta"] = {
+                            "original_filename": m_obj.get("original_filename", d["title"]),
+                            "format": m_obj.get("format", ""),
+                            "size_bytes": m_obj.get("size_bytes", 0),
+                            "sha256": m_obj.get("sha256", ""),
+                            "converted_at": m_obj.get("converted_at", ""),
+                            "conversion_status": m_obj.get("conversion_status", "success"),
+                            "error_code": m_obj.get("error_code", ""),
+                            "error_message": m_obj.get("error_message", ""),
+                            "version_no": m_obj.get("version_no", 1),
+                            "version_count": m_obj.get("version_count", 1),
+                            "from_zip": m_obj.get("from_zip", ""),
+                        }
             except Exception:
                 pass
         if rel_path:
@@ -225,6 +249,11 @@ def get_conversation_detail(conv_id: int):
                 (json.loads(row["extra_meta"] or "{}").get("deepwiki_url") or "")
                 if (row["platform"] if "platform" in row.keys() else "") == "github"
                 else ""
+            ),
+            "file_meta": (
+                json.loads(row["extra_meta"] or "{}")
+                if (row["platform"] if "platform" in row.keys() else "") == "files"
+                else None
             ),
             "first_synced_at": row["first_synced_at"],
             "last_synced_at": row["last_synced_at"],

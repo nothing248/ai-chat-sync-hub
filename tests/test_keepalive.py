@@ -514,6 +514,219 @@ class KeepaliveTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(by_acc["std-acc"]["reason"], "standard")
         self.assertEqual(by_acc["std-acc"]["has_psidrts"], "false")
 
+    def test_compute_google_session_fingerprint_stable_and_distinct(self) -> None:
+        base_a = [
+            {"name": "__Secure-1PSID", "value": "PSID_A", "domain": ".google.com", "path": "/", "secure": True},
+            {"name": "SID", "value": "SID_A", "domain": ".google.com", "path": "/", "secure": True},
+            {"name": "__Secure-1PSIDTS", "value": "TS_1", "domain": ".google.com", "path": "/", "secure": True},
+        ]
+        # Same account, rotated PSIDTS and extra cookies (simulating 54 vs 59 entries)
+        same_a_rotated = [
+            {"name": "__Secure-1PSID", "value": "PSID_A", "domain": "google.com", "path": "/", "secure": True},
+            {"name": "SID", "value": "SID_A", "domain": ".google.com", "path": "/", "secure": True},
+            {"name": "__Secure-1PSIDTS", "value": "TS_2", "domain": ".google.com", "path": "/", "secure": True},
+            {"name": "PREF", "value": "extra_pref", "domain": ".google.com", "path": "/", "secure": True},
+        ]
+        diff_b = [
+            {"name": "__Secure-1PSID", "value": "PSID_B", "domain": ".google.com", "path": "/", "secure": True},
+            {"name": "SID", "value": "SID_B", "domain": ".google.com", "path": "/", "secure": True},
+        ]
+        incomplete = [
+            {"name": "PREF", "value": "only_pref", "domain": ".google.com", "path": "/", "secure": True},
+        ]
+        fp_a1 = keepalive.compute_google_session_fingerprint(base_a)
+        fp_a2 = keepalive.compute_google_session_fingerprint(same_a_rotated)
+        fp_b = keepalive.compute_google_session_fingerprint(diff_b)
+        self.assertTrue(fp_a1)
+        self.assertEqual(fp_a1, fp_a2)
+        self.assertNotEqual(fp_a1, fp_b)
+        self.assertEqual(keepalive.compute_google_session_fingerprint(incomplete), "")
+
+    async def test_upload_same_google_session_shares_single_cookie_file(self) -> None:
+        from io import BytesIO
+
+        from fastapi import UploadFile
+
+        import app.api.accounts as accounts_api
+        import app.sync_engine as sync_engine
+
+        gemini_id = self._insert_account("gemini-safari", "gemini", "")
+        aimode_id = self._insert_account("aimode-safari", "ai_mode", "")
+
+        p1 = json.dumps(
+            [
+                {"name": "__Secure-1PSID", "value": "SHARED_PSID", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "SID", "value": "SHARED_SID", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "__Secure-1PSIDTS", "value": "TS_INIT", "domain": ".google.com", "path": "/", "secure": True},
+            ]
+        ).encode("utf-8")
+        p2 = json.dumps(
+            [
+                {"name": "__Secure-1PSID", "value": "SHARED_PSID", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "SID", "value": "SHARED_SID", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "__Secure-1PSIDTS", "value": "TS_INIT", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "PREF", "value": "EXTRA_ITEM", "domain": ".google.com", "path": "/", "secure": True},
+            ]
+        ).encode("utf-8")
+
+        orig_cookies_dir = sync_engine.COOKIES_DIR
+        sync_engine.COOKIES_DIR = self.cookies_dir
+        try:
+            r1 = await accounts_api.upload_cookie(gemini_id, file=UploadFile(filename="g.json", file=BytesIO(p1)))
+            r2 = await accounts_api.upload_cookie(aimode_id, file=UploadFile(filename="a.json", file=BytesIO(p2)))
+        finally:
+            sync_engine.COOKIES_DIR = orig_cookies_dir
+
+        self.assertTrue(r1["ok"])
+        self.assertFalse(r1["shared_cookie"])
+        self.assertTrue(r2["ok"])
+        self.assertTrue(r2["shared_cookie"])
+        self.assertEqual(r2["shared_with_accounts"], ["gemini-safari"])
+        self.assertNotIn("SHARED_PSID", json.dumps(r2, ensure_ascii=False))
+        self.assertNotIn("SHARED_SID", json.dumps(r2, ensure_ascii=False))
+
+        with app_db.get_conn() as conn:
+            rows = conn.execute("SELECT id, name, cookie_path FROM accounts WHERE id IN (?, ?) ORDER BY id", (gemini_id, aimode_id)).fetchall()
+        self.assertEqual(rows[0]["cookie_path"], rows[1]["cookie_path"])
+        shared_path = rows[0]["cookie_path"]
+        self.assertEqual(stat.S_IMODE(Path(shared_path).stat().st_mode), 0o600)
+        self.assertEqual(len(list(self.cookies_dir.glob("*.json"))), 1)
+
+        # Simulate two rotation rounds: handler must run only ONCE per round, both accounts stay valid
+        call_count = 0
+
+        def _make_round_session():
+            nonlocal call_count
+            call_count += 1
+            return _FakeSession(
+                post_resp=_FakeResponse(
+                    200,
+                    headers=_FakeHeaders(set_cookies=[f"__Secure-1PSIDTS=TS_ROUND_{call_count}; Domain=.google.com; Path=/; Secure"]),
+                ),
+                get_resps={
+                    "https://myaccount.google.com/": _FakeResponse(200, "ok"),
+                    "https://gemini.google.com/app": _FakeResponse(200, '{"SNlM0e":"tok"}'),
+                },
+            )
+
+        with (
+            patch.object(keepalive, "_create_google_session", AsyncMock(side_effect=lambda _c: (_make_round_session(), {}, "curl_cffi"))),
+            patch.object(keepalive.asyncio, "sleep", AsyncMock(return_value=None)),
+        ):
+            res_r1 = await keepalive.run_keepalive_once(min_interval_seconds=0)
+            res_r2 = await keepalive.run_keepalive_once(min_interval_seconds=0)
+
+        self.assertEqual(call_count, 2)  # exactly 1 call per round
+        self.assertEqual(len(res_r1), 1)
+        self.assertEqual(len(res_r2), 1)
+        self.assertTrue(res_r1[0]["psidts_rotated"])
+        self.assertTrue(res_r2[0]["psidts_rotated"])
+        with app_db.get_conn() as conn:
+            statuses = [r["cookie_status"] for r in conn.execute("SELECT cookie_status FROM accounts WHERE id IN (?, ?)", (gemini_id, aimode_id)).fetchall()]
+        self.assertEqual(statuses, ["valid", "valid"])
+
+    async def test_upload_different_google_accounts_not_merged(self) -> None:
+        from io import BytesIO
+
+        from fastapi import UploadFile
+
+        import app.api.accounts as accounts_api
+        import app.sync_engine as sync_engine
+
+        acc1 = self._insert_account("google-user-a", "gemini", "")
+        acc2 = self._insert_account("google-user-b", "ai_mode", "")
+
+        p1 = json.dumps(
+            [{"name": "__Secure-1PSID", "value": "USER_A_PSID", "domain": ".google.com", "path": "/", "secure": True}]
+        ).encode("utf-8")
+        p2 = json.dumps(
+            [{"name": "__Secure-1PSID", "value": "USER_B_PSID", "domain": ".google.com", "path": "/", "secure": True}]
+        ).encode("utf-8")
+
+        orig_cookies_dir = sync_engine.COOKIES_DIR
+        sync_engine.COOKIES_DIR = self.cookies_dir
+        try:
+            r1 = await accounts_api.upload_cookie(acc1, file=UploadFile(filename="a.json", file=BytesIO(p1)))
+            r2 = await accounts_api.upload_cookie(acc2, file=UploadFile(filename="b.json", file=BytesIO(p2)))
+        finally:
+            sync_engine.COOKIES_DIR = orig_cookies_dir
+
+        self.assertFalse(r1["shared_cookie"])
+        self.assertFalse(r2["shared_cookie"])
+        self.assertNotEqual(r1["session_fingerprint"], r2["session_fingerprint"])
+        with app_db.get_conn() as conn:
+            rows = conn.execute("SELECT cookie_path FROM accounts WHERE id IN (?, ?) ORDER BY id", (acc1, acc2)).fetchall()
+        self.assertNotEqual(rows[0]["cookie_path"], rows[1]["cookie_path"])
+
+    async def test_keepalive_dedups_legacy_duplicate_files_and_syncs_rotation(self) -> None:
+        cp1 = self._write_cookies(
+            "legacy_gemini.json",
+            [
+                {"name": "__Secure-1PSID", "value": "LEG_PSID", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "__Secure-1PSIDTS", "value": "LEG_TS_0", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "SIDCC", "value": "LEG_SIDCC_0", "domain": ".google.com", "path": "/", "secure": True},
+            ],
+        )
+        cp2 = self._write_cookies(
+            "legacy_aimode.json",
+            [
+                {"name": "__Secure-1PSID", "value": "LEG_PSID", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "__Secure-1PSIDTS", "value": "LEG_TS_0", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "SIDCC", "value": "LEG_SIDCC_0", "domain": ".google.com", "path": "/", "secure": True},
+                {"name": "PREF", "value": "extra", "domain": ".google.com", "path": "/", "secure": True},
+            ],
+        )
+        # Ensure distinct mtimes so primary selection is deterministic
+        os.utime(cp1, (1000, 1000))
+        os.utime(cp2, (2000, 2000))
+
+        acc1 = self._insert_account("legacy-g", "gemini", cp1)
+        acc2 = self._insert_account("legacy-a", "ai_mode", cp2)
+
+        call_count = 0
+
+        def _make_round_session():
+            nonlocal call_count
+            call_count += 1
+            return _FakeSession(
+                post_resp=_FakeResponse(
+                    200,
+                    headers=_FakeHeaders(
+                        set_cookies=[
+                            f"__Secure-1PSIDTS=LEG_TS_{call_count}; Domain=.google.com; Path=/; Secure",
+                            f"SIDCC=LEG_SIDCC_{call_count}; Domain=.google.com; Path=/; Secure",
+                        ]
+                    ),
+                ),
+                get_resps={
+                    "https://myaccount.google.com/": _FakeResponse(200, "ok"),
+                    "https://gemini.google.com/app": _FakeResponse(200, '{"SNlM0e":"tok"}'),
+                },
+            )
+
+        with (
+            patch.object(keepalive, "_create_google_session", AsyncMock(side_effect=lambda _c: (_make_round_session(), {}, "curl_cffi"))),
+            patch.object(keepalive.asyncio, "sleep", AsyncMock(return_value=None)),
+        ):
+            r1 = await keepalive.run_keepalive_once(min_interval_seconds=0)
+            r2 = await keepalive.run_keepalive_once(min_interval_seconds=0)
+
+        self.assertEqual(call_count, 2)  # 1 rotation per round, NOT 2
+        self.assertEqual(len(r1), 1)
+        self.assertEqual(r1[0]["deduped_files"], 2)
+        self.assertEqual(sorted(r2[0]["synced_peer_fields"]), ["SIDCC", "__Secure-1PSIDTS"])
+
+        # Both legacy files must hold the latest rotated values and keep 0o600
+        for p in (cp1, cp2):
+            self.assertEqual(stat.S_IMODE(Path(p).stat().st_mode), 0o600)
+            data = {c["name"]: c["value"] for c in json.loads(Path(p).read_text(encoding="utf-8"))}
+            self.assertEqual(data["__Secure-1PSIDTS"], "LEG_TS_2")
+            self.assertEqual(data["SIDCC"], "LEG_SIDCC_2")
+
+        with app_db.get_conn() as conn:
+            statuses = [r["cookie_status"] for r in conn.execute("SELECT cookie_status FROM accounts WHERE id IN (?, ?)", (acc1, acc2)).fetchall()]
+        self.assertEqual(statuses, ["valid", "valid"])
+
 
 if __name__ == "__main__":
     unittest.main()

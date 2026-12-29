@@ -9,14 +9,18 @@ This dashboard is **local-first with bring-your-own cookies**. All cookie files 
 3. **Verify domains**: Gemini / AI Mode requires `.google.com` cookies; ChatGPT requires `.chatgpt.com` cookies (including `__Secure-next-auth.session-token`).
 4. **Upload & check**: Open the platform's **Accounts** tab, click **Upload Cookie**, then click **Check**. Once the badge turns green (**Valid**), you can sync.
 
-> **Important note for Gemini / AI Mode (Chrome DBSC device-bound sessions)**: Modern Chrome may enable **DBSC (Device Bound Session Credentials)** for Google logins, adding `__Secure-1PSIDRTS` or `__Secure-3PSIDRTS` cookies. Refreshing these sessions requires a hardware/device-bound private key signature (`RotateBoundCookies`), which **server-side scripts cannot perform — sessions typically expire in ~1-2 hours**.
-> - **Recommended workaround**: Sign in to Google and export cookies using **Firefox** or another browser that does not enforce DBSC for this session.
-> - **How detection works**: On upload and keepalive, this dashboard checks **cookie names only** (never reading or logging cookie values) and displays an explicit warning if those names are present.
+> **Gemini / AI Mode export checklist (read before uploading)**:
+> - **Choose a browser by the "no PSIDRTS" criterion**: Use a browser session whose exported cookies do **not** contain `__Secure-1PSIDRTS` or `__Secure-3PSIDRTS` (for example **Safari** or **Firefox** without DBSC). If Chrome exports include `*PSIDRTS`, the session is bound via **DBSC (Device Bound Session Credentials)** and requires device-key signing (`RotateBoundCookies`), which **server-side scripts cannot perform — sessions typically expire in ~1-2 hours**.
+> - **Keep only the target Google account signed in**: Switching accounts inside Google's UI does not swap the core session cookies; server-side sync defaults to the **first signed-in account**.
+> - **Do not use Private / Incognito windows**: Private-window cookies are not persisted to disk, so local export scripts cannot read them.
+> - **Upload once per Google account**: Gemini and AI Mode share the same Google session cookie file (if you upload the same session twice, the dashboard automatically detects its SHA-256 fingerprint and reuses a single cookie file so rotation cannot invalidate one copy).
+> - **Verify account by synced count**: After the first sync, check the synced conversation count/titles to confirm you exported the intended Google account.
+> - **How DBSC detection works**: On upload and keepalive, this dashboard checks **cookie names only** (never reading or logging cookie values) and warns explicitly if `*PSIDRTS` is present.
 > - **Security note**: Disabling browser security features is **not recommended** as a default workaround. Manually disabling DBSC in Chrome weakens protection against session hijacking and carries security trade-offs.
 
 ### Method A: Browser Extension (Recommended)
 
-1. For Gemini / AI Mode, **prefer Firefox** and install the open-source **Cookie-Editor** extension (Chrome / Edge / Firefox work for ChatGPT / Claude Web).
+1. For Gemini / AI Mode, use a **browser session without `PSIDRTS`** (e.g., **Safari** or **Firefox**) and install the open-source **Cookie-Editor** extension (Safari / Chrome / Edge / Firefox work for ChatGPT / Claude Web).
 2. Open the signed-in tab for your target platform:
    - Gemini / AI Mode: `https://gemini.google.com/app` (AI Mode can reuse Gemini cookies)
    - ChatGPT: `https://chatgpt.com`

@@ -282,31 +282,84 @@ async def upload_cookie(account_id: int, file: UploadFile = File(...)):
     if len(raw) > 5 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="cookie 文件过大（限制 5MB）")
 
-    try:
-        cookie_path, count = save_cookie_file(row["name"], raw)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    import os
 
     from app.keepalive import (
         build_dbsc_warning_message,
+        compute_file_google_session_fingerprint,
+        compute_google_session_fingerprint,
         detect_google_dbsc_cookie_names,
         reset_keepalive_state,
     )
-
-    reset_keepalive_state(cookie_path)
+    from app.sync_engine import validate_cookie_payload
 
     platform = (row["platform"] if "platform" in row.keys() and row["platform"] else "gemini")
     dbsc_names: list[str] = []
+    session_fp = ""
+    shared_with_accounts: list[str] = []
+    cookie_path = ""
+    count = 0
+
     if platform in ("gemini", "ai_mode"):
         try:
-            payload_list = json.loads(raw.decode("utf-8"))
-            if isinstance(payload_list, list):
-                dbsc_names = detect_google_dbsc_cookie_names(payload_list)
-        except Exception:
-            dbsc_names = []
+            cleaned = validate_cookie_payload(raw)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        count = len(cleaned)
+        dbsc_names = detect_google_dbsc_cookie_names(cleaned)
+        session_fp = compute_google_session_fingerprint(cleaned)
+
+        # 单一事实源：若已有其他 Google 账号引用相同长周期会话指纹，直接共享同一 cookie_path
+        if session_fp:
+            with get_conn() as conn:
+                others = conn.execute(
+                    """
+                    SELECT id, name, cookie_path FROM accounts
+                    WHERE id != ? AND platform IN ('gemini', 'ai_mode') AND cookie_path != ''
+                    ORDER BY id ASC
+                    """,
+                    (account_id,),
+                ).fetchall()
+            matched_path = ""
+            for o in others:
+                op = o["cookie_path"]
+                if not op or not Path(op).exists():
+                    continue
+                if compute_file_google_session_fingerprint(op) == session_fp:
+                    if not matched_path:
+                        matched_path = op
+                    if op == matched_path:
+                        shared_with_accounts.append(o["name"])
+            if matched_path:
+                cookie_path = matched_path
+                p = Path(cookie_path)
+                tmp = p.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(cleaned, ensure_ascii=False, indent=2), encoding="utf-8")
+                os.chmod(tmp, 0o600)
+                tmp.replace(p)
+                try:
+                    os.chmod(p, 0o600)
+                except OSError:
+                    pass
+
+    if not cookie_path:
+        try:
+            cookie_path, count = save_cookie_file(row["name"], raw)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    reset_keepalive_state(cookie_path)
 
     has_psidrts = bool(dbsc_names)
-    cookie_msg = build_dbsc_warning_message(dbsc_names) if has_psidrts else "已上传，待检测"
+    shared_cookie = bool(shared_with_accounts)
+    if has_psidrts:
+        cookie_msg = build_dbsc_warning_message(dbsc_names)
+        if shared_cookie:
+            cookie_msg = f"已与 {', '.join(shared_with_accounts)} 共享同一 Google 会话；{cookie_msg}"
+    elif shared_cookie:
+        cookie_msg = f"已检测到与 {', '.join(shared_with_accounts)} 为同一 Google 会话，已共享 Cookie 文件，待检测"
+    else:
+        cookie_msg = "已上传，待检测"
 
     ts = now_str()
     with get_conn() as conn:
@@ -336,8 +389,23 @@ async def upload_cookie(account_id: int, file: UploadFile = File(...)):
         "cookie_count": count,
         "has_psidrts": has_psidrts,
         "dbsc_cookie_names": dbsc_names,
+        "shared_cookie": shared_cookie,
+        "shared_with_accounts": shared_with_accounts,
+        "session_fingerprint": session_fp[:12] if session_fp else "",
         "account": _public_account(updated, cnt),
     }
+    if shared_cookie:
+        log_event(
+            "INFO",
+            "accounts",
+            f"Account {row['name']} shares Google session fp={session_fp[:12]} with [{', '.join(shared_with_accounts)}]; reused single cookie file",
+            event_code="account_cookie_shared_session",
+            event_params={
+                "account": row["name"],
+                "shared_with": ", ".join(shared_with_accounts),
+                "fingerprint": session_fp[:12],
+            },
+        )
     if has_psidrts:
         joined = ",".join(dbsc_names)
         resp.update(

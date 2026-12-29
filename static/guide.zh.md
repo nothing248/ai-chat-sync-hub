@@ -9,14 +9,18 @@
 3. **核对目标域名**：Gemini / AI Mode 需含 `.google.com` 域；ChatGPT 需含 `.chatgpt.com` 域（至少含 `__Secure-next-auth.session-token`）。
 4. **上传并检测**：在对应平台「账号」页点击「传 Cookie」，上传完成后点击「检测」，显示绿色「有效」即可开始同步。
 
-> **Gemini / AI Mode 重要提示（Chrome DBSC 设备绑定）**：新版 Chrome 可能为 Google 登录态启用 **DBSC（Device Bound Session Credentials，设备绑定会话凭证）**，导出后的 Cookie 会包含 `__Secure-1PSIDRTS` 或 `__Secure-3PSIDRTS`。这类会话的刷新依赖原设备私钥签名（`RotateBoundCookies`），**服务器脚本无法完成长期保活，通常约 1-2 小时就会失效**。
-> - **推荐方案**：优先使用 **Firefox** 或其他未启用 DBSC 的浏览器重新登录 Google 并导出 Cookie。
-> - **如何检测**：本看板在上传与保活时**仅检查 Cookie 键名**（绝不读取或记录 Cookie 值），若检测到上述字段会在界面与日志中给出明确警告。
+> **Gemini / AI Mode 导出要点（必读）**：
+> - **按「无 PSIDRTS」判据选浏览器**：优先使用导出后**不含** `__Secure-1PSIDRTS` / `__Secure-3PSIDRTS` 的浏览器会话（如 **Safari、Firefox** 等非 DBSC 环境）。新版 Chrome 导出若含 `*PSIDRTS`，表示会话已被 DBSC（Device Bound Session Credentials）设备绑定，刷新需原设备私钥签名（`RotateBoundCookies`），**服务器脚本无法长期保活，通常约 1-2 小时失效**。
+> - **导出前浏览器只登录目标账号**：Google 多账号登录时，在页面里切换账号不会改变核心 Cookie，服务器同步默认会走**第一个登录账号**。
+> - **勿用无痕/隐身窗口导出**：无痕窗口 Cookie 不落盘，本地导出脚本通常读不到。
+> - **同一账号只需上传一次**：Gemini 与 AI Mode 共享同一份 Google 会话 Cookie（若重复上传同一会话，看板也会自动识别指纹并复用单一 Cookie 文件，避免双文件互相轮换导致一方失效）。
+> - **上传后核对同步条数**：完成首次同步后，请用同步到的对话条数与标题核验是否确实为目标 Google 账号。
+> - **如何检测 DBSC**：看板在上传与保活时**仅检查 Cookie 键名**（绝不读取或记录 Cookie 值），若检测到 `*PSIDRTS` 会给出明确警告。
 > - **安全提醒**：不建议为导出 Cookie 而关闭浏览器安全功能；即使手动禁用 Chrome DBSC，也会降低浏览器防会话盗用能力，存在明显安全代价，**非推荐方案**。
 
 ### 方式 A：浏览器扩展导出（推荐）
 
-1. Gemini / AI Mode **优先在 Firefox** 安装开源扩展 **Cookie-Editor**（ChatGPT / Claude Web 可用 Chrome / Edge / Firefox）。
+1. Gemini / AI Mode 优先在**导出结果不含 `PSIDRTS` 的浏览器**（如 **Safari / Firefox**）安装开源扩展 **Cookie-Editor**（ChatGPT / Claude Web 可用 Safari / Chrome / Edge / Firefox）。
 2. 分别打开已登录的目标标签页：
    - Gemini / AI Mode：`https://gemini.google.com/app`（AI Mode 可直接复用 Gemini Cookie）
    - ChatGPT：`https://chatgpt.com`

@@ -80,7 +80,7 @@
         <div class="nav-group" data-nav-group="web_platforms">
           <button type="button" class="nav-group-toggle" data-group-toggle="web_platforms" aria-expanded="true">
             <span class="nav-group-label-text" data-i18n="nav.group.online">在线平台</span>
-            <span class="nav-group-count">7</span>
+            <span class="nav-group-count">8</span>
             <span class="nav-group-chevron" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </span>
@@ -113,6 +113,10 @@
             <button class="nav-item nav-platform" data-enter-platform="web_fetch" title="Fetch">
               <span class="nav-platform-dot" style="background:#0d9488;" aria-hidden="true">⇣</span>
               <span class="nav-label">Fetch</span>
+            </button>
+            <button class="nav-item nav-platform" data-enter-platform="files" title="Files">
+              <span class="nav-platform-dot" style="background:#6366f1;" aria-hidden="true">F</span>
+              <span class="nav-label" data-i18n="platform.name.files">文件</span>
             </button>
           </div>
         </div>
@@ -422,6 +426,41 @@
           </div>
         </div>
 
+        <div id="files-accounts-panel" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2 id="files-form-title" data-i18n="files.acc.add_title">创建文件库实例</h2>
+              <span class="muted small" data-i18n="files.acc.add_sub">每个文件库实例独立去重，可创建多个实例分类管理本地文档</span>
+            </div>
+            <form id="form-files-account" class="inline-form">
+              <input type="text" id="files-acc-name" data-i18n-placeholder="files.acc.name_ph" placeholder="文件库名称（如 工作文档 / 电子书）" required maxlength="80" />
+              <input type="text" id="files-acc-email" data-i18n-placeholder="files.acc.note_ph" placeholder="备注（选填）" maxlength="120" />
+              <button type="submit" id="btn-files-acc-submit" class="btn btn-primary" data-i18n="files.acc.add_btn">添加文件库</button>
+              <button type="button" id="btn-files-acc-cancel" class="btn btn-secondary hidden" data-i18n="wf.acc.cancel_btn">取消编辑</button>
+            </form>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="files.acc.list_title">文件库列表</h2>
+              <span id="files-accounts-count" class="muted small"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th data-i18n="wf.th.name">名称</th>
+                    <th data-i18n="files.th.note">备注</th>
+                    <th data-i18n="wf.th.enabled">启用</th>
+                    <th data-i18n="files.th.file_count">文件数</th>
+                    <th data-i18n="files.th.last_ingest">最近摄入</th>
+                    <th data-i18n="th.actions">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="files-accounts-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
         <div id="wf-accounts-panel" class="hidden">
           <div class="card">
             <div class="card-header">
@@ -557,6 +596,95 @@
 
       <!-- 3. 同步管理 -->
       <section id="page-sync" class="page">
+        <div id="files-sync-panel" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="files.sync.upload_title">批量上传文件（MarkItDown 转 Markdown）</h2>
+              <span class="muted small" data-i18n="files.sync.upload_sub">支持 PDF / DOCX / PPTX / XLSX / CSV / JSON / XML / EPUB / HTML / ZIP；图片与音频标记为待处理</span>
+            </div>
+            <div class="inline-form" style="margin-bottom:12px;">
+              <label class="field" style="min-width:180px; max-width:320px; flex:1;">
+                <span data-i18n="files.sync.target_lib">目标文件库</span>
+                <select id="files-target-account"></select>
+              </label>
+              <button type="button" id="btn-files-goto-accounts" class="btn btn-secondary" data-i18n="files.sync.manage_libs">管理文件库</button>
+            </div>
+            <div id="files-dropzone" class="files-dropzone" tabindex="0" role="button" aria-label="Upload files">
+              <div class="files-dropzone-icon" aria-hidden="true">📄</div>
+              <div class="files-dropzone-title" data-i18n="files.sync.drop_title">拖拽文件到此处，或点击选择多个文件</div>
+              <div id="files-dropzone-hint" class="muted small" data-i18n="files.sync.drop_hint">单次可上传多个文件，自动连续处理；ZIP 内含多个文件将逐个入库</div>
+              <input type="file" id="files-upload-input" class="sr-only-file" multiple />
+            </div>
+            <div id="files-selected-list" class="files-selected-list hidden"></div>
+            <div class="inline-form" style="margin-top:12px;">
+              <button type="button" id="btn-files-start-upload" class="btn btn-primary" disabled data-i18n="files.sync.start_btn">开始上传并转换</button>
+              <button type="button" id="btn-files-clear-queue" class="btn btn-secondary hidden" data-i18n="files.sync.clear_btn">清空待传列表</button>
+              <span id="files-upload-hint" class="muted small"></span>
+            </div>
+          </div>
+
+          <div id="files-job-status-card" class="card files-job-card hidden">
+            <div class="card-header">
+              <h2 id="files-job-title" data-i18n="files.job.title">摄入任务状态</h2>
+              <div class="inline-form" style="gap:8px;">
+                <span id="files-job-badge" class="status-pill"></span>
+                <button type="button" id="btn-files-job-stop" class="btn btn-sm btn-danger hidden" data-i18n="files.job.stop_btn">停止</button>
+              </div>
+            </div>
+            <div class="files-progress-wrap">
+              <div class="files-progress-bar">
+                <div id="files-progress-fill" class="files-progress-fill" style="width:0%"></div>
+              </div>
+              <div id="files-progress-text" class="muted small"></div>
+            </div>
+            <div id="files-job-counters" class="files-counters">
+              <span class="files-counter files-c-added"><span data-i18n="files.stat.added">新增</span>: <strong id="files-cnt-added">0</strong></span>
+              <span class="files-counter files-c-updated"><span data-i18n="files.stat.updated">更新</span>: <strong id="files-cnt-updated">0</strong></span>
+              <span class="files-counter files-c-skipped"><span data-i18n="files.stat.skipped">已存在跳过</span>: <strong id="files-cnt-skipped">0</strong></span>
+              <span class="files-counter files-c-conflict"><span data-i18n="files.stat.conflict">曾删除待确认</span>: <strong id="files-cnt-conflict">0</strong></span>
+              <span class="files-counter files-c-failed"><span data-i18n="files.stat.failed">失败</span>: <strong id="files-cnt-failed">0</strong></span>
+            </div>
+            <div id="files-results-wrap" class="table-wrap hidden" style="margin-top:12px;">
+              <table class="table files-results-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="files.th.filename">文件名</th>
+                    <th data-i18n="files.th.outcome">结果分类</th>
+                    <th data-i18n="files.th.conv_status">转换状态</th>
+                    <th data-i18n="files.th.detail">说明</th>
+                    <th data-i18n="th.actions">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="files-results-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="files.cfg.title">上传与 ZIP 安全限制</h2>
+            </div>
+            <form id="form-files-settings" class="inline-form">
+              <label class="field" style="min-width:120px; max-width:170px;">
+                <span data-i18n="files.cfg.max_upload_mb">单文件上限 (MB)</span>
+                <input type="number" id="files-cfg-max-upload" min="1" max="500" value="50" required />
+              </label>
+              <label class="field" style="min-width:120px; max-width:170px;">
+                <span data-i18n="files.cfg.zip_max_files">ZIP 最大文件数</span>
+                <input type="number" id="files-cfg-zip-files" min="1" max="2000" value="200" required />
+              </label>
+              <label class="field" style="min-width:120px; max-width:170px;">
+                <span data-i18n="files.cfg.zip_single_mb">ZIP 单文件上限 (MB)</span>
+                <input type="number" id="files-cfg-zip-single" min="1" max="200" value="20" required />
+              </label>
+              <label class="field" style="min-width:120px; max-width:170px;">
+                <span data-i18n="files.cfg.zip_total_mb">ZIP 总大小上限 (MB)</span>
+                <input type="number" id="files-cfg-zip-total" min="1" max="1000" value="100" required />
+              </label>
+              <button type="submit" id="btn-files-save-settings" class="btn btn-secondary" data-i18n="files.cfg.save_btn">保存限制</button>
+            </form>
+          </div>
+        </div>
         <div id="wf-sync-panel" class="hidden">
           <div class="card">
             <div class="card-header">
@@ -856,6 +984,7 @@
               <option value="github">GitHub</option>
               <option value="webdav">WebDAV</option>
               <option value="web_fetch">Fetch</option>
+              <option value="files" data-i18n="platform.name.files">文件</option>
             </select>
             <select id="global-search-completeness" title="完整性筛选">
               <option value="" data-i18n="filter.all_comp">全部完整性</option>
@@ -979,6 +1108,7 @@
               <option value="github">GitHub</option>
               <option value="webdav">WebDAV</option>
               <option value="web_fetch">Fetch</option>
+              <option value="files" data-i18n="platform.name.files">文件</option>
             </select>
             <select id="purge-scope-account" class="hidden">
               <option value="" data-i18n="accounts.pick_target">选择目标账号</option>

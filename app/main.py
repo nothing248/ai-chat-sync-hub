@@ -16,6 +16,7 @@ from app.api import (
     backup,
     cli_sync,
     conversations,
+    files_api,
     github_api,
     guide,
     logs,
@@ -124,6 +125,7 @@ app.include_router(github_api.router)
 app.include_router(webdav_api.router)
 app.include_router(webdav_server.router)
 app.include_router(web_fetch_api.router)
+app.include_router(files_api.router)
 app.include_router(cli_sync.router)
 app.include_router(search.router)
 app.include_router(accounts.router)

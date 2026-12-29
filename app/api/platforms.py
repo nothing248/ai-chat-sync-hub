@@ -250,6 +250,11 @@ def list_platforms():
                     "SELECT COUNT(*) FROM conversations WHERE platform = ? AND (deleted_at IS NULL OR deleted_at = '') AND extra_meta LIKE '%\"has_model_reply\": true%'",
                     (pid,),
                 ).fetchone()[0]
+            elif pid == "files":
+                complete_count = conn.execute(
+                    "SELECT COUNT(*) FROM conversations WHERE platform = ? AND (deleted_at IS NULL OR deleted_at = '') AND extra_meta LIKE '%\"conversion_status\": \"success\"%'",
+                    (pid,),
+                ).fetchone()[0]
             else:
                 complete_count = conv_total
             incomplete_count = max(0, conv_total - complete_count)
