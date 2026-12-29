@@ -32,7 +32,7 @@ DEFAULT_SETTINGS = {
     "aimode_delay_seconds": "2.5",
     "aimode_fetch_details": "true",
     "keepalive_enabled": "true",
-    "keepalive_interval_minutes": "30",
+    "keepalive_interval_minutes": "10",
 }
 
 

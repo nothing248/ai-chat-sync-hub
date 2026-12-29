@@ -90,6 +90,10 @@ def _last_ts_key(cookie_path: str) -> str:
     return f"keepalive_last_{_path_hash(cookie_path)}"
 
 
+def _alert_key(cookie_path: str) -> str:
+    return f"keepalive_alerted_{_path_hash(cookie_path)}"
+
+
 def _get_fail_count(cookie_path: str) -> int:
     settings = get_all_settings()
     try:
@@ -115,15 +119,65 @@ def _set_last_ts(cookie_path: str, ts: float) -> None:
     set_settings({_last_ts_key(cookie_path): str(ts)})
 
 
+def _is_alerted(cookie_path: str) -> bool:
+    settings = get_all_settings()
+    return settings.get(_alert_key(cookie_path), "0") == "1"
+
+
+def _set_alerted(cookie_path: str, alerted: bool) -> None:
+    set_settings({_alert_key(cookie_path): "1" if alerted else "0"})
+
+
 def reset_keepalive_state(cookie_path: str) -> None:
-    """上传新 Cookie 后立即清零该路径的失败计数与冷却时间戳。"""
+    """上传新 Cookie 后立即清零该路径的失败计数、冷却时间戳与告警去重状态。"""
     if not cookie_path:
         return
     _consecutive_failures.pop(cookie_path, None)
     set_settings({
         _fail_key(cookie_path): "0",
         _last_ts_key(cookie_path): "0",
+        _alert_key(cookie_path): "0",
     })
+
+
+def _normalize_cookie_domain(domain: str | None, provider: str = "google") -> str:
+    """规范化 Cookie 域（小写；Google 根域 google.com 统一归并至 .google.com）。"""
+    dom = str(domain or "").strip().lower()
+    if provider == "google" and dom == "google.com":
+        return ".google.com"
+    return dom
+
+
+def _build_deduped_google_cookies(cookie_data: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """按 (name, 规范域, path) 对 Google Cookie 去重，防止同时向 Google 发送新旧同名 Cookie。
+
+    - google.com 与 .google.com 合并为 .google.com（保留最新条目）。
+    - .google.com.sg / .google.com.hk / accounts.google.com 等独立域完整保留。
+    """
+    deduped: list[dict[str, Any]] = []
+    index: dict[tuple[str, str, str], int] = {}
+    for c in cookie_data:
+        if not isinstance(c, dict):
+            continue
+        name = str(c.get("name") or "").strip()
+        if not name or c.get("value") is None:
+            continue
+        dom = _normalize_cookie_domain(c.get("domain"), provider="google")
+        path = str(c.get("path") or "/").strip() or "/"
+        entry = {
+            "name": name,
+            "value": str(c.get("value")),
+            "domain": dom,
+            "path": path,
+            "secure": bool(c.get("secure", False)),
+        }
+        key = (name, dom, path)
+        if key in index:
+            deduped[index[key]] = entry
+        else:
+            index[key] = len(deduped)
+            deduped.append(entry)
+    return deduped
 
 
 def _extract_set_cookie_headers(headers: Any) -> list[str]:
@@ -162,6 +216,7 @@ def persist_set_cookies(
         return []
 
     allow_names = PROVIDER_ROTATABLE_COOKIES.get(provider, ROTATABLE_COOKIE_NAMES)
+    default_dom_norm = _normalize_cookie_domain(default_domain, provider=provider)
     updates: list[dict[str, Any]] = []
     for sc in raw_list:
         parts = [seg.strip() for seg in sc.split(";")]
@@ -171,15 +226,20 @@ def persist_set_cookies(
         name = name.strip()
         if name not in allow_names or not value or value.lower() == "deleted":
             continue
-        domain = default_domain
+        domain = default_dom_norm
         path = "/"
-        secure = True
+        secure = False
         for attr in parts[1:]:
             al = attr.lower()
             if al.startswith("domain="):
-                domain = attr.split("=", 1)[1].strip() or default_domain
+                raw_dom = attr.split("=", 1)[1].strip()
+                domain = _normalize_cookie_domain(raw_dom, provider=provider) if raw_dom else default_dom_norm
             elif al.startswith("path="):
                 path = attr.split("=", 1)[1].strip() or "/"
+            elif al == "secure":
+                secure = True
+        if name.startswith("__Secure-") or name.startswith("__Host-"):
+            secure = True
         updates.append({"name": name, "value": value, "domain": domain, "path": path, "secure": secure})
 
     if not updates:
@@ -193,31 +253,52 @@ def persist_set_cookies(
         return []
 
     changed_names: list[str] = []
-    index = {
-        (c.get("name"), str(c.get("domain") or "").lower(), c.get("path", "/") or "/"): i
-        for i, c in enumerate(existing)
-        if isinstance(c, dict)
-    }
+    merged: list[dict[str, Any]] = []
+    index: dict[tuple[str, str, str], int] = {}
+    dedup_changed = False
+
+    # 先按规范化 (name, domain, path) 归并既有条目，消除 google.com / .google.com 等历史重复
+    for item in existing:
+        if not isinstance(item, dict):
+            continue
+        raw_name = item.get("name")
+        dom_norm = _normalize_cookie_domain(item.get("domain"), provider=provider)
+        path_norm = str(item.get("path") or "/").strip() or "/"
+        key = (raw_name, dom_norm, path_norm)
+        norm_item = {**item, "domain": dom_norm, "path": path_norm}
+        if key in index:
+            # 仅当待更新白名单存在历史重复时合并，避免无关 Cookie 被改动
+            if raw_name in allow_names:
+                merged[index[key]] = norm_item
+                dedup_changed = True
+                continue
+        if provider == "google" and raw_name in allow_names and item.get("domain") != dom_norm:
+            dedup_changed = True
+        index[key] = len(merged)
+        merged.append(norm_item)
+
     for u in updates:
-        dom_norm = str(u["domain"] or "").lower()
-        path_norm = u["path"] or "/"
+        dom_norm = _normalize_cookie_domain(u["domain"], provider=provider)
+        path_norm = str(u["path"] or "/").strip() or "/"
         key = (u["name"], dom_norm, path_norm)
         if key in index:
-            if existing[index[key]].get("value") != u["value"]:
-                existing[index[key]]["value"] = u["value"]
-                existing[index[key]]["secure"] = u["secure"]
-                existing[index[key]]["domain"] = dom_norm
-                existing[index[key]]["path"] = path_norm
+            cur = merged[index[key]]
+            if cur.get("value") != u["value"] or cur.get("domain") != dom_norm or cur.get("path") != path_norm:
+                cur["value"] = u["value"]
+                cur["secure"] = bool(u["secure"] or cur.get("secure", False))
+                cur["domain"] = dom_norm
+                cur["path"] = path_norm
                 changed_names.append(u["name"])
         else:
-            existing.append({**u, "domain": dom_norm, "path": path_norm})
+            index[key] = len(merged)
+            merged.append({**u, "domain": dom_norm, "path": path_norm})
             changed_names.append(u["name"])
 
-    if not changed_names:
+    if not changed_names and not dedup_changed:
         return []
 
     tmp = p.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
     os.chmod(tmp, 0o600)
     tmp.replace(p)
     try:
@@ -227,103 +308,197 @@ def persist_set_cookies(
     return changed_names
 
 
+async def _create_google_session(deduped_cookies: list[dict[str, Any]]) -> tuple[Any, dict[str, str], str]:
+    """创建 Google 保活 HTTP 会话（优先 curl_cffi 浏览器指纹，回退 httpx）。"""
+    rc_base_headers = {
+        "Content-Type": "application/json",
+        "Origin": "https://accounts.google.com",
+        "Referer": "https://accounts.google.com/",
+        "Sec-Fetch-Site": "same-origin",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Dest": "empty",
+    }
+    try:
+        from curl_cffi.requests import AsyncSession, Cookies
+
+        cffi_jar = Cookies()
+        for c in deduped_cookies:
+            cffi_jar.set(
+                c["name"],
+                c["value"],
+                domain=c["domain"],
+                path=c["path"],
+                secure=bool(c.get("secure", False)),
+            )
+        session = AsyncSession(
+            cookies=cffi_jar,
+            impersonate="chrome",
+            timeout=25,
+            allow_redirects=False,
+        )
+        return session, rc_base_headers, "curl_cffi"
+    except Exception:
+        httpx_jar = httpx.Cookies()
+        for c in deduped_cookies:
+            httpx_jar.set(
+                c["name"],
+                c["value"],
+                domain=c["domain"],
+                path=c["path"],
+            )
+        session = httpx.AsyncClient(
+            cookies=httpx_jar,
+            headers=KEEPALIVE_HEADERS,
+            timeout=25,
+            follow_redirects=False,
+        )
+        return session, {**KEEPALIVE_HEADERS, **rc_base_headers}, "httpx"
+
+
+def _evaluate_google_probe(myacc_valid: bool | None, gemini_valid: bool | None) -> str:
+    """双重探活结果判定（消除仅凭 myaccount=200 即判 valid 的假阳性）。
+
+    - valid: gemini 页面检测到 SNlM0e，且 myaccount 未重定向失效。
+    - invalid: myaccount 重定向 /intro（或 ServiceLogin）且 gemini 页面明确无 SNlM0e。
+    - error: 其余不确定/部分异常场景（不误报 invalid，也不假阳性清零失败计数）。
+    """
+    if gemini_valid is True and myacc_valid is not False:
+        return "valid"
+    if myacc_valid is False and gemini_valid is False:
+        return "invalid"
+    return "error"
+
+
 async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
     """Google（Gemini / AI Mode）保活：RotateCookies + 双重探活（myaccount + gemini SNlM0e）。"""
     from app.sync_engine import load_cookie_data_and_jar
 
     try:
-        _, jar = load_cookie_data_and_jar(cookie_path)
+        cookie_data, _ = load_cookie_data_and_jar(cookie_path)
     except Exception as exc:
-        return {"ok": False, "status": "missing", "rotated": [], "message": f"读取 Cookie 失败: {exc}"}
+        return {"ok": False, "provider": "google", "status": "missing", "rotated": [], "message": f"读取 Cookie 失败: {exc}"}
 
+    has_psidrts = any(
+        isinstance(c, dict) and c.get("name") in ("__Secure-1PSIDRTS", "__Secure-3PSIDRTS")
+        for c in cookie_data
+    )
+    deduped_cookies = _build_deduped_google_cookies(cookie_data)
     rotated_all: list[str] = []
     rc_status: int | None = None
     rc_set_names: list[str] = []
-    async with httpx.AsyncClient(
-        cookies=jar, headers=KEEPALIVE_HEADERS, timeout=25, follow_redirects=False
-    ) as client:
+    myacc_valid: bool | None = None
+    gemini_valid: bool | None = None
+
+    session, rc_headers, http_impl = await _create_google_session(deduped_cookies)
+    try:
         try:
-            rc_headers = {
-                **KEEPALIVE_HEADERS,
-                "Content-Type": "application/json",
-                "Origin": "https://accounts.google.com",
-                "Referer": "https://accounts.google.com/",
-                "Sec-Fetch-Site": "same-origin",
-                "Sec-Fetch-Mode": "cors",
-                "Sec-Fetch-Dest": "empty",
-            }
-            rc = await client.post(
-                "https://accounts.google.com/RotateCookies",
-                headers=rc_headers,
-                content='[000,"-0000000000000000000"]',
-            )
+            if http_impl == "curl_cffi":
+                rc = await session.post(
+                    "https://accounts.google.com/RotateCookies",
+                    headers=rc_headers,
+                    data='[000,"-0000000000000000000"]',
+                )
+            else:
+                rc = await session.post(
+                    "https://accounts.google.com/RotateCookies",
+                    headers=rc_headers,
+                    content='[000,"-0000000000000000000"]',
+                )
             rc_status = rc.status_code
             rc_set_names = [sc.split("=", 1)[0].strip() for sc in _extract_set_cookie_headers(rc.headers)]
-            rotated_all.extend(persist_set_cookies(cookie_path, rc.headers, default_domain=".google.com", provider="google"))
+            rotated_all.extend(
+                persist_set_cookies(cookie_path, rc.headers, default_domain=".google.com", provider="google")
+            )
         except Exception as exc:
-            log_event("WARNING", "keepalive", f"RotateCookies 请求异常: {exc}", event_code="keepalive_rotate_error", event_params={"error": str(exc)})
+            log_event(
+                "WARNING",
+                "keepalive",
+                f"RotateCookies request error: {exc}",
+                event_code="keepalive_rotate_error",
+                event_params={"error": str(exc)},
+            )
 
-        myacc_valid: bool | None = None
-        gemini_valid: bool | None = None
         try:
-            r1 = await client.get("https://myaccount.google.com/")
-            rotated_all.extend(persist_set_cookies(cookie_path, r1.headers, default_domain=".google.com", provider="google"))
+            r1 = await session.get("https://myaccount.google.com/")
+            rotated_all.extend(
+                persist_set_cookies(cookie_path, r1.headers, default_domain=".google.com", provider="google")
+            )
             loc = (r1.headers.get("location") or "").lower()
             if r1.status_code == 200:
                 myacc_valid = True
-            elif r1.status_code in (301, 302, 303, 307, 308) and "/intro" in loc:
+            elif r1.status_code in (301, 302, 303, 307, 308) and ("/intro" in loc or "servicelogin" in loc):
                 myacc_valid = False
         except Exception:
             myacc_valid = None
 
         await asyncio.sleep(1.0)
         try:
-            r2 = await client.get("https://gemini.google.com/app", follow_redirects=True)
-            rotated_all.extend(persist_set_cookies(cookie_path, r2.headers, default_domain=".google.com", provider="google"))
-            gemini_valid = bool(re.search(r'"SNlM0e":\s*"(.*?)"', r2.text))
+            if http_impl == "curl_cffi":
+                r2 = await session.get("https://gemini.google.com/app", allow_redirects=True)
+            else:
+                r2 = await session.get("https://gemini.google.com/app", follow_redirects=True)
+            rotated_all.extend(
+                persist_set_cookies(cookie_path, r2.headers, default_domain=".google.com", provider="google")
+            )
+            gemini_valid = bool(re.search(r'"SNlM0e":\s*"(.*?)"', r2.text or ""))
         except Exception:
             gemini_valid = None
+    finally:
+        try:
+            if http_impl == "curl_cffi":
+                await session.close()
+            else:
+                await session.aclose()
+        except Exception:
+            pass
 
     unique_rotated = sorted(set(rotated_all))
-    diag = f"RotateCookies HTTP {rc_status}, 下发={rc_set_names or '[]'}"
-    if myacc_valid is True or gemini_valid is True:
+    psidts_rotated = any(n in ("__Secure-1PSIDTS", "__Secure-3PSIDTS") for n in unique_rotated)
+    status = _evaluate_google_probe(myacc_valid, gemini_valid)
+    diag = (
+        f"client={http_impl}, RotateCookies HTTP {rc_status}, "
+        f"set={rc_set_names or '[]'}, psidts_rotated={psidts_rotated}"
+    )
+    if has_psidrts:
+        diag += ", has_psidrts=True"
+
+    base_info = {
+        "provider": "google",
+        "client": http_impl,
+        "rotated": unique_rotated,
+        "rc_status": rc_status,
+        "rc_set_names": rc_set_names,
+        "psidts_rotated": psidts_rotated,
+        "has_psidrts": has_psidrts,
+        "myaccount_valid": myacc_valid,
+        "gemini_valid": gemini_valid,
+    }
+    if status == "valid":
         _set_fail_count(cookie_path, 0)
         return {
             "ok": True,
-            "provider": "google",
             "status": "valid",
-            "rotated": unique_rotated,
-            "rc_status": rc_status,
-            "rc_set_names": rc_set_names,
-            "myaccount_valid": myacc_valid,
-            "gemini_valid": gemini_valid,
+            **base_info,
             "message": f"保活成功（刷新字段: {unique_rotated or '无变化'}；{diag}）",
         }
-    if myacc_valid is False and gemini_valid is False:
+    if status == "invalid":
         fails = _get_fail_count(cookie_path) + 1
         _set_fail_count(cookie_path, fails)
         return {
             "ok": False,
-            "provider": "google",
             "status": "invalid",
-            "rotated": unique_rotated,
-            "rc_status": rc_status,
-            "rc_set_names": rc_set_names,
+            **base_info,
             "consecutive_failures": fails,
-            "myaccount_valid": False,
-            "gemini_valid": False,
             "message": f"双重探活均失效（myaccount→/intro 且无 SNlM0e，连续失败 {fails} 次；{diag}）",
         }
     return {
         "ok": False,
-        "provider": "google",
         "status": "error",
-        "rotated": unique_rotated,
-        "rc_status": rc_status,
-        "rc_set_names": rc_set_names,
-        "myaccount_valid": myacc_valid,
-        "gemini_valid": gemini_valid,
-        "message": f"探活请求网络异常或结果不确定，暂不判为失效（{diag}）",
+        **base_info,
+        "message": (
+            f"探活结果不确定或部分异常（myaccount={myacc_valid}, gemini={gemini_valid}），"
+            f"暂不判为失效或有效（{diag}）"
+        ),
     }
 
 
@@ -470,7 +645,7 @@ KEEPALIVE_PROVIDERS = {
 }
 
 
-async def run_keepalive_once(min_interval_seconds: int = 900) -> list[dict[str, Any]]:
+async def run_keepalive_once(min_interval_seconds: int = 540) -> list[dict[str, Any]]:
     """按 cookie_path 去重，分发至对应 Provider 执行保活心跳与 Set-Cookie 原子回写。"""
     supported_platforms = tuple(PLATFORM_PROVIDER_MAP.keys())
     placeholders = ",".join("?" for _ in supported_platforms)
@@ -513,15 +688,93 @@ async def run_keepalive_once(min_interval_seconds: int = 900) -> list[dict[str, 
                         "UPDATE accounts SET cookie_status='invalid', cookie_checked_at=?, cookie_message=?, updated_at=? WHERE id=?",
                         (ts, res["message"], ts, a["id"]),
                     )
+
+        rotated_str = ",".join(res.get("rotated") or []) or "none"
+        rc_status_str = str(res.get("rc_status") if res.get("rc_status") is not None else "n/a")
+        psidts_str = str(bool(res.get("psidts_rotated", False))).lower()
+        client_str = str(res.get("client") or "default")
+        alert_sent = False
+        alert_suppressed = False
+
         if res["status"] == "valid":
-            log_event("INFO", "keepalive", f"[{provider_key}] 账号 [{names}] {res['message']}", event_code="keepalive_ok", event_params={"provider": provider_key, "accounts": names, "detail": res.get("message", "")})
-        elif res["status"] == "invalid" and res.get("consecutive_failures", 0) >= 2:
-            log_event("WARNING", "keepalive", f"[{provider_key}] 账号 [{names}] {res['message']}", event_code="keepalive_warn", event_params={"provider": provider_key, "accounts": names, "detail": res.get("message", "")})
-            await send_telegram_message(
-                f"[多平台同步看板] Cookie 失效告警\n账号: {names}\n原因: {res['message']}",
-                event_type="cookie_invalid",
+            was_alerted = _is_alerted(cp)
+            if was_alerted:
+                _set_alerted(cp, False)
+                log_event(
+                    "INFO",
+                    "keepalive",
+                    f"[{provider_key}] Accounts [{names}] cookie keepalive recovered",
+                    event_code="keepalive_recovered",
+                    event_params={"provider": provider_key, "accounts": names},
+                )
+            log_event(
+                "INFO",
+                "keepalive",
+                f"[{provider_key}] Accounts [{names}] keepalive succeeded",
+                event_code="keepalive_ok",
+                event_params={
+                    "provider": provider_key,
+                    "accounts": names,
+                    "client": client_str,
+                    "rc_status": rc_status_str,
+                    "rotated": rotated_str,
+                    "psidts_rotated": psidts_str,
+                },
             )
+        elif res["status"] == "invalid" and res.get("consecutive_failures", 0) >= 2:
+            fails = int(res.get("consecutive_failures", 0))
+            if _is_alerted(cp):
+                alert_suppressed = True
+                log_event(
+                    "WARNING",
+                    "keepalive",
+                    f"[{provider_key}] Accounts [{names}] alert suppressed (already notified, failures={fails})",
+                    event_code="keepalive_alert_suppressed",
+                    event_params={
+                        "provider": provider_key,
+                        "accounts": names,
+                        "failures": fails,
+                    },
+                )
+            else:
+                tg_res = await send_telegram_message(
+                    f"[多平台同步看板] Cookie 失效告警\n账号: {names}\n原因: {res['message']}",
+                    event_type="cookie_invalid",
+                )
+                if not isinstance(tg_res, dict) or tg_res.get("ok") is not False or tg_res.get("skipped"):
+                    _set_alerted(cp, True)
+                    alert_sent = not bool(isinstance(tg_res, dict) and tg_res.get("skipped"))
+                log_event(
+                    "WARNING",
+                    "keepalive",
+                    f"[{provider_key}] Accounts [{names}] cookie invalid alert sent (failures={fails})",
+                    event_code="keepalive_alert_sent",
+                    event_params={
+                        "provider": provider_key,
+                        "accounts": names,
+                        "failures": fails,
+                        "rc_status": rc_status_str,
+                    },
+                )
         elif res["status"] != "skipped":
-            log_event("WARNING", "keepalive", f"[{provider_key}] 账号 [{names}] {res['message']}", event_code="keepalive_warn", event_params={"provider": provider_key, "accounts": names, "detail": res.get("message", "")})
-        results.append({"accounts": names, **res})
+            log_event(
+                "WARNING",
+                "keepalive",
+                f"[{provider_key}] Accounts [{names}] keepalive warning",
+                event_code="keepalive_warn",
+                event_params={
+                    "provider": provider_key,
+                    "accounts": names,
+                    "status": str(res.get("status") or "error"),
+                    "rc_status": rc_status_str,
+                    "myaccount_valid": str(res.get("myaccount_valid")),
+                    "gemini_valid": str(res.get("gemini_valid")),
+                },
+            )
+        results.append({
+            "accounts": names,
+            "alert_sent": alert_sent,
+            "alert_suppressed": alert_suppressed,
+            **res,
+        })
     return results

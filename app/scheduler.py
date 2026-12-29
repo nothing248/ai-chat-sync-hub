@@ -80,7 +80,7 @@ async def scheduler_loop(stop_event: asyncio.Event) -> None:
                 set_settings({"last_keepalive_ts": str(now_epoch)})
                 from app.keepalive import run_keepalive_once
 
-                asyncio.create_task(run_keepalive_once())
+                asyncio.create_task(run_keepalive_once(min_interval_seconds=max(60, ka_interval - 30)))
         except Exception as exc:
             log_event(
                 "ERROR",
