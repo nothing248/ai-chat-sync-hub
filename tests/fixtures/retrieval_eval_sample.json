@@ -1,0 +1,22 @@
+[
+  {
+    "id": "q1",
+    "query": "Gemini Cookie 过期 RotateCookies 保活机制",
+    "expected_ids": ["conv-gemini-01"]
+  },
+  {
+    "id": "q2",
+    "query": "SQLite WAL 模式与 FTS5 混合检索 RRF 融合",
+    "expected_ids": ["note-obsidian-01"]
+  },
+  {
+    "id": "q3",
+    "query": "DeepWiki MCP 仓库摘要与质量门禁抓取",
+    "expected_ids": ["web-fetch-01"]
+  },
+  {
+    "id": "q4",
+    "query": "MarkItDown 文件转换 SHA-256 去重",
+    "expected_ids": ["repo-github-01"]
+  }
+]

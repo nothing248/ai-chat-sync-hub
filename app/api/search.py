@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from app.api.conversations import (
     SORT_COLUMN_MAP,
     SORT_ORDER_MAP,
+    _extract_webfetch_meta,
     completeness_where_clause,
     is_conversation_complete,
 )
@@ -80,12 +81,12 @@ def global_search(
         if matched_file_ids:
             ph = ",".join("?" for _ in matched_file_ids)
             where.append(
-                f"(c.title LIKE ? OR c.cid LIKE ? OR (c.platform IN ('webdav', 'files') AND c.extra_meta LIKE ?) OR c.id IN ({ph}))"
+                f"(c.title LIKE ? OR c.cid LIKE ? OR (c.platform IN ('webdav', 'files', 'web_fetch') AND c.extra_meta LIKE ?) OR c.id IN ({ph}))"
             )
             params.extend([like_kw, like_kw, like_kw, *matched_file_ids])
         else:
             where.append(
-                "(c.title LIKE ? OR c.cid LIKE ? OR (c.platform IN ('webdav', 'files') AND c.extra_meta LIKE ?))"
+                "(c.title LIKE ? OR c.cid LIKE ? OR (c.platform IN ('webdav', 'files', 'web_fetch') AND c.extra_meta LIKE ?))"
             )
             params.extend([like_kw, like_kw, like_kw])
 
@@ -138,6 +139,8 @@ def global_search(
                         d["deepwiki_indexed"] = bool(m_obj.get("deepwiki_indexed"))
                         if m_obj.get("deepwiki_url"):
                             d["deepwiki_url"] = str(m_obj["deepwiki_url"])
+                    elif plat == "web_fetch":
+                        d["wf_meta"] = _extract_webfetch_meta(m_obj)
                     elif plat == "files":
                         d["file_meta"] = {
                             "original_filename": m_obj.get("original_filename", d["title"]),

@@ -166,6 +166,57 @@ def init_db() -> None:
                 FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS bookmark_import_jobs (
+                id TEXT PRIMARY KEY,
+                filename TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'parsed',
+                total_raw INTEGER NOT NULL DEFAULT 0,
+                skipped_non_http INTEGER NOT NULL DEFAULT 0,
+                skipped_reasons_json TEXT NOT NULL DEFAULT '{}',
+                unique_count INTEGER NOT NULL DEFAULT 0,
+                file_duplicates INTEGER NOT NULL DEFAULT 0,
+                existing_duplicates INTEGER NOT NULL DEFAULT 0,
+                new_count INTEGER NOT NULL DEFAULT 0,
+                probed_count INTEGER NOT NULL DEFAULT 0,
+                concurrency INTEGER NOT NULL DEFAULT 10,
+                timeout_seconds INTEGER NOT NULL DEFAULT 8,
+                stats_json TEXT NOT NULL DEFAULT '{}',
+                fetch_status TEXT NOT NULL DEFAULT 'idle',
+                fetch_total INTEGER NOT NULL DEFAULT 0,
+                fetch_done INTEGER NOT NULL DEFAULT 0,
+                fetch_ok INTEGER NOT NULL DEFAULT 0,
+                fetch_failed INTEGER NOT NULL DEFAULT 0,
+                meta_saved INTEGER NOT NULL DEFAULT 0,
+                error_message TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                finished_at TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS bookmark_import_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT NOT NULL,
+                url TEXT NOT NULL,
+                canonical_url TEXT NOT NULL,
+                cid TEXT NOT NULL,
+                title TEXT NOT NULL DEFAULT '',
+                domain TEXT NOT NULL DEFAULT '',
+                folder TEXT NOT NULL DEFAULT '',
+                add_date TEXT NOT NULL DEFAULT '',
+                add_year TEXT NOT NULL DEFAULT '',
+                is_existing INTEGER NOT NULL DEFAULT 0,
+                probe_status TEXT NOT NULL DEFAULT 'pending',
+                probe_http_status INTEGER,
+                final_url TEXT NOT NULL DEFAULT '',
+                page_title TEXT NOT NULL DEFAULT '',
+                title_drift INTEGER NOT NULL DEFAULT 0,
+                probe_error TEXT NOT NULL DEFAULT '',
+                probe_checked_at TEXT NOT NULL DEFAULT '',
+                selected INTEGER NOT NULL DEFAULT 0,
+                fetch_status TEXT NOT NULL DEFAULT '',
+                FOREIGN KEY(job_id) REFERENCES bookmark_import_jobs(id) ON DELETE CASCADE
+            );
+
             CREATE TABLE IF NOT EXISTS file_originals (
                 sha256 TEXT PRIMARY KEY,
                 ext TEXT NOT NULL DEFAULT '',
@@ -214,9 +265,73 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_conv_cid ON conversations(cid);
             CREATE INDEX IF NOT EXISTS idx_sync_runs_started ON sync_runs(started_at DESC);
             CREATE INDEX IF NOT EXISTS idx_logs_id ON logs(id DESC);
+            CREATE INDEX IF NOT EXISTS idx_bm_items_job ON bookmark_import_items(job_id);
+            CREATE INDEX IF NOT EXISTS idx_bm_items_job_status ON bookmark_import_items(job_id, probe_status);
+            CREATE INDEX IF NOT EXISTS idx_bm_items_job_folder ON bookmark_import_items(job_id, folder);
             CREATE INDEX IF NOT EXISTS idx_file_versions_conv ON file_versions(conversation_id, version_no DESC);
             CREATE INDEX IF NOT EXISTS idx_file_versions_sha ON file_versions(sha256);
             CREATE INDEX IF NOT EXISTS idx_file_ingest_jobs_updated ON file_ingest_jobs(updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS retrieval_chunks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conversation_id INTEGER NOT NULL,
+                platform TEXT NOT NULL,
+                cid TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL DEFAULT '',
+                file_path TEXT NOT NULL DEFAULT '',
+                chunk_index INTEGER NOT NULL,
+                heading TEXT NOT NULL DEFAULT '',
+                source_url TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL,
+                content_hash TEXT NOT NULL,
+                char_count INTEGER NOT NULL DEFAULT 0,
+                embedding BLOB,
+                embedding_model TEXT NOT NULL DEFAULT '',
+                embedding_dim INTEGER NOT NULL DEFAULT 0,
+                embedding_status TEXT NOT NULL DEFAULT 'pending',
+                embedding_error TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
+                UNIQUE(conversation_id, chunk_index)
+            );
+
+            CREATE VIRTUAL TABLE IF NOT EXISTS retrieval_chunks_fts USING fts5(
+                chunk_id UNINDEXED,
+                title,
+                heading,
+                content,
+                tokenize='unicode61'
+            );
+
+            CREATE TABLE IF NOT EXISTS retrieval_index_jobs (
+                id TEXT PRIMARY KEY,
+                mode TEXT NOT NULL DEFAULT 'incremental',
+                force_reembed INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'running',
+                total_docs INTEGER NOT NULL DEFAULT 0,
+                processed_docs INTEGER NOT NULL DEFAULT 0,
+                deleted_docs INTEGER NOT NULL DEFAULT 0,
+                total_chunks INTEGER NOT NULL DEFAULT 0,
+                embedded_chunks INTEGER NOT NULL DEFAULT 0,
+                skipped_chunks INTEGER NOT NULL DEFAULT 0,
+                failed_chunks INTEGER NOT NULL DEFAULT 0,
+                pending_chunks INTEGER NOT NULL DEFAULT 0,
+                current_doc TEXT NOT NULL DEFAULT '',
+                stop_requested INTEGER NOT NULL DEFAULT 0,
+                error_code TEXT NOT NULL DEFAULT '',
+                error_message TEXT NOT NULL DEFAULT '',
+                provider TEXT NOT NULL DEFAULT 'gemini',
+                model TEXT NOT NULL DEFAULT '',
+                started_at TEXT NOT NULL,
+                finished_at TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_conv ON retrieval_chunks(conversation_id);
+            CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_platform ON retrieval_chunks(platform);
+            CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_status ON retrieval_chunks(embedding_status);
+            CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_hash ON retrieval_chunks(content_hash);
+            CREATE INDEX IF NOT EXISTS idx_retrieval_jobs_updated ON retrieval_index_jobs(updated_at DESC);
             """
         )
         # 兼容旧库平滑迁移（幂等）

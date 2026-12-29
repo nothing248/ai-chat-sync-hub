@@ -10,6 +10,7 @@
     "cookie-guide": "使用引导",
     logs: "运行日志",
     search: "全局搜索",
+    retrieval: "知识检索",
     cli: "SSH 主机",
     privacy: "隐私说明",
   };
@@ -596,6 +597,7 @@
         await loadAccountsCacheOnly();
         await loadConversations({ reset: true });
       } else if (currentPage === "search") await loadGlobalSearch();
+      else if (currentPage === "retrieval") await loadRetrievalPage();
       else if (currentPage === "cli") await loadCliCenter();
       else if (currentPage === "storage") {
         await loadStorage();
@@ -1102,6 +1104,7 @@
               <div style="min-width:0; flex:1;">
                 <div class="conv-item-title">${c.is_pinned ? "📌 " : ""}${esc(c.title || tr("conv.untitled", "无标题会话"))}</div>
                 ${c.rel_path ? `<div class="muted small" style="word-break:break-all;">📁 ${esc(c.rel_path)}</div>` : ""}
+                ${c.platform === "web_fetch" && c.wf_meta ? renderWfConvExtra(c.wf_meta) : ""}
                 <div class="conv-item-meta">
                   <span>${esc(c.account_name)}</span>
                   <span>${esc(c.conv_date)}</span>
@@ -1110,7 +1113,9 @@
                     ? (c.deepwiki_indexed
                         ? `<span class="badge badge-ok">${esc(tr("gh.index.yes", "已索引"))}</span>`
                         : `<span class="badge badge-warn">${esc(tr("gh.index.no", "未索引"))}</span>${c.deepwiki_url ? ` <a class="small" href="${esc(c.deepwiki_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">${esc(tr("gh.index.manual_link", "手动索引 ↗"))}</a>` : ""}`)
-                    : (c.is_complete === false ? `<span class="badge badge-warn">${esc(tr("conv.incomplete_badge", "回复未同步"))}</span>` : "")}
+                    : (c.platform === "web_fetch" && c.wf_meta
+                        ? renderWfProbeBadges(c.wf_meta)
+                        : (c.is_complete === false ? `<span class="badge badge-warn">${esc(tr("conv.incomplete_badge", "回复未同步"))}</span>` : ""))}
                   <span>${esc(tr("conv.turns_tpl", "{n} 轮").replace("{n}", c.turn_count))}</span>
                 </div>
               </div>
@@ -1119,6 +1124,7 @@
         )
         .join("");
       listEl.insertAdjacentHTML("beforeend", html);
+      document.getElementById("btn-conv-batch-reprobe")?.classList.toggle("hidden", currentPlatform !== "web_fetch");
 
       convLoaded += items.length;
       convOffset = convLoaded;
@@ -1145,7 +1151,9 @@
     document.getElementById("conv-view-meta").textContent =
       tr("conv.meta_tpl", "账号: {a} · 日期: {d} · CID: {c} · 最近同步: {t}").replace("{a}", c.account_name).replace("{d}", c.conv_date).replace("{c}", c.cid).replace("{t}", c.last_synced_at);
     let warnHtml = "";
-    if (c.platform === "files") {
+    if (c.platform === "web_fetch" && c.wf_meta) {
+      warnHtml = renderWfConvBanner(c.wf_meta);
+    } else if (c.platform === "files") {
       try {
         const fData = await api(`/api/files/items/${id}`);
         const item = fData.item || {};
@@ -1188,6 +1196,7 @@
     const viewBody = document.getElementById("conv-view-body");
     viewBody.innerHTML = warnHtml + renderMarkdownSafe(data.markdown);
     document.getElementById("btn-conv-delete-current")?.classList.remove("hidden");
+    document.getElementById("btn-conv-reprobe-current")?.classList.toggle("hidden", c.platform !== "web_fetch");
     if (window.innerWidth <= 768) {
       viewBody.closest(".conv-viewer-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -1385,7 +1394,9 @@
                 ? (c.deepwiki_indexed
                     ? `<span class="badge badge-ok">${esc(tr("gh.index.yes", "已索引"))}</span>`
                     : `<span class="badge badge-warn">${esc(tr("gh.index.no", "未索引"))}</span>`)
-                : (c.is_complete === false ? `<span class="badge badge-warn">${esc(tr("conv.incomplete_badge", "回复未同步"))}</span>` : "")}
+                : (c.platform === "web_fetch" && c.wf_meta
+                    ? renderWfProbeBadges(c.wf_meta)
+                    : (c.is_complete === false ? `<span class="badge badge-warn">${esc(tr("conv.incomplete_badge", "回复未同步"))}</span>` : ""))}
               <span>${esc(tr("conv.turns_tpl", "{n} 轮").replace("{n}", c.turn_count))}</span>
             </div>
           </div>`
@@ -3700,6 +3711,627 @@
     }
   });
 
+  // ---------------- Fetch 书签导入与探活评估 ----------------
+  const BM_PAGE_SIZE = 50;
+  let bmCurrentJob = null;
+  let bmItemsCache = [];
+  let bmFilterStatus = "";
+  let bmFilterDrift = false;
+  let bmFilterFolder = "__ALL__";
+  let bmFilterExisting = "";
+  let bmFilterKeyword = "";
+  let bmOffset = 0;
+  let bmTotalFiltered = 0;
+  let bmSelectedIds = new Set();
+  let bmSelectionInitializedForJob = null;
+  let bmPollTimer = null;
+  let bmFloatDismissed = false;
+
+  function bmProbeStatusLabel(status) {
+    const map = {
+      alive: tr("bm.st.alive", "存活"),
+      redirect: tr("bm.st.redirect", "重定向"),
+      blocked: tr("bm.st.blocked", "被拦截/需登录"),
+      dead: tr("bm.st.dead", "失效"),
+      pending: tr("bm.st.pending", "待探活"),
+    };
+    return map[status] || status || tr("bm.st.pending", "待探活");
+  }
+
+  function bmProbeBadgeHtml(status, httpCode = null) {
+    const clsMap = {
+      alive: "bm-badge-alive",
+      redirect: "bm-badge-redirect",
+      blocked: "bm-badge-blocked",
+      dead: "bm-badge-dead",
+      pending: "bm-badge-pending",
+    };
+    const cls = clsMap[status] || "bm-badge-pending";
+    const codeSuffix = httpCode ? ` ${httpCode}` : "";
+    return `<span class="bm-badge ${cls}">${esc(bmProbeStatusLabel(status))}${esc(codeSuffix)}</span>`;
+  }
+
+  function renderWfProbeBadges(meta) {
+    if (!meta) return "";
+    const parts = [];
+    if (meta.probe_status) parts.push(bmProbeBadgeHtml(meta.probe_status, meta.probe_http_status));
+    if (meta.title_drift) parts.push(`<span class="bm-badge bm-badge-drift">${esc(tr("bm.st.drift", "疑似变更"))}</span>`);
+    if (meta.bookmark_only) parts.push(`<span class="badge badge-muted">${esc(tr("bm.meta_only_badge", "仅元数据"))}</span>`);
+    if (meta.probe_changed && meta.prev_probe_status) {
+      parts.push(`<span class="bm-badge bm-badge-changed">${esc(bmProbeStatusLabel(meta.prev_probe_status))} → ${esc(bmProbeStatusLabel(meta.probe_status))}</span>`);
+    }
+    return parts.join(" ");
+  }
+
+  function renderWfConvExtra(meta) {
+    if (!meta) return "";
+    const lines = [];
+    if (meta.folder) lines.push(`<div class="muted small bm-meta-line">📁 ${esc(meta.folder)}${meta.bookmark_year ? ` · ${esc(meta.bookmark_year)}` : ""}</div>`);
+    if (meta.final_url && meta.url && meta.final_url !== meta.url) {
+      lines.push(`<div class="muted small bm-meta-line">↪ ${esc(meta.final_url)}</div>`);
+    }
+    if (meta.probe_checked_at) {
+      lines.push(`<div class="muted small bm-meta-line">${esc(tr("bm.last_checked_tpl", "探活: {t}").replace("{t}", meta.probe_checked_at))}</div>`);
+    }
+    return lines.join("");
+  }
+
+  function renderWfConvBanner(meta) {
+    if (!meta) return "";
+    const parts = [];
+    if (meta.probe_status) parts.push(bmProbeBadgeHtml(meta.probe_status, meta.probe_http_status));
+    if (meta.title_drift) parts.push(`<span class="bm-badge bm-badge-drift">${esc(tr("bm.st.drift", "疑似变更"))}</span>`);
+    if (meta.bookmark_only) parts.push(`<span class="badge badge-muted">${esc(tr("bm.meta_only_badge", "仅元数据"))}</span>`);
+    if (meta.probe_changed && meta.prev_probe_status) {
+      parts.push(`<span class="bm-badge bm-badge-changed">${esc(bmProbeStatusLabel(meta.prev_probe_status))} → ${esc(bmProbeStatusLabel(meta.probe_status))}</span>`);
+    }
+    const extra = [];
+    if (meta.folder) extra.push(`<span>📁 ${esc(meta.folder)}</span>`);
+    if (meta.bookmark_year) extra.push(`<span>${esc(meta.bookmark_year)}</span>`);
+    if (meta.probe_checked_at) extra.push(`<span>${esc(tr("bm.last_checked_tpl", "探活: {t}").replace("{t}", meta.probe_checked_at))}</span>`);
+    if (meta.final_url && meta.url && meta.final_url !== meta.url) {
+      extra.push(`<span>${esc(tr("bm.final_url_lbl", "最终地址"))}: <a href="${esc(meta.final_url)}" target="_blank" rel="noopener noreferrer">${esc(meta.final_url)}</a></span>`);
+    }
+    if (!parts.length && !extra.length) return "";
+    return `<div class="bm-detail-banner"><div class="bm-detail-badges">${parts.join(" ")}</div>${extra.length ? `<div class="bm-detail-meta small muted">${extra.join(" · ")}</div>` : ""}</div>`;
+  }
+
+  function updateBmSelectedLabel() {
+    const el = document.getElementById("bm-selected-count");
+    if (el) el.textContent = tr("bm.selected_tpl", "已勾选 {n} 条").replace("{n}", bmSelectedIds.size);
+  }
+
+  function renderBmSummaryPills(job) {
+    const box = document.getElementById("bm-summary-pills");
+    if (!box || !job) return;
+    const st = job.stats || {};
+    const pills = [
+      { key: "all", label: tr("bm.sum.total", "总数"), count: st.total || 0, active: !bmFilterStatus && !bmFilterDrift, cls: "" },
+      { key: "alive", label: tr("bm.st.alive", "存活"), count: st.alive || 0, active: bmFilterStatus === "alive" && !bmFilterDrift, cls: "bm-pill-alive" },
+      { key: "redirect", label: tr("bm.st.redirect", "重定向"), count: st.redirect || 0, active: bmFilterStatus === "redirect" && !bmFilterDrift, cls: "bm-pill-redirect" },
+      { key: "blocked", label: tr("bm.st.blocked", "被拦截/需登录"), count: st.blocked || 0, active: bmFilterStatus === "blocked" && !bmFilterDrift, cls: "bm-pill-blocked" },
+      { key: "dead", label: tr("bm.st.dead", "失效"), count: st.dead || 0, active: bmFilterStatus === "dead" && !bmFilterDrift, cls: "bm-pill-dead" },
+      { key: "drift", label: tr("bm.st.drift", "疑似变更"), count: st.title_drift || 0, active: bmFilterDrift, cls: "bm-pill-drift" },
+    ];
+    box.innerHTML = pills
+      .map(
+        (p) => `<button type="button" class="bm-pill ${p.cls} ${p.active ? "active" : ""}" data-bm-pill="${p.key}">
+          <span>${esc(p.label)}</span><strong>${p.count}</strong>
+        </button>`
+      )
+      .join("");
+  }
+
+  function renderBmParseMeta(job) {
+    const box = document.getElementById("bm-parse-meta");
+    if (!box || !job) return;
+    box.classList.remove("hidden");
+    const msg = tr("bm.parse_summary_tpl", "原始 {raw} 条 · 跳过非 HTTP {skip} 条 · 去重后 {uniq} 条 · 文件内重复 {dup} 条 · 已存在 {exist} 条 · 新增 {n} 条")
+      .replace("{raw}", job.total_raw)
+      .replace("{skip}", job.skipped_non_http)
+      .replace("{uniq}", job.unique_count)
+      .replace("{dup}", job.file_duplicates)
+      .replace("{exist}", job.existing_duplicates)
+      .replace("{n}", job.new_count);
+    box.textContent = msg;
+    const resumeBtn = document.getElementById("btn-bm-resume-preview");
+    if (resumeBtn) resumeBtn.classList.remove("hidden");
+  }
+
+  function renderBmFolderOptions(job) {
+    const sel = document.getElementById("bm-filter-folder");
+    if (!sel || !job) return;
+    const cur = bmFilterFolder;
+    const opts = [`<option value="__ALL__">${esc(tr("bm.all_folders", "全部文件夹"))} (${job.unique_count})</option>`];
+    (job.folders || []).forEach((f) => {
+      const val = f.folder || "";
+      const label = val || tr("bm.no_folder", "(未分类)");
+      opts.push(`<option value="${esc(val)}">${esc(label)} (${f.count})</option>`);
+    });
+    sel.innerHTML = opts.join("");
+    sel.value = [...sel.options].some((o) => o.value === cur) ? cur : "__ALL__";
+    bmFilterFolder = sel.value;
+  }
+
+  function renderBmPreviewRows(items) {
+    const tbody = document.getElementById("bm-preview-tbody");
+    const pageCheck = document.getElementById("bm-check-page");
+    if (!tbody) return;
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">${esc(tr("bm.empty_items", "当前筛选条件下没有书签"))}</td></tr>`;
+      if (pageCheck) pageCheck.checked = false;
+      return;
+    }
+    tbody.innerHTML = items
+      .map((it) => {
+        const checked = bmSelectedIds.has(it.id);
+        const dupBadge = it.is_existing ? ` <span class="badge badge-muted">${esc(tr("bm.existing_dup", "已存在"))}</span>` : "";
+        const driftHtml = it.title_drift && it.page_title
+          ? `<div class="bm-sub-line bm-drift-line">⚠ ${esc(tr("bm.actual_title_lbl", "实际标题"))}: ${esc(it.page_title)}</div>`
+          : "";
+        const driftBadge = it.title_drift ? ` <span class="bm-badge bm-badge-drift">${esc(tr("bm.st.drift", "疑似变更"))}</span>` : "";
+        const redirectHtml = it.probe_status === "redirect" && it.final_url && it.final_url !== it.url
+          ? `<details class="bm-redirect-details"><summary>${esc(tr("bm.view_redirect", "查看新地址"))}</summary><div class="bm-redirect-url">${esc(it.final_url)}</div></details>`
+          : "";
+        const errHtml = it.probe_status === "dead" && it.probe_error
+          ? `<div class="bm-sub-line muted">${esc(it.probe_error)}</div>`
+          : "";
+        return `
+          <tr class="${it.is_existing ? "bm-row-existing" : ""}">
+            <td><input type="checkbox" class="bm-row-cb" data-bm-id="${it.id}" ${checked ? "checked" : ""} /></td>
+            <td>${bmProbeBadgeHtml(it.probe_status, it.probe_http_status)}${driftBadge}${errHtml}</td>
+            <td class="bm-title-cell">
+              <div class="bm-item-title">${esc(it.title || it.url)}${dupBadge}</div>
+              <div class="muted small bm-item-domain">${esc(it.domain || "")}</div>
+              ${redirectHtml}
+              ${driftHtml}
+            </td>
+            <td class="small bm-folder-cell">${esc(it.folder || tr("bm.no_folder", "(未分类)"))}</td>
+            <td class="small">${esc(it.add_year || "-")}</td>
+          </tr>`;
+      })
+      .join("");
+    if (pageCheck) {
+      pageCheck.checked = items.length > 0 && items.every((it) => bmSelectedIds.has(it.id));
+    }
+    updateBmSelectedLabel();
+  }
+
+  function renderBmFloatProgress(job) {
+    const el = document.getElementById("bm-progress-float");
+    if (!el || !job) return;
+    const isProbing = job.status === "probing";
+    const isFetching = job.fetch_status === "running";
+    if (bmFloatDismissed && !isProbing && !isFetching) {
+      el.classList.add("hidden");
+      return;
+    }
+    const st = job.stats || {};
+    const total = isFetching ? (job.fetch_total || 0) : (st.total || job.unique_count || 0);
+    const done = isFetching ? (job.fetch_done || 0) : (job.probed_count || 0);
+    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+
+    el.classList.remove("hidden");
+    const titleEl = document.getElementById("bm-pf-title");
+    const barEl = document.getElementById("bm-pf-bar");
+    const textEl = document.getElementById("bm-pf-text");
+    const countsEl = document.getElementById("bm-pf-counts");
+    const stopBtn = document.getElementById("btn-bm-pf-stop");
+
+    if (isFetching) {
+      titleEl.textContent = tr("bm.pf_fetching", "书签抓取队列");
+      textEl.textContent = `${done} / ${total} (${pct}%) · OK ${job.fetch_ok || 0} · Fail ${job.fetch_failed || 0}`;
+      countsEl.innerHTML = "";
+    } else {
+      titleEl.textContent = isProbing
+        ? tr("bm.pf_probing", "书签探活进行中")
+        : (job.status === "stopped" ? tr("bm.pf_stopped", "探活已停止") : tr("bm.pf_done", "探活完成"));
+      textEl.textContent = `${done} / ${total} (${pct}%)`;
+      countsEl.innerHTML = [
+        `<span class="bm-badge bm-badge-alive">${esc(tr("bm.st.alive", "存活"))} ${st.alive || 0}</span>`,
+        `<span class="bm-badge bm-badge-redirect">${esc(tr("bm.st.redirect", "重定向"))} ${st.redirect || 0}</span>`,
+        `<span class="bm-badge bm-badge-blocked">${esc(tr("bm.st.blocked", "被拦截/需登录"))} ${st.blocked || 0}</span>`,
+        `<span class="bm-badge bm-badge-dead">${esc(tr("bm.st.dead", "失效"))} ${st.dead || 0}</span>`,
+      ].join(" ");
+    }
+    if (barEl) barEl.style.width = `${pct}%`;
+    if (stopBtn) stopBtn.classList.toggle("hidden", !(isProbing || isFetching));
+  }
+
+  async function initDefaultSelectionForJob(job) {
+    if (!job || bmSelectionInitializedForJob === job.id) return;
+    if (job.status === "probed" || job.status === "stopped" || job.status === "committed") {
+      try {
+        const res = await api(`/api/web-fetch/bookmarks/jobs/${encodeURIComponent(job.id)}/selectable-ids?mode=recommended`);
+        bmSelectedIds = new Set(res.ids || []);
+        bmSelectionInitializedForJob = job.id;
+        updateBmSelectedLabel();
+      } catch {}
+    }
+  }
+
+  async function loadBmItems() {
+    if (!bmCurrentJob) return;
+    const params = new URLSearchParams({
+      limit: String(BM_PAGE_SIZE),
+      offset: String(bmOffset),
+    });
+    if (bmFilterStatus) params.set("status", bmFilterStatus);
+    if (bmFilterDrift) params.set("drift", "true");
+    if (bmFilterFolder && bmFilterFolder !== "__ALL__") params.set("folder", bmFilterFolder);
+    if (bmFilterExisting) params.set("existing", bmFilterExisting);
+    if (bmFilterKeyword.trim()) params.set("keyword", bmFilterKeyword.trim());
+
+    const data = await api(`/api/web-fetch/bookmarks/jobs/${encodeURIComponent(bmCurrentJob.id)}/items?${params.toString()}`);
+    bmItemsCache = data.items || [];
+    bmTotalFiltered = Number(data.total || 0);
+    renderBmPreviewRows(bmItemsCache);
+    const pager = document.getElementById("bm-pager-info");
+    if (pager) {
+      const start = bmTotalFiltered ? bmOffset + 1 : 0;
+      const end = Math.min(bmOffset + bmItemsCache.length, bmTotalFiltered);
+      pager.textContent = tr("bm.pager_tpl", "显示 {s}-{e} / 共 {t} 条").replace("{s}", start).replace("{e}", end).replace("{t}", bmTotalFiltered);
+    }
+    const prevBtn = document.getElementById("btn-bm-prev");
+    const nextBtn = document.getElementById("btn-bm-next");
+    if (prevBtn) prevBtn.disabled = bmOffset <= 0;
+    if (nextBtn) nextBtn.disabled = (bmOffset + bmItemsCache.length) >= bmTotalFiltered;
+  }
+
+  async function applyBmJob(job, { showPreview = false, refreshItems = true } = {}) {
+    if (!job) return;
+    bmCurrentJob = job;
+    renderBmParseMeta(job);
+    renderBmSummaryPills(job);
+    renderBmFolderOptions(job);
+    renderBmFloatProgress(job);
+
+    const previewSub = document.getElementById("bm-preview-subtitle");
+    if (previewSub) {
+      previewSub.textContent = `${job.filename || "bookmarks.html"} · ${tr("bm.probed_tpl", "已探活 {d}/{t}").replace("{d}", job.probed_count || 0).replace("{t}", job.unique_count || 0)}`;
+    }
+    const probing = job.status === "probing";
+    document.getElementById("btn-bm-probe-start")?.classList.toggle("hidden", probing);
+    document.getElementById("btn-bm-probe-stop")?.classList.toggle("hidden", !probing);
+    if (showPreview) {
+      document.getElementById("bm-preview-card")?.classList.remove("hidden");
+    }
+
+    await initDefaultSelectionForJob(job);
+    if (refreshItems && !document.getElementById("bm-preview-card")?.classList.contains("hidden")) {
+      await loadBmItems().catch(() => {});
+    }
+
+    if (probing || job.fetch_status === "running") {
+      startBmPolling(job.id);
+    } else {
+      stopBmPolling();
+    }
+  }
+
+  function stopBmPolling() {
+    if (bmPollTimer) {
+      clearInterval(bmPollTimer);
+      bmPollTimer = null;
+    }
+  }
+
+  function startBmPolling(jobId) {
+    if (bmPollTimer) return;
+    bmPollTimer = setInterval(async () => {
+      try {
+        const res = await api(`/api/web-fetch/bookmarks/jobs/${encodeURIComponent(jobId)}`);
+        const job = res.job;
+        if (!job) {
+          stopBmPolling();
+          return;
+        }
+        const wasProbing = bmCurrentJob?.status === "probing";
+        const wasFetching = bmCurrentJob?.fetch_status === "running";
+        bmCurrentJob = job;
+        renderBmParseMeta(job);
+        renderBmSummaryPills(job);
+        renderBmFolderOptions(job);
+        renderBmFloatProgress(job);
+        const previewSub = document.getElementById("bm-preview-subtitle");
+        if (previewSub) {
+          previewSub.textContent = `${job.filename || "bookmarks.html"} · ${tr("bm.probed_tpl", "已探活 {d}/{t}").replace("{d}", job.probed_count || 0).replace("{t}", job.unique_count || 0)}`;
+        }
+        document.getElementById("btn-bm-probe-start")?.classList.toggle("hidden", job.status === "probing");
+        document.getElementById("btn-bm-probe-stop")?.classList.toggle("hidden", job.status !== "probing");
+
+        if (!document.getElementById("bm-preview-card")?.classList.contains("hidden")) {
+          await loadBmItems().catch(() => {});
+        }
+        if (wasProbing && job.status !== "probing") {
+          bmSelectionInitializedForJob = null;
+          await initDefaultSelectionForJob(job);
+          if (!document.getElementById("bm-preview-card")?.classList.contains("hidden")) {
+            await loadBmItems().catch(() => {});
+          }
+          showToast(tr("bm.probe_finished_toast", "书签探活已结束"));
+        }
+        if (wasFetching && job.fetch_status !== "running") {
+          showToast(tr("bm.fetch_finished_toast", "书签抓取队列已完成"));
+          loadOverview().catch(() => {});
+        }
+        if (job.status !== "probing" && job.fetch_status !== "running") {
+          stopBmPolling();
+        }
+      } catch {
+        stopBmPolling();
+      }
+    }, 1500);
+  }
+
+  async function restoreLatestBookmarkJob() {
+    try {
+      const res = await api("/api/web-fetch/bookmarks/jobs/latest", { skipAuthRedirect: true });
+      if (res && res.job) {
+        const active = res.job.status === "probing" || res.job.fetch_status === "running";
+        await applyBmJob(res.job, { showPreview: false, refreshItems: false });
+        if (!active) {
+          document.getElementById("bm-progress-float")?.classList.add("hidden");
+        }
+      }
+    } catch {}
+  }
+
+  document.getElementById("form-bm-upload")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const inp = document.getElementById("bm-file-input");
+    const file = inp?.files?.[0];
+    if (!file) {
+      showToast(tr("bm.select_file_err", "请先选择书签 HTML 文件"), "err");
+      return;
+    }
+    const conc = Number(document.getElementById("bm-concurrency")?.value || 10);
+    const tout = Number(document.getElementById("bm-timeout")?.value || 8);
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("concurrency", String(conc));
+    fd.append("timeout_seconds", String(tout));
+    const btn = document.getElementById("btn-bm-parse");
+    btn.disabled = true;
+    try {
+      const res = await api("/api/web-fetch/bookmarks/parse", { method: "POST", body: fd });
+      bmFilterStatus = "";
+      bmFilterDrift = false;
+      bmFilterFolder = "__ALL__";
+      bmFilterExisting = "";
+      bmFilterKeyword = "";
+      bmOffset = 0;
+      bmSelectedIds = new Set();
+      bmSelectionInitializedForJob = null;
+      bmFloatDismissed = false;
+      await applyBmJob(res.job, { showPreview: true, refreshItems: true });
+      showToast(formatBackendMsg(res.message_code, res.message_params, tr("bm.parsed_toast", "书签解析完成")));
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("btn-bm-resume-preview")?.addEventListener("click", async () => {
+    if (!bmCurrentJob) await restoreLatestBookmarkJob();
+    if (!bmCurrentJob) return;
+    document.getElementById("bm-preview-card")?.classList.remove("hidden");
+    await loadBmItems().catch(() => {});
+  });
+
+  document.getElementById("btn-bm-probe-start")?.addEventListener("click", async () => {
+    if (!bmCurrentJob) return;
+    const conc = Number(document.getElementById("bm-concurrency")?.value || 10);
+    const tout = Number(document.getElementById("bm-timeout")?.value || 8);
+    bmFloatDismissed = false;
+    try {
+      const res = await api(`/api/web-fetch/bookmarks/jobs/${encodeURIComponent(bmCurrentJob.id)}/probe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ concurrency: conc, timeout_seconds: tout }),
+      });
+      await applyBmJob(res.job, { showPreview: true, refreshItems: false });
+      showToast(tr("bm.probe_started_toast", "已启动全量探活"));
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  async function triggerBmStop() {
+    if (!bmCurrentJob) return;
+    try {
+      const res = await api(`/api/web-fetch/bookmarks/jobs/${encodeURIComponent(bmCurrentJob.id)}/stop`, { method: "POST" });
+      await applyBmJob(res.job, { showPreview: false, refreshItems: true });
+      showToast(tr("bm.stop_sent_toast", "已发送停止请求"));
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
+  document.getElementById("btn-bm-probe-stop")?.addEventListener("click", triggerBmStop);
+  document.getElementById("btn-bm-pf-stop")?.addEventListener("click", triggerBmStop);
+  document.getElementById("btn-bm-pf-close")?.addEventListener("click", () => {
+    bmFloatDismissed = true;
+    document.getElementById("bm-progress-float")?.classList.add("hidden");
+  });
+  document.getElementById("btn-bm-pf-open")?.addEventListener("click", async () => {
+    if (currentPlatform !== "web_fetch") {
+      document.querySelector('[data-enter-platform="web_fetch"]')?.click();
+    }
+    if (currentPage !== "sync") {
+      document.querySelector('[data-page="sync"]')?.click();
+    }
+    if (bmCurrentJob) {
+      document.getElementById("bm-preview-card")?.classList.remove("hidden");
+      await loadBmItems().catch(() => {});
+    }
+  });
+
+  document.getElementById("bm-summary-pills")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-bm-pill]");
+    if (!btn) return;
+    const key = btn.dataset.bmPill;
+    if (key === "all") {
+      bmFilterStatus = "";
+      bmFilterDrift = false;
+    } else if (key === "drift") {
+      bmFilterStatus = "";
+      bmFilterDrift = true;
+    } else {
+      bmFilterStatus = key;
+      bmFilterDrift = false;
+    }
+    bmOffset = 0;
+    renderBmSummaryPills(bmCurrentJob);
+    loadBmItems().catch(() => {});
+  });
+
+  document.getElementById("bm-filter-folder")?.addEventListener("change", (e) => {
+    bmFilterFolder = e.target.value;
+    bmOffset = 0;
+    loadBmItems().catch(() => {});
+  });
+  document.getElementById("bm-filter-existing")?.addEventListener("change", (e) => {
+    bmFilterExisting = e.target.value;
+    bmOffset = 0;
+    loadBmItems().catch(() => {});
+  });
+  document.getElementById("btn-bm-search")?.addEventListener("click", () => {
+    bmFilterKeyword = document.getElementById("bm-filter-keyword")?.value || "";
+    bmOffset = 0;
+    loadBmItems().catch(() => {});
+  });
+  document.getElementById("bm-filter-keyword")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      bmFilterKeyword = e.target.value || "";
+      bmOffset = 0;
+      loadBmItems().catch(() => {});
+    }
+  });
+
+  document.getElementById("bm-preview-tbody")?.addEventListener("change", (e) => {
+    const cb = e.target.closest(".bm-row-cb");
+    if (!cb) return;
+    const id = Number(cb.dataset.bmId);
+    if (cb.checked) bmSelectedIds.add(id);
+    else bmSelectedIds.delete(id);
+    updateBmSelectedLabel();
+  });
+
+  document.getElementById("bm-check-page")?.addEventListener("change", (e) => {
+    const checked = e.target.checked;
+    bmItemsCache.forEach((it) => {
+      if (checked) bmSelectedIds.add(it.id);
+      else bmSelectedIds.delete(it.id);
+    });
+    renderBmPreviewRows(bmItemsCache);
+  });
+
+  document.getElementById("btn-bm-select-folder")?.addEventListener("click", () => {
+    bmItemsCache.forEach((it) => {
+      if (!it.is_existing) bmSelectedIds.add(it.id);
+    });
+    renderBmPreviewRows(bmItemsCache);
+  });
+
+  document.getElementById("btn-bm-deselect-folder")?.addEventListener("click", () => {
+    bmItemsCache.forEach((it) => bmSelectedIds.delete(it.id));
+    renderBmPreviewRows(bmItemsCache);
+  });
+
+  document.getElementById("btn-bm-select-recommended")?.addEventListener("click", async () => {
+    if (!bmCurrentJob) return;
+    try {
+      const res = await api(`/api/web-fetch/bookmarks/jobs/${encodeURIComponent(bmCurrentJob.id)}/selectable-ids?mode=recommended`);
+      bmSelectedIds = new Set(res.ids || []);
+      renderBmPreviewRows(bmItemsCache);
+      showToast(tr("bm.selected_tpl", "已勾选 {n} 条").replace("{n}", bmSelectedIds.size));
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("btn-bm-prev")?.addEventListener("click", () => {
+    bmOffset = Math.max(0, bmOffset - BM_PAGE_SIZE);
+    loadBmItems().catch(() => {});
+  });
+  document.getElementById("btn-bm-next")?.addEventListener("click", () => {
+    if (bmOffset + BM_PAGE_SIZE < bmTotalFiltered) {
+      bmOffset += BM_PAGE_SIZE;
+      loadBmItems().catch(() => {});
+    }
+  });
+
+  document.getElementById("btn-bm-commit")?.addEventListener("click", async () => {
+    if (!bmCurrentJob) return;
+    const saveMeta = Boolean(document.getElementById("bm-save-unselected")?.checked);
+    const btn = document.getElementById("btn-bm-commit");
+    btn.disabled = true;
+    bmFloatDismissed = false;
+    try {
+      const res = await api(`/api/web-fetch/bookmarks/jobs/${encodeURIComponent(bmCurrentJob.id)}/commit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          selected_ids: Array.from(bmSelectedIds),
+          save_unselected_metadata: saveMeta,
+        }),
+      });
+      await applyBmJob(res.job, { showPreview: true, refreshItems: true });
+      showToast(formatBackendMsg(res.message_code, res.message_params, tr("bm.committed_toast", "导入已提交")));
+      loadOverview().catch(() => {});
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // 浏览页单条 & 批量重新探活
+  document.getElementById("btn-conv-reprobe-current")?.addEventListener("click", async () => {
+    if (!activeConvId) return;
+    const btn = document.getElementById("btn-conv-reprobe-current");
+    btn.disabled = true;
+    try {
+      const res = await api("/api/web-fetch/reprobe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conv_ids: [activeConvId] }),
+      });
+      showToast(formatBackendMsg(res.message_code, res.message_params, tr("bm.reprobe_done_toast", "重新探活完成")));
+      await Promise.all([viewConversation(activeConvId), loadConversations({ reset: true })]);
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("btn-conv-batch-reprobe")?.addEventListener("click", async () => {
+    const ids = Array.from(convSelectedIds);
+    if (!ids.length) {
+      showToast(tr("bm.reprobe_select_err", "请先勾选要重新探活的条目"), "err");
+      return;
+    }
+    const btn = document.getElementById("btn-conv-batch-reprobe");
+    btn.disabled = true;
+    try {
+      const res = await api("/api/web-fetch/reprobe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conv_ids: ids }),
+      });
+      showToast(formatBackendMsg(res.message_code, res.message_params, tr("bm.reprobe_done_toast", "重新探活完成")));
+      await loadConversations({ reset: true });
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   // ==================== Files (MarkItDown) Platform ====================
   let filesAccountsCache = [];
   let filesEditingId = null;
@@ -4189,10 +4821,370 @@
     }
   });
 
+  // --- Thin Retrieval Layer ---
+  let retrievalPollTimer = null;
+  let retrievalLastQueryResult = null;
+  let retrievalLastStatus = null;
+
+  function retrievalErrText(code, fallback = "") {
+    if (code === "retrieval_no_api_key") return tr("retrieval.err.no_api_key", fallback || code);
+    if (code === "retrieval_invalid_api_key") return tr("retrieval.err.invalid_api_key", fallback || code);
+    if (code === "retrieval_rate_limited") return tr("retrieval.err.rate_limited", fallback || code);
+    if (code === "retrieval_network_error") return tr("retrieval.err.network_error", fallback || code);
+    return fallback || code || "";
+  }
+
+  function retrievalStatusBadgeClass(status) {
+    if (status === "completed" || status === "complete" || status === "configured") return "ok";
+    if (status === "running" || status === "partial" || status === "pending") return "pending";
+    return "failed";
+  }
+
+  function renderRetrievalStatus(data) {
+    retrievalLastStatus = data;
+    const docsEl = document.getElementById("ret-stat-docs");
+    const embEl = document.getElementById("ret-stat-embedded");
+    const pendEl = document.getElementById("ret-stat-pending");
+    const failEl = document.getElementById("ret-stat-failed");
+    if (docsEl) docsEl.textContent = `${data.indexed_docs || 0} / ${data.total_docs || 0}`;
+    if (embEl) embEl.textContent = String(data.embedded_chunks || 0);
+    if (pendEl) pendEl.textContent = String(data.pending_chunks || 0);
+    if (failEl) failEl.textContent = String(data.failed_chunks || 0);
+
+    const cfg = data.config || {};
+    const compBadge = document.getElementById("retrieval-completeness-badge");
+    if (compBadge) {
+      if (!cfg.has_api_key) {
+        compBadge.className = "status-pill failed";
+        compBadge.textContent = tr("retrieval.status.missing_key", "未配置 API Key");
+      } else if (data.active_job) {
+        compBadge.className = "status-pill pending";
+        compBadge.textContent = tr("retrieval.status.running", "运行中");
+      } else if (data.is_complete) {
+        compBadge.className = "status-pill ok";
+        compBadge.textContent = tr("retrieval.status.complete", "索引完整");
+      } else {
+        compBadge.className = "status-pill pending";
+        compBadge.textContent = tr("retrieval.status.incomplete", "未完成");
+      }
+    }
+
+    const cfgBadge = document.getElementById("ret-cfg-summary-badge");
+    if (cfgBadge) {
+      cfgBadge.className = `status-pill ${cfg.has_api_key ? "ok" : "failed"}`;
+      cfgBadge.textContent = cfg.has_api_key
+        ? `${tr("retrieval.status.configured", "已配置")} (${cfg.model || ""})`
+        : tr("retrieval.status.missing_key", "未配置 API Key");
+    }
+
+    const details = document.getElementById("retrieval-config-details");
+    if (details && !cfg.has_api_key && !details.dataset.userToggled) {
+      details.open = true;
+    }
+
+    const modelInput = document.getElementById("ret-cfg-model");
+    const dimInput = document.getElementById("ret-cfg-dim");
+    const baseInput = document.getElementById("ret-cfg-base-url");
+    const maskEl = document.getElementById("ret-cfg-key-mask");
+    if (modelInput && document.activeElement !== modelInput) modelInput.value = cfg.model || "gemini-embedding-001";
+    if (dimInput && document.activeElement !== dimInput) dimInput.value = String(cfg.output_dim ?? 768);
+    if (baseInput && document.activeElement !== baseInput) baseInput.value = cfg.base_url || "";
+    if (maskEl) maskEl.textContent = cfg.has_api_key ? cfg.api_key_masked : tr("retrieval.cfg.no_key", "未配置");
+
+    const stopBtn = document.getElementById("btn-retrieval-index-stop");
+    const incBtn = document.getElementById("btn-retrieval-index-inc");
+    const fullBtn = document.getElementById("btn-retrieval-index-full");
+    const running = Boolean(data.active_job);
+    if (stopBtn) stopBtn.disabled = !running;
+    if (incBtn) incBtn.disabled = running;
+    if (fullBtn) fullBtn.disabled = running;
+
+    const job = data.active_job || data.latest_job;
+    const jobBox = document.getElementById("retrieval-job-box");
+    if (jobBox) {
+      if (!job) {
+        jobBox.classList.add("hidden");
+      } else {
+        jobBox.classList.remove("hidden");
+        const jStatus = document.getElementById("ret-job-status");
+        const jText = document.getElementById("ret-job-progress-text");
+        const jDetail = document.getElementById("ret-job-detail");
+        const jBar = document.getElementById("ret-job-progress-bar");
+        const jErr = document.getElementById("ret-job-error");
+        const st = job.status || "pending";
+        if (jStatus) {
+          jStatus.className = `status-pill ${retrievalStatusBadgeClass(st)}`;
+          jStatus.textContent = tr(`retrieval.status.${st}`, st);
+        }
+        const total = Number(job.total_docs || 0);
+        const done = Number(job.processed_docs || 0);
+        const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : (st === "completed" ? 100 : 0);
+        if (jBar) jBar.style.width = `${pct}%`;
+        if (jText) {
+          jText.textContent = tr("retrieval.job.progress", "文档 {done}/{total} · 已嵌 {emb} · 跳过 {skip} · 失败 {fail}")
+            .replace("{done}", String(done))
+            .replace("{total}", String(total))
+            .replace("{emb}", String(job.embedded_chunks || 0))
+            .replace("{skip}", String(job.skipped_chunks || 0))
+            .replace("{fail}", String(job.failed_chunks || 0));
+        }
+        if (jDetail) jDetail.textContent = job.current_doc || "";
+        if (jErr) {
+          if (job.error_code || job.error_message) {
+            jErr.classList.remove("hidden");
+            jErr.textContent = `[${job.error_code || "error"}] ${retrievalErrText(job.error_code, job.error_message)}`;
+          } else {
+            jErr.classList.add("hidden");
+            jErr.textContent = "";
+          }
+        }
+      }
+    }
+
+    if (running) {
+      if (!retrievalPollTimer) {
+        retrievalPollTimer = setInterval(() => {
+          if (currentPage === "retrieval") {
+            loadRetrievalPage({ silent: true }).catch(() => {});
+          } else {
+            clearInterval(retrievalPollTimer);
+            retrievalPollTimer = null;
+          }
+        }, 1500);
+      }
+    } else if (retrievalPollTimer) {
+      clearInterval(retrievalPollTimer);
+      retrievalPollTimer = null;
+    }
+  }
+
+  async function loadRetrievalPage(opts = {}) {
+    const data = await api("/api/retrieval/status");
+    renderRetrievalStatus(data);
+    if (!opts.silent && retrievalLastQueryResult) {
+      renderRetrievalResults(retrievalLastQueryResult);
+    }
+  }
+
+  function renderRetrievalResults(res) {
+    retrievalLastQueryResult = res;
+    const warnEl = document.getElementById("ret-query-warning");
+    const metaEl = document.getElementById("ret-query-meta");
+    const listEl = document.getElementById("ret-results-list");
+    if (!listEl) return;
+
+    if (warnEl) {
+      if (res.degraded && res.warning_code) {
+        warnEl.classList.remove("hidden");
+        const reason = retrievalErrText(res.warning_code, res.warning_message);
+        warnEl.textContent = tr("retrieval.results.degraded", "已降级为仅全文检索：{reason}").replace("{reason}", reason);
+      } else {
+        warnEl.classList.add("hidden");
+        warnEl.textContent = "";
+      }
+    }
+    if (metaEl) {
+      metaEl.textContent = tr("retrieval.results.meta", "模式：{mode} · 耗时：{ms}ms · 返回 {total} 条（向量候选 {vec} / FTS 候选 {fts}）")
+        .replace("{mode}", res.mode_used || res.mode_requested || "hybrid")
+        .replace("{ms}", String(res.latency_ms ?? 0))
+        .replace("{total}", String(res.total ?? 0))
+        .replace("{vec}", String(res.vector_hit_count ?? 0))
+        .replace("{fts}", String(res.fts_hit_count ?? 0));
+    }
+
+    const items = res.results || [];
+    if (!items.length) {
+      listEl.innerHTML = `<div class="empty-cell">${esc(tr("retrieval.results.none", "未命中相关片段"))}</div>`;
+      return;
+    }
+
+    listEl.innerHTML = items
+      .map((it) => {
+        const plat = esc(it.platform || "");
+        const platLabel = esc(tr(`platform.name.${it.platform}`, PLATFORM_NAMES[it.platform] || it.platform || "-"));
+        const title = esc(it.title || it.cid || `#${it.conversation_id}`);
+        const heading = it.heading ? `<span>${esc(it.heading)}</span>` : "";
+        const chunkLbl = esc(tr("retrieval.results.chunk_label", "块 #{idx}").replace("{idx}", String(it.chunk_index ?? 0)));
+        const scoreBadges = [
+          `<span class="retrieval-score-chip">RRF ${Number(it.rrf_score ?? it.score ?? 0).toFixed(4)}</span>`,
+        ];
+        if (it.vector_score !== null && it.vector_score !== undefined) {
+          scoreBadges.push(`<span class="retrieval-score-chip">VEC ${Number(it.vector_score).toFixed(3)} (#${it.vector_rank})</span>`);
+        }
+        if (it.fts_rank !== null && it.fts_rank !== undefined) {
+          scoreBadges.push(`<span class="retrieval-score-chip">FTS #${it.fts_rank}</span>`);
+        }
+        const srcUrl = it.source_url || "";
+        const srcHtml = srcUrl.startsWith("http://") || srcUrl.startsWith("https://")
+          ? `<a class="retrieval-source-link" href="${esc(srcUrl)}" target="_blank" rel="noopener noreferrer">${esc(srcUrl)}</a>`
+          : `<span>${esc(it.file_path || srcUrl)}</span>`;
+        return `
+          <article class="retrieval-result-item">
+            <div class="retrieval-result-head">
+              <div class="retrieval-result-title">
+                <span class="platform-badge ${plat}">${platLabel}</span>
+                ${title}
+              </div>
+              <div class="retrieval-score-badges">${scoreBadges.join("")}</div>
+            </div>
+            <div class="retrieval-result-meta">
+              <span>${chunkLbl}</span>
+              ${heading}
+              ${srcHtml}
+            </div>
+            <pre class="retrieval-result-content">${esc(it.content || "")}</pre>
+          </article>
+        `;
+      })
+      .join("");
+  }
+
+  document.getElementById("retrieval-config-details")?.addEventListener("toggle", (e) => {
+    e.currentTarget.dataset.userToggled = "1";
+  });
+
+  document.getElementById("btn-retrieval-refresh")?.addEventListener("click", () => {
+    loadRetrievalPage().catch((err) => showToast(err.message, "err"));
+  });
+
+  document.getElementById("btn-retrieval-index-inc")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/retrieval/index/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "incremental", force_reembed: false }),
+      });
+      showToast(res.already_running ? tr("retrieval.msg.index_already_running", "已有索引任务正在运行") : tr("retrieval.msg.index_started", "索引任务已启动"), "ok");
+      await loadRetrievalPage();
+    } catch (err) {
+      const code = err.code || "";
+      showToast(retrievalErrText(code, err.message), "err");
+    }
+  });
+
+  document.getElementById("btn-retrieval-index-full")?.addEventListener("click", async () => {
+    if (!window.confirm(tr("retrieval.msg.confirm_full", "全量重建将重新计算全部文档块的嵌入向量，是否继续？"))) return;
+    try {
+      const res = await api("/api/retrieval/index/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "full", force_reembed: true }),
+      });
+      showToast(res.already_running ? tr("retrieval.msg.index_already_running", "已有索引任务正在运行") : tr("retrieval.msg.index_started", "索引任务已启动"), "ok");
+      await loadRetrievalPage();
+    } catch (err) {
+      showToast(retrievalErrText(err.code || "", err.message), "err");
+    }
+  });
+
+  document.getElementById("btn-retrieval-index-stop")?.addEventListener("click", async () => {
+    try {
+      await api("/api/retrieval/index/stop", { method: "POST" });
+      showToast(tr("retrieval.msg.stop_requested", "已请求停止索引任务"), "ok");
+      await loadRetrievalPage();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("form-retrieval-config")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fb = document.getElementById("ret-cfg-feedback");
+    const apiKeyInput = document.getElementById("ret-cfg-api-key");
+    const payload = {
+      provider: document.getElementById("ret-cfg-provider")?.value || "gemini",
+      model: (document.getElementById("ret-cfg-model")?.value || "").trim(),
+      output_dim: Number(document.getElementById("ret-cfg-dim")?.value || 0),
+      base_url: (document.getElementById("ret-cfg-base-url")?.value || "").trim(),
+    };
+    const keyVal = (apiKeyInput?.value || "").trim();
+    if (keyVal) payload.api_key = keyVal;
+    try {
+      await api("/api/retrieval/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      if (apiKeyInput) apiKeyInput.value = "";
+      if (fb) fb.textContent = tr("retrieval.cfg.saved", "嵌入配置已保存");
+      showToast(tr("retrieval.cfg.saved", "嵌入配置已保存"), "ok");
+      await loadRetrievalPage();
+    } catch (err) {
+      if (fb) fb.textContent = err.message;
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("btn-retrieval-test-cfg")?.addEventListener("click", async () => {
+    const fb = document.getElementById("ret-cfg-feedback");
+    try {
+      const res = await api("/api/retrieval/config/test", { method: "POST" });
+      const msg = tr("retrieval.cfg.test_ok", "连接测试成功（维度：{dim}）").replace("{dim}", String(res.dim || 0));
+      if (fb) fb.textContent = msg;
+      showToast(msg, "ok");
+    } catch (err) {
+      const msg = retrievalErrText(err.code || "", err.message);
+      if (fb) fb.textContent = msg;
+      showToast(msg, "err");
+    }
+  });
+
+  document.getElementById("btn-retrieval-clear-key")?.addEventListener("click", async () => {
+    if (!window.confirm(tr("retrieval.msg.confirm_clear_key", "确定清除已保存的 Gemini API Key？"))) return;
+    try {
+      await api("/api/retrieval/config/api-key", { method: "DELETE" });
+      showToast(tr("retrieval.cfg.key_cleared", "API Key 已清除"), "ok");
+      await loadRetrievalPage();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("form-retrieval-query")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = (document.getElementById("ret-query-input")?.value || "").trim();
+    const mode = document.getElementById("ret-query-mode")?.value || "hybrid";
+    const platform = document.getElementById("ret-query-platform")?.value || "";
+    const topK = Number(document.getElementById("ret-query-topk")?.value || 5);
+    const btn = document.getElementById("btn-retrieval-query");
+    if (!q) return;
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api("/api/retrieval/query", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: q,
+          mode,
+          top_k: topK,
+          platforms: platform ? [platform] : [],
+        }),
+      });
+      renderRetrievalResults(res);
+    } catch (err) {
+      const msg = retrievalErrText(err.code || "", err.message);
+      const warnEl = document.getElementById("ret-query-warning");
+      if (warnEl) {
+        warnEl.classList.remove("hidden");
+        warnEl.textContent = msg;
+      }
+      showToast(msg, "err");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
   window.addEventListener("gsd:locale-change", () => {
+    if (currentPage === "retrieval") {
+      if (retrievalLastStatus) renderRetrievalStatus(retrievalLastStatus);
+      if (retrievalLastQueryResult) renderRetrievalResults(retrievalLastQueryResult);
+    }
     const runBtn = document.getElementById("btn-wf-run");
     if (runBtn) runBtn.textContent = wfBatchInFlight ? tr("wf.running", "抓取中...") : tr("wf.run_btn", "批量抓取并落盘");
     if (wfLastBatchResult) renderWfBatchResult(wfLastBatchResult);
+    if (bmCurrentJob) {
+      renderBmParseMeta(bmCurrentJob);
+      renderBmSummaryPills(bmCurrentJob);
+      renderBmFolderOptions(bmCurrentJob);
+      renderBmFloatProgress(bmCurrentJob);
+      renderBmPreviewRows(bmItemsCache);
+    }
     if (currentPlatform === "web_fetch") {
       if (currentPage === "accounts") {
         const cur = wfEditingId ? wfAccountsCache.find((a) => a.id === wfEditingId) : null;
@@ -4220,4 +5212,5 @@
     })
     .catch(() => {});
   checkAuthAndBoot().catch((err) => showToast(err.message, "err"));
+  setTimeout(() => restoreLatestBookmarkJob().catch(() => {}), 800);
 })();
