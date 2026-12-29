@@ -12,6 +12,25 @@ from app.platforms import is_valid_platform
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 
 
+def _extract_webfetch_meta(m_obj: dict) -> dict:
+    keys = (
+        "url",
+        "folder",
+        "bookmark_year",
+        "bookmark_only",
+        "probe_status",
+        "probe_http_status",
+        "final_url",
+        "page_title",
+        "title_drift",
+        "probe_checked_at",
+        "probe_error",
+        "prev_probe_status",
+        "probe_changed",
+    )
+    return {k: m_obj.get(k) for k in keys if k in m_obj and m_obj.get(k) is not None}
+
+
 def is_conversation_complete(platform: str | None, extra_meta: str | None) -> bool:
     plat = platform or "gemini"
     if plat == "github":
@@ -139,6 +158,8 @@ def list_conversations(
                         d["deepwiki_indexed"] = bool(m_obj.get("deepwiki_indexed"))
                         if m_obj.get("deepwiki_url"):
                             d["deepwiki_url"] = str(m_obj["deepwiki_url"])
+                    elif plat == "web_fetch":
+                        d["wf_meta"] = _extract_webfetch_meta(m_obj)
             except Exception:
                 pass
         if rel_path:
@@ -208,6 +229,11 @@ def get_conversation_detail(conv_id: int):
             "first_synced_at": row["first_synced_at"],
             "last_synced_at": row["last_synced_at"],
             "deleted_at": row["deleted_at"] if "deleted_at" in row.keys() else "",
+            "wf_meta": (
+                _extract_webfetch_meta(json.loads(row["extra_meta"] or "{}"))
+                if (row["platform"] if "platform" in row.keys() else "") == "web_fetch" and row["extra_meta"]
+                else None
+            ),
         },
         "markdown": content,
     }

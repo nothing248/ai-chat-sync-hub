@@ -166,10 +166,64 @@ def init_db() -> None:
                 FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS bookmark_import_jobs (
+                id TEXT PRIMARY KEY,
+                filename TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'parsed',
+                total_raw INTEGER NOT NULL DEFAULT 0,
+                skipped_non_http INTEGER NOT NULL DEFAULT 0,
+                skipped_reasons_json TEXT NOT NULL DEFAULT '{}',
+                unique_count INTEGER NOT NULL DEFAULT 0,
+                file_duplicates INTEGER NOT NULL DEFAULT 0,
+                existing_duplicates INTEGER NOT NULL DEFAULT 0,
+                new_count INTEGER NOT NULL DEFAULT 0,
+                probed_count INTEGER NOT NULL DEFAULT 0,
+                concurrency INTEGER NOT NULL DEFAULT 10,
+                timeout_seconds INTEGER NOT NULL DEFAULT 8,
+                stats_json TEXT NOT NULL DEFAULT '{}',
+                fetch_status TEXT NOT NULL DEFAULT 'idle',
+                fetch_total INTEGER NOT NULL DEFAULT 0,
+                fetch_done INTEGER NOT NULL DEFAULT 0,
+                fetch_ok INTEGER NOT NULL DEFAULT 0,
+                fetch_failed INTEGER NOT NULL DEFAULT 0,
+                meta_saved INTEGER NOT NULL DEFAULT 0,
+                error_message TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                finished_at TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS bookmark_import_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT NOT NULL,
+                url TEXT NOT NULL,
+                canonical_url TEXT NOT NULL,
+                cid TEXT NOT NULL,
+                title TEXT NOT NULL DEFAULT '',
+                domain TEXT NOT NULL DEFAULT '',
+                folder TEXT NOT NULL DEFAULT '',
+                add_date TEXT NOT NULL DEFAULT '',
+                add_year TEXT NOT NULL DEFAULT '',
+                is_existing INTEGER NOT NULL DEFAULT 0,
+                probe_status TEXT NOT NULL DEFAULT 'pending',
+                probe_http_status INTEGER,
+                final_url TEXT NOT NULL DEFAULT '',
+                page_title TEXT NOT NULL DEFAULT '',
+                title_drift INTEGER NOT NULL DEFAULT 0,
+                probe_error TEXT NOT NULL DEFAULT '',
+                probe_checked_at TEXT NOT NULL DEFAULT '',
+                selected INTEGER NOT NULL DEFAULT 0,
+                fetch_status TEXT NOT NULL DEFAULT '',
+                FOREIGN KEY(job_id) REFERENCES bookmark_import_jobs(id) ON DELETE CASCADE
+            );
+
             CREATE INDEX IF NOT EXISTS idx_conv_account_date ON conversations(account_id, conv_date);
             CREATE INDEX IF NOT EXISTS idx_conv_cid ON conversations(cid);
             CREATE INDEX IF NOT EXISTS idx_sync_runs_started ON sync_runs(started_at DESC);
             CREATE INDEX IF NOT EXISTS idx_logs_id ON logs(id DESC);
+            CREATE INDEX IF NOT EXISTS idx_bm_items_job ON bookmark_import_items(job_id);
+            CREATE INDEX IF NOT EXISTS idx_bm_items_job_status ON bookmark_import_items(job_id, probe_status);
+            CREATE INDEX IF NOT EXISTS idx_bm_items_job_folder ON bookmark_import_items(job_id, folder);
             """
         )
         # 兼容旧库平滑迁移（幂等）

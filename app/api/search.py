@@ -8,6 +8,7 @@ from fastapi import APIRouter
 from app.api.conversations import (
     SORT_COLUMN_MAP,
     SORT_ORDER_MAP,
+    _extract_webfetch_meta,
     completeness_where_clause,
     is_conversation_complete,
 )
@@ -47,7 +48,7 @@ def global_search(
     kw = (keyword or "").strip()
     if kw:
         like_kw = f"%{kw}%"
-        where.append("(c.title LIKE ? OR c.cid LIKE ? OR (c.platform = 'webdav' AND c.extra_meta LIKE ?))")
+        where.append("(c.title LIKE ? OR c.cid LIKE ? OR (c.platform IN ('webdav', 'web_fetch') AND c.extra_meta LIKE ?))")
         params.extend([like_kw, like_kw, like_kw])
 
     where_sql = f"WHERE {' AND '.join(where)}" if where else ""
@@ -91,13 +92,16 @@ def global_search(
         plat = d.get("platform") or "gemini"
         raw_meta = d.pop("extra_meta", "")
         d["is_complete"] = is_conversation_complete(plat, raw_meta)
-        if plat == "github" and raw_meta:
+        if plat in ("github", "web_fetch") and raw_meta:
             try:
                 m_obj = json.loads(raw_meta)
                 if isinstance(m_obj, dict):
-                    d["deepwiki_indexed"] = bool(m_obj.get("deepwiki_indexed"))
-                    if m_obj.get("deepwiki_url"):
-                        d["deepwiki_url"] = str(m_obj["deepwiki_url"])
+                    if plat == "github":
+                        d["deepwiki_indexed"] = bool(m_obj.get("deepwiki_indexed"))
+                        if m_obj.get("deepwiki_url"):
+                            d["deepwiki_url"] = str(m_obj["deepwiki_url"])
+                    elif plat == "web_fetch":
+                        d["wf_meta"] = _extract_webfetch_meta(m_obj)
             except Exception:
                 pass
         items.append(d)

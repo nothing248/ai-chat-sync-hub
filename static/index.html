@@ -614,6 +614,97 @@
               </table>
             </div>
           </div>
+
+          <div id="wf-bookmark-card" class="card">
+            <div class="card-header">
+              <h2 data-i18n="bm.title">导入书签</h2>
+              <span class="muted small" data-i18n="bm.sub">支持 Chrome / Firefox / Safari / Edge Netscape HTML 格式，先探活评估再决定抓取</span>
+            </div>
+            <form id="form-bm-upload" class="inline-form">
+              <label class="field bm-file-field">
+                <span data-i18n="bm.file_lbl">书签 HTML 文件</span>
+                <input type="file" id="bm-file-input" accept=".html,.htm,text/html" required />
+              </label>
+              <label class="field" style="min-width:110px; max-width:140px;">
+                <span data-i18n="bm.concurrency_lbl">探活并发</span>
+                <input type="number" id="bm-concurrency" min="1" max="30" value="10" required />
+              </label>
+              <label class="field" style="min-width:110px; max-width:140px;">
+                <span data-i18n="bm.timeout_lbl">单条超时（秒）</span>
+                <input type="number" id="bm-timeout" min="2" max="30" value="8" required />
+              </label>
+              <button type="submit" id="btn-bm-parse" class="btn btn-primary" data-i18n="bm.parse_btn">解析书签</button>
+              <button type="button" id="btn-bm-resume-preview" class="btn btn-secondary hidden" data-i18n="bm.resume_preview">查看上次预览</button>
+            </form>
+            <div id="bm-parse-meta" class="bm-parse-meta hidden"></div>
+          </div>
+
+          <div id="bm-preview-card" class="card hidden">
+            <div class="card-header">
+              <div style="min-width:0; flex:1;">
+                <h2 data-i18n="bm.preview_title">书签导入预览</h2>
+                <div id="bm-preview-subtitle" class="muted small"></div>
+              </div>
+              <div class="bm-header-actions">
+                <button type="button" id="btn-bm-probe-start" class="btn btn-primary" data-i18n="bm.probe_start">开始全量探活</button>
+                <button type="button" id="btn-bm-probe-stop" class="btn btn-danger hidden" data-i18n="bm.probe_stop">停止</button>
+              </div>
+            </div>
+
+            <div id="bm-summary-pills" class="bm-summary-pills"></div>
+
+            <div class="bm-toolbar">
+              <select id="bm-filter-folder" title="按文件夹筛选">
+                <option value="__ALL__" data-i18n="bm.all_folders">全部文件夹</option>
+              </select>
+              <select id="bm-filter-existing" title="重复筛选">
+                <option value="" data-i18n="bm.existing_all">全部条目</option>
+                <option value="new" data-i18n="bm.existing_new">仅新增</option>
+                <option value="existing" data-i18n="bm.existing_dup">已存在</option>
+              </select>
+              <input type="text" id="bm-filter-keyword" data-i18n-placeholder="bm.search_ph" placeholder="搜索标题/域名/文件夹..." />
+              <button type="button" id="btn-bm-search" class="btn btn-sm btn-secondary" data-i18n="conv.search_btn">搜索</button>
+              <div class="bm-folder-batch">
+                <button type="button" id="btn-bm-select-folder" class="btn btn-sm btn-secondary" data-i18n="bm.folder_select">勾选本页/文件夹</button>
+                <button type="button" id="btn-bm-deselect-folder" class="btn btn-sm btn-secondary" data-i18n="bm.folder_deselect">取消本页/文件夹</button>
+                <button type="button" id="btn-bm-select-recommended" class="btn btn-sm btn-secondary" data-i18n="bm.select_recommended">仅选存活/重定向</button>
+              </div>
+            </div>
+
+            <div class="table-wrap bm-table-wrap">
+              <table class="table bm-preview-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px;"><input type="checkbox" id="bm-check-page" title="全选当前页" /></th>
+                    <th style="width:110px;" data-i18n="bm.th.status">探活状态</th>
+                    <th data-i18n="bm.th.title">标题 / 域名</th>
+                    <th style="width:180px;" data-i18n="bm.th.folder">文件夹</th>
+                    <th style="width:68px;" data-i18n="bm.th.year">年份</th>
+                  </tr>
+                </thead>
+                <tbody id="bm-preview-tbody"></tbody>
+              </table>
+            </div>
+
+            <div class="bm-pager">
+              <span id="bm-pager-info" class="muted small"></span>
+              <div style="display:flex; gap:6px;">
+                <button type="button" id="btn-bm-prev" class="btn btn-sm btn-secondary" data-i18n="bm.prev_page">上一页</button>
+                <button type="button" id="btn-bm-next" class="btn btn-sm btn-secondary" data-i18n="bm.next_page">下一页</button>
+              </div>
+            </div>
+
+            <div class="bm-commit-bar">
+              <label class="checkbox-inline small">
+                <input type="checkbox" id="bm-save-unselected" checked />
+                <span data-i18n="bm.save_meta_lbl">未勾选与失效条目保留书签元数据入库（全局搜索可见并带状态标记）</span>
+              </label>
+              <div class="bm-commit-actions">
+                <span id="bm-selected-count" class="small muted"></span>
+                <button type="button" id="btn-bm-commit" class="btn btn-primary" data-i18n="bm.commit_btn">确认导入</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div id="platform-schedule-card" class="card">
@@ -722,8 +813,9 @@
             </div>
             <div id="conv-batch-bar" class="batch-bar hidden">
               <span id="conv-batch-count" class="small">已选 0 条</span>
-              <div style="display:flex; gap:6px;">
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button id="btn-conv-select-all" type="button" class="btn btn-sm btn-secondary" data-i18n="conv.select_all">全选当前</button>
+                <button id="btn-conv-batch-reprobe" type="button" class="btn btn-sm btn-secondary hidden" data-i18n="bm.reprobe_batch">重新探活</button>
                 <button id="btn-conv-batch-delete" type="button" class="btn btn-sm btn-danger" data-i18n="conv.batch_delete">批量删除</button>
               </div>
             </div>
@@ -738,7 +830,10 @@
                 <h2 id="conv-view-title" data-i18n="conv.select_hint">选择左侧会话查看内容</h2>
                 <div id="conv-view-meta" class="muted small"></div>
               </div>
-              <button id="btn-conv-delete-current" type="button" class="btn btn-sm btn-danger hidden" data-i18n="accounts.btn.delete">删除</button>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <button id="btn-conv-reprobe-current" type="button" class="btn btn-sm btn-secondary hidden" data-i18n="bm.reprobe_one">重新探活</button>
+                <button id="btn-conv-delete-current" type="button" class="btn btn-sm btn-danger hidden" data-i18n="accounts.btn.delete">删除</button>
+              </div>
             </div>
             <div id="conv-view-body" class="markdown-body">
               <p class="muted" data-i18n="conv.viewer_hint">支持查看完整 Markdown 对话内容与元信息。</p>
@@ -1092,7 +1187,22 @@
   <!-- 隐藏的 cookie 文件上传 input -->
   <input type="file" id="hidden-cookie-input" accept=".json,application/json" style="display:none;" />
 
-  <script src="/static/i18n.js?v=0.4.5"></script>
-  <script src="/static/app.js?v=0.4.5"></script>
+  <!-- 书签探活/抓取进度浮窗 -->
+  <div id="bm-progress-float" class="bm-progress-float hidden" role="status" aria-live="polite">
+    <div class="bm-pf-head">
+      <strong id="bm-pf-title">书签探活</strong>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button type="button" id="btn-bm-pf-open" class="btn btn-sm btn-secondary" data-i18n="bm.pf_open">预览</button>
+        <button type="button" id="btn-bm-pf-stop" class="btn btn-sm btn-danger" data-i18n="bm.probe_stop">停止</button>
+        <button type="button" id="btn-bm-pf-close" class="btn-icon-plain" aria-label="Close">×</button>
+      </div>
+    </div>
+    <div class="bm-pf-bar-wrap"><div id="bm-pf-bar" class="bm-pf-bar" style="width:0%"></div></div>
+    <div id="bm-pf-text" class="small muted"></div>
+    <div id="bm-pf-counts" class="bm-pf-counts small"></div>
+  </div>
+
+  <script src="/static/i18n.js?v=0.4.6"></script>
+  <script src="/static/app.js?v=0.4.6"></script>
 </body>
 </html>
