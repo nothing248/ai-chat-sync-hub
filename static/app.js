@@ -3364,7 +3364,10 @@
     const runBtn = document.getElementById("btn-wf-run");
     const hasEnabled = chain.length > 0;
     if (alertEl) alertEl.classList.toggle("hidden", hasEnabled);
-    if (runBtn) runBtn.disabled = !hasEnabled;
+    if (runBtn) {
+      runBtn.disabled = !hasEnabled || wfBatchInFlight;
+      runBtn.textContent = wfBatchInFlight ? tr("wf.running", "抓取中...") : tr("wf.run_btn", "批量抓取并落盘");
+    }
     if (chainEl) {
       if (!hasEnabled) {
         chainEl.innerHTML = `<span class="muted small">${esc(tr("wf.sync.no_enabled", "当前没有已启用的 Fetch 账户"))}</span>`;
@@ -3376,6 +3379,9 @@
           )
           .join('<span class="wf-chain-arrow" aria-hidden="true">→</span>');
       }
+    }
+    if (wfLastBatchResult) {
+      renderWfBatchResult(wfLastBatchResult);
     }
   }
 
@@ -3568,16 +3574,16 @@
   });
 
   window.addEventListener("gsd:locale-change", () => {
+    const runBtn = document.getElementById("btn-wf-run");
+    if (runBtn) runBtn.textContent = wfBatchInFlight ? tr("wf.running", "抓取中...") : tr("wf.run_btn", "批量抓取并落盘");
+    if (wfLastBatchResult) renderWfBatchResult(wfLastBatchResult);
     if (currentPlatform === "web_fetch") {
       if (currentPage === "accounts") {
         const cur = wfEditingId ? wfAccountsCache.find((a) => a.id === wfEditingId) : null;
         renderWfDynamicFields(cur ? cur.type : (document.getElementById("wf-acc-type")?.value || "jina"), cur);
         renderWfAccountsTable(wfAccountsCache);
       } else if (currentPage === "sync") {
-        const runBtn = document.getElementById("btn-wf-run");
-        if (runBtn) runBtn.textContent = wfBatchInFlight ? tr("wf.running", "抓取中...") : tr("wf.run_btn", "批量抓取并落盘");
         loadWfSyncPage().catch(() => {});
-        if (wfLastBatchResult) renderWfBatchResult(wfLastBatchResult);
       }
     }
   });
