@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Gemini 多账号会话同步看板</title>
-  <link rel="stylesheet" href="/static/styles.css?v=0.3.3" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.4.0" />
 </head>
 <body>
   <!-- 本地单用户认证遮罩（首次设置向导 / 登录） -->
@@ -419,77 +419,66 @@
           </div>
         </div>
 
-        <div id="web-fetch-card" class="card hidden">
-          <div class="card-header">
-            <h2 data-i18n="wf.title">聚合网址抓取（Web Fetch）</h2>
-            <span class="muted small" data-i18n="wf.sub">平级优先级 fallback：Jina / Firecrawl / AI 三协议 / Crawl4AI / Scrapling 清洗 + 质量门禁</span>
+        <div id="wf-accounts-panel" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2 id="wf-form-title" data-i18n="wf.acc.add_title">添加 Fetch 账户</h2>
+              <span class="muted small" data-i18n="wf.acc.add_sub">先选择账户类型，仅填写对应字段；同类型可添加多个实例</span>
+            </div>
+            <form id="form-wf-account" class="stack-form">
+              <div class="wf-form-grid">
+                <label class="field">
+                  <span data-i18n="wf.acc.type_lbl">账户类型（必填）</span>
+                  <select id="wf-acc-type" required>
+                    <option value="jina" data-i18n="wf.type.jina">Jina</option>
+                    <option value="firecrawl" data-i18n="wf.type.firecrawl">Firecrawl</option>
+                    <option value="ai_openai" data-i18n="wf.type.ai_openai">AI（OpenAI 协议）</option>
+                    <option value="ai_anthropic" data-i18n="wf.type.ai_anthropic">AI（Anthropic 协议）</option>
+                    <option value="ai_gemini" data-i18n="wf.type.ai_gemini">AI（Gemini 协议）</option>
+                    <option value="crawl4ai" data-i18n="wf.type.crawl4ai">Crawl4AI</option>
+                    <option value="scrapling" data-i18n="wf.type.scrapling">Scrapling</option>
+                  </select>
+                  <span id="wf-type-locked-hint" class="muted small hidden" data-i18n="wf.acc.type_locked">编辑时账户类型已锁定，不可修改</span>
+                </label>
+                <label class="field">
+                  <span data-i18n="wf.acc.name_lbl">账户名称（必填）</span>
+                  <input type="text" id="wf-acc-name" data-i18n-placeholder="wf.acc.name_ph" placeholder="如 Jina 主力 / OpenAI 清洗" required maxlength="80" />
+                </label>
+              </div>
+              <div id="wf-dynamic-fields" class="wf-dynamic-fields"></div>
+              <label class="switch-row">
+                <input type="checkbox" id="wf-acc-enabled" checked />
+                <span data-i18n="wf.acc.enabled_lbl">启用该账户（参与 fallback 调度）</span>
+              </label>
+              <div class="inline-form">
+                <button type="submit" id="btn-wf-acc-submit" class="btn btn-primary" data-i18n="wf.acc.add_btn">添加账户</button>
+                <button type="button" id="btn-wf-acc-cancel" class="btn btn-secondary hidden" data-i18n="wf.acc.cancel_btn">取消编辑</button>
+              </div>
+            </form>
           </div>
-          <form id="form-wf-batch" class="stack-form">
-            <label class="field">
-              <span data-i18n="wf.urls_lbl">批量 URL（每行一个，仅支持 http/https）</span>
-              <textarea id="wf-urls-input" rows="4" data-i18n-placeholder="wf.urls_ph" placeholder="https://example.com" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-family:inherit; resize:vertical;"></textarea>
-            </label>
-            <div class="inline-form">
-              <button type="submit" id="btn-wf-run" class="btn btn-primary" data-i18n="wf.run_btn">批量抓取并落盘</button>
-              <span id="wf-batch-summary" class="muted small"></span>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="wf.list.title">Fetch 账户列表（拖拽排序决定优先级）</h2>
+              <span id="wf-accounts-count" class="muted small"></span>
             </div>
-          </form>
-          <div id="wf-results-wrap" class="table-wrap hidden" style="margin-top:12px;">
-            <table class="table">
-              <thead>
-                <tr>
-                  <th data-i18n="wf.th.url">URL</th>
-                  <th data-i18n="wf.th.provider">命中 Provider</th>
-                  <th data-i18n="wf.th.status">状态</th>
-                  <th data-i18n="wf.th.chars">字符数</th>
-                  <th data-i18n="wf.th.trace">Fallback 轨迹</th>
-                </tr>
-              </thead>
-              <tbody id="wf-results-tbody"></tbody>
-            </table>
+            <p class="muted small" style="margin:0 0 10px;" data-i18n="wf.list.hint">上方优先级高、下方优先级低；桌面可拖拽手柄排序，移动端可使用上移 / 下移按钮，顺序自动保存。</p>
+            <div class="table-wrap">
+              <table class="table wf-accounts-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="wf.th.priority">优先级</th>
+                    <th data-i18n="wf.th.name">名称</th>
+                    <th data-i18n="wf.th.type">类型</th>
+                    <th data-i18n="wf.th.enabled">启用</th>
+                    <th data-i18n="wf.th.summary">配置摘要</th>
+                    <th data-i18n="th.actions">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="wf-accounts-tbody"></tbody>
+              </table>
+            </div>
           </div>
-          <hr style="border:0; border-top:1px solid var(--border); margin:16px 0;" />
-          <h3 style="margin:0 0 10px; font-size:15px;" data-i18n="wf.cfg.title">Provider 优先级与质量门禁配置</h3>
-          <form id="form-wf-config" class="stack-form">
-            <div class="inline-form">
-              <label class="field" style="flex:2; min-width:220px;">
-                <span data-i18n="wf.cfg.priority_lbl">优先级顺序（逗号分隔）</span>
-                <input type="text" id="wf-cfg-priority" placeholder="jina,scrapling,firecrawl,crawl4ai,ai_openai,ai_anthropic,ai_gemini" />
-              </label>
-              <label class="field" style="max-width:140px;">
-                <span data-i18n="wf.cfg.min_chars_lbl">最小字符门禁</span>
-                <input type="number" id="wf-cfg-min-chars" min="20" max="5000" value="120" />
-              </label>
-              <label class="field" style="max-width:140px;">
-                <span data-i18n="wf.cfg.timeout_lbl">超时（秒）</span>
-                <input type="number" id="wf-cfg-timeout" min="5" max="120" value="25" />
-              </label>
-            </div>
-            <div class="inline-form">
-              <input type="password" id="wf-cfg-jina-key" data-i18n-placeholder="wf.cfg.jina_key_ph" placeholder="Jina API Key（选填，留空保持）" autocomplete="off" />
-              <input type="text" id="wf-cfg-firecrawl-ep" data-i18n-placeholder="wf.cfg.firecrawl_ep_ph" placeholder="Firecrawl Endpoint" />
-              <input type="password" id="wf-cfg-firecrawl-key" data-i18n-placeholder="wf.cfg.firecrawl_key_ph" placeholder="Firecrawl API Key（选填）" autocomplete="off" />
-              <input type="text" id="wf-cfg-crawl4ai-ep" data-i18n-placeholder="wf.cfg.crawl4ai_ep_ph" placeholder="Crawl4AI Endpoint" />
-            </div>
-            <div class="inline-form">
-              <input type="text" id="wf-cfg-openai-base" placeholder="OpenAI Base URL" />
-              <input type="text" id="wf-cfg-openai-model" placeholder="OpenAI Model" />
-              <input type="password" id="wf-cfg-openai-key" data-i18n-placeholder="wf.cfg.openai_key_ph" placeholder="OpenAI API Key（选填）" autocomplete="off" />
-            </div>
-            <div class="inline-form">
-              <input type="text" id="wf-cfg-anthropic-base" placeholder="Anthropic Base URL" />
-              <input type="text" id="wf-cfg-anthropic-model" placeholder="Anthropic Model" />
-              <input type="password" id="wf-cfg-anthropic-key" data-i18n-placeholder="wf.cfg.anthropic_key_ph" placeholder="Anthropic API Key（选填）" autocomplete="off" />
-            </div>
-            <div class="inline-form">
-              <input type="text" id="wf-cfg-gemini-base" placeholder="Gemini Base URL" />
-              <input type="text" id="wf-cfg-gemini-model" placeholder="Gemini Model" />
-              <input type="password" id="wf-cfg-gemini-key" data-i18n-placeholder="wf.cfg.gemini_key_ph" placeholder="Gemini API Key（选填）" autocomplete="off" />
-            </div>
-            <div>
-              <button type="submit" class="btn btn-secondary" data-i18n="wf.cfg.save_btn">保存抓取配置</button>
-            </div>
-          </form>
         </div>
         <div id="webdav-config-card" class="card hidden">
           <div class="card-header">
@@ -536,7 +525,7 @@
           </div>
         </div>
 
-        <div class="card">
+        <div id="accounts-list-card" class="card">
           <div class="card-header">
             <h2 data-i18n="accounts.list.title">账号列表</h2>
             <span id="accounts-table-note" class="muted" data-i18n="accounts.list.note">Cookie 文件以 600 权限存储，页面永不回显 cookie 值</span>
@@ -565,7 +554,66 @@
 
       <!-- 3. 同步管理 -->
       <section id="page-sync" class="page">
-        <div class="card">
+        <div id="wf-sync-panel" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="wf.sync.prio_title">当前启用优先级顺序（只读）</h2>
+              <button type="button" id="btn-wf-goto-accounts" class="btn btn-sm btn-secondary" data-i18n="wf.sync.adjust_btn">前往账户页调整</button>
+            </div>
+            <div id="wf-priority-chain" class="wf-priority-chain"></div>
+            <div id="wf-no-enabled-alert" class="callout-warn hidden" style="margin-top:10px;" data-i18n="wf.sync.no_enabled">当前没有已启用的 Fetch 账户，请先前往「账户」页添加或启用至少一个账户后再执行抓取。</div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="wf.sync.params_title">质量门禁与超时参数</h2>
+            </div>
+            <form id="form-wf-sync-settings" class="inline-form">
+              <label class="field" style="min-width:140px; max-width:180px;">
+                <span data-i18n="wf.cfg.min_chars_lbl">最小字符门禁</span>
+                <input type="number" id="wf-cfg-min-chars" min="20" max="5000" value="120" required />
+              </label>
+              <label class="field" style="min-width:140px; max-width:180px;">
+                <span data-i18n="wf.cfg.timeout_lbl">超时（秒）</span>
+                <input type="number" id="wf-cfg-timeout" min="5" max="120" value="25" required />
+              </label>
+              <button type="submit" id="btn-wf-save-settings" class="btn btn-secondary" data-i18n="wf.sync.save_params">保存参数</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="wf.sync.batch_title">批量网址抓取</h2>
+              <span class="muted small" data-i18n="wf.sync.batch_sub">按上方启用账户顺序依次尝试，未通过质量门禁自动 fallback</span>
+            </div>
+            <form id="form-wf-batch" class="stack-form">
+              <label class="field">
+                <span data-i18n="wf.urls_lbl">批量 URL（每行一个，仅支持 http/https）</span>
+                <textarea id="wf-urls-input" rows="5" data-i18n-placeholder="wf.urls_ph" placeholder="https://example.com" class="wf-urls-textarea"></textarea>
+              </label>
+              <div class="inline-form">
+                <button type="submit" id="btn-wf-run" class="btn btn-primary" data-i18n="wf.run_btn">批量抓取并落盘</button>
+                <span id="wf-batch-summary" class="muted small"></span>
+              </div>
+            </form>
+            <div id="wf-results-wrap" class="table-wrap hidden" style="margin-top:12px;">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th data-i18n="wf.th.url">URL</th>
+                    <th data-i18n="wf.th.hit_account">命中账户 / 类型</th>
+                    <th data-i18n="wf.th.status">状态</th>
+                    <th data-i18n="wf.th.chars">字符数</th>
+                    <th data-i18n="wf.th.trace">Fallback 轨迹</th>
+                  </tr>
+                </thead>
+                <tbody id="wf-results-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="platform-schedule-card" class="card">
           <div class="card-header">
             <h2 data-i18n="sync.schedule.platform_title">本平台账号定时计划</h2>
           </div>
@@ -1041,7 +1089,7 @@
   <!-- 隐藏的 cookie 文件上传 input -->
   <input type="file" id="hidden-cookie-input" accept=".json,application/json" style="display:none;" />
 
-  <script src="/static/i18n.js?v=0.3.3"></script>
-  <script src="/static/app.js?v=0.3.3"></script>
+  <script src="/static/i18n.js?v=0.4.0"></script>
+  <script src="/static/app.js?v=0.4.0"></script>
 </body>
 </html>

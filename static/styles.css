@@ -2240,3 +2240,140 @@ body {
     overflow-x: auto;
   }
 }
+
+/* Web Fetch 多账户管理、拖拽排序与同步页 */
+.wf-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wf-dynamic-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wf-dynamic-fields .wf-field-full {
+  grid-column: 1 / -1;
+}
+
+.wf-urls-textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 13px;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.wf-priority-cell {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wf-drag-handle {
+  cursor: grab;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  user-select: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.wf-drag-handle:hover {
+  background: #f1f5f9;
+  color: var(--text);
+}
+
+.wf-order-badge {
+  display: inline-block;
+  min-width: 24px;
+  text-align: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wf-order-btns {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.wf-order-btns .btn {
+  padding: 2px 6px;
+  min-width: 26px;
+}
+
+.wf-row-dragging {
+  opacity: 0.55;
+  background: #f8fafc;
+}
+
+.wf-row-dragover td {
+  border-top: 2px solid var(--primary);
+}
+
+.wf-priority-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.wf-chain-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #f8fafc;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.wf-chain-arrow {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.wf-type-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.wf-summary-cell {
+  max-width: 280px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+@media (max-width: 640px) {
+  .wf-form-grid,
+  .wf-dynamic-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .wf-priority-cell {
+    flex-wrap: wrap;
+  }
+
+  .wf-summary-cell {
+    max-width: 180px;
+  }
+}

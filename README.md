@@ -10,7 +10,8 @@
 
 ## 核心功能
 
-- **多平台模块化架构**：左侧导航分为「在线平台」（Gemini / Google AI Mode / ChatGPT / Claude Web）与「本地 Agent」（6 个 CLI），各平台工作区含「账号 / 同步 / 会话浏览」Tab。
+- **多平台模块化架构**：左侧导航分为「在线平台」（Gemini / Google AI Mode / ChatGPT / Claude Web / GitHub / WebDAV / Web Fetch）与「本地 Agent」（6 个 CLI），各平台工作区按需提供「账号 / 同步 / 会话浏览」Tab。
+- **聚合网址抓取（Web Fetch）**：固定三页（账户 / 同步 / 会话浏览）。账户页按类型下拉动态展示表单（Jina / Firecrawl / OpenAI-Anthropic-Gemini 三协议 / Crawl4AI / Scrapling），支持同类型多实例与拖拽/上下移排序决定 fallback 优先级；同步页提供只读优先级链、质量门禁/超时参数、批量 URL 执行与轨迹表；结果自动落盘 Markdown 并进入会话浏览与全局搜索。
 - **ChatGPT & Claude Web 接入**：支持官方 Data Export（`.zip` / `conversations.json`）零风控离线增量导入，以及可选网页 Cookie 增量同步与通用多平台保活架构（`app/keepalive.py`，持久化冷却防频繁请求）。
 - **Agent CLI 本地与 SSH 同步**：全局设置统一管理 SSH 主机，各 Agent CLI 平台支持本地只读发现或 SSH 远程拉取，并自动脱敏常见 Secret。
 - **Google AI Mode 接入**：基于 `AimThreadsService`（`ListThreads` / `GetThread`），支持与 Gemini 共用 Google Cookie、独立登录态探活、低频限速与 HTTP 429 退避、独立后台回填守护（支持重启后冷却自动恢复）。

@@ -90,10 +90,10 @@ PLATFORMS: dict[str, dict[str, Any]] = {
         "icon": "⇣",
         "color": "#0d9488",
         "source_kind": "web_fetch",
-        "supports_sync": False,
+        "supports_sync": True,
         "supports_takeout": False,
         "supports_cookie_reuse": False,
-        "cookie_hint": "按平级优先级配置抓取 Provider 与质量门禁，批量提交 URL 自动 fallback 清洗落盘并进入全局搜索",
+        "cookie_hint": "在账户页按类型添加并排序 Fetch 账户，在同步页执行批量抓取与质量门禁，结果进入会话浏览与全局搜索",
     },
     "antigravity": {
         "id": "antigravity",

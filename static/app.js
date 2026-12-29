@@ -278,7 +278,7 @@
     const wdMode = currentPlatform === "webdav";
     const wfMode = currentPlatform === "web_fetch";
     const syncTabBtn = document.querySelector('.ws-tab[data-page="sync"]');
-    if (syncTabBtn) syncTabBtn.classList.toggle("hidden", wdMode || wfMode);
+    if (syncTabBtn) syncTabBtn.classList.toggle("hidden", wdMode);
     const wsSyncBtn = document.getElementById("btn-ws-sync-platform");
     if (wsSyncBtn) {
       wsSyncBtn.classList.toggle("hidden", wfMode);
@@ -300,14 +300,29 @@
     }
     const addAccCard = document.getElementById("add-account-card");
     if (addAccCard) addAccCard.classList.toggle("hidden", ghMode || wdMode || wfMode);
+    const accListCard = document.getElementById("accounts-list-card");
+    if (accListCard) accListCard.classList.toggle("hidden", wfMode);
     const ghCard = document.getElementById("github-auth-card");
     if (ghCard) ghCard.classList.toggle("hidden", !ghMode);
-    const wfCard = document.getElementById("web-fetch-card");
-    if (wfCard) {
-      wfCard.classList.toggle("hidden", !wfMode);
+    const wfAccPanel = document.getElementById("wf-accounts-panel");
+    if (wfAccPanel) {
+      wfAccPanel.classList.toggle("hidden", !wfMode);
       if (wfMode && currentPage === "accounts") {
-        loadWebFetchConfig().catch(() => {});
+        loadWfAccounts().catch(() => {});
       }
+    }
+    const wfSyncPanel = document.getElementById("wf-sync-panel");
+    if (wfSyncPanel) {
+      wfSyncPanel.classList.toggle("hidden", !wfMode);
+      if (wfMode && currentPage === "sync") {
+        loadWfSyncPage().catch(() => {});
+      }
+    }
+    const platSchedCard = document.getElementById("platform-schedule-card");
+    if (platSchedCard) platSchedCard.classList.toggle("hidden", wfMode);
+    const syncHistCard = document.querySelector('#page-sync .card:last-of-type');
+    if (syncHistCard && syncHistCard.id !== "wf-sync-panel" && syncHistCard.id !== "platform-schedule-card") {
+      syncHistCard.classList.toggle("hidden", wfMode);
     }
     const wdCard = document.getElementById("webdav-config-card");
     if (wdCard) {
@@ -518,7 +533,7 @@
 
   function switchPage(page) {
     if (!PAGE_TITLES[page]) return;
-    if ((currentPlatform === "webdav" || currentPlatform === "web_fetch") && page === "sync") {
+    if (currentPlatform === "webdav" && page === "sync") {
       page = "accounts";
     }
     currentPage = page;
@@ -544,8 +559,13 @@
   async function refreshCurrentPage() {
     try {
       if (currentPage === "overview") await loadOverview();
-      else if (currentPage === "accounts") await loadAccounts();
-      else if (currentPage === "sync") await loadSyncPage();
+      else if (currentPage === "accounts") {
+        if (currentPlatform === "web_fetch") await loadWfAccounts();
+        else await loadAccounts();
+      } else if (currentPage === "sync") {
+        if (currentPlatform === "web_fetch") await loadWfSyncPage();
+        else await loadSyncPage();
+      }
       else if (currentPage === "conversations") {
         await loadAccountsCacheOnly();
         await loadConversations({ reset: true });
@@ -3083,58 +3103,393 @@
     }
   });
 
-  // ================= 聚合网址抓取（Web Fetch） =================
-  async function loadWebFetchConfig() {
-    const d = await api("/api/web-fetch/config");
-    const c = d.config || {};
-    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ""; };
-    setVal("wf-cfg-priority", (c.priority || []).join(","));
-    setVal("wf-cfg-min-chars", c.min_chars ?? 120);
-    setVal("wf-cfg-timeout", c.timeout_seconds ?? 25);
-    setVal("wf-cfg-jina-key", c.jina_api_key || "");
-    setVal("wf-cfg-firecrawl-ep", c.firecrawl_endpoint || "");
-    setVal("wf-cfg-firecrawl-key", c.firecrawl_api_key || "");
-    setVal("wf-cfg-crawl4ai-ep", c.crawl4ai_endpoint || "");
-    setVal("wf-cfg-openai-base", c.ai_openai_base_url || "");
-    setVal("wf-cfg-openai-model", c.ai_openai_model || "");
-    setVal("wf-cfg-openai-key", c.ai_openai_api_key || "");
-    setVal("wf-cfg-anthropic-base", c.ai_anthropic_base_url || "");
-    setVal("wf-cfg-anthropic-model", c.ai_anthropic_model || "");
-    setVal("wf-cfg-anthropic-key", c.ai_anthropic_api_key || "");
-    setVal("wf-cfg-gemini-base", c.ai_gemini_base_url || "");
-    setVal("wf-cfg-gemini-model", c.ai_gemini_model || "");
-    setVal("wf-cfg-gemini-key", c.ai_gemini_api_key || "");
+  // ================= 聚合网址抓取（Web Fetch：三页 + 多账户 + 拖拽排序） =================
+  const WF_TYPE_DEFAULTS = {
+    jina: { fields: ["api_key"], required: [], defaults: {} },
+    firecrawl: { fields: ["endpoint", "api_key"], required: ["endpoint", "api_key"], defaults: { endpoint: "https://api.firecrawl.dev/v1/scrape" } },
+    ai_openai: { fields: ["base_url", "model", "api_key"], required: ["base_url", "model", "api_key"], defaults: { base_url: "https://api.openai.com/v1", model: "gpt-4o-mini" } },
+    ai_anthropic: { fields: ["base_url", "model", "api_key"], required: ["base_url", "model", "api_key"], defaults: { base_url: "https://api.anthropic.com", model: "claude-3-5-haiku-latest" } },
+    ai_gemini: { fields: ["base_url", "model", "api_key"], required: ["base_url", "model", "api_key"], defaults: { base_url: "https://generativelanguage.googleapis.com", model: "gemini-2.0-flash" } },
+    crawl4ai: { fields: ["endpoint"], required: ["endpoint"], defaults: { endpoint: "http://127.0.0.1:11235/crawl" } },
+    scrapling: { fields: [], required: [], defaults: {} },
+  };
+  let wfAccountsCache = [];
+  let wfEditingId = null;
+  let wfDragSrcId = null;
+
+  function wfTypeLabel(type) {
+    return tr(`wf.type.${type}`, type);
   }
 
-  document.getElementById("form-wf-config")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const gv = (id) => (document.getElementById(id)?.value || "").trim();
-    const prio = gv("wf-cfg-priority").split(",").map((s) => s.trim()).filter(Boolean);
+  function renderWfDynamicFields(type, existing = null) {
+    const box = document.getElementById("wf-dynamic-fields");
+    if (!box) return;
+    const spec = WF_TYPE_DEFAULTS[type] || WF_TYPE_DEFAULTS.jina;
+    const fields = spec.fields || [];
+    const reqSet = new Set(spec.required || []);
+    const defs = spec.defaults || {};
+    const isEdit = !!existing;
+
+    if (!fields.length) {
+      box.innerHTML = `<div class="muted small wf-field-full">${esc(tr("wf.field.scrapling_note", "本地抓取与 HTML-to-Markdown 清洗，无需 API Key 或外部 Endpoint。"))}</div>`;
+      return;
+    }
+
+    const parts = [];
+    if (fields.includes("endpoint")) {
+      const ph = type === "crawl4ai" ? tr("wf.field.crawl4ai_ph", "http://127.0.0.1:11235/crawl") : tr("wf.field.endpoint_ph", "https://api.firecrawl.dev/v1/scrape");
+      const val = existing ? (existing.endpoint || "") : (defs.endpoint || "");
+      parts.push(`<label class="field">
+        <span>${esc(tr("wf.field.endpoint_req", "Endpoint URL（必填）"))}</span>
+        <input type="url" id="wf-dyn-endpoint" value="${esc(val)}" placeholder="${esc(ph)}" ${reqSet.has("endpoint") ? "required" : ""} />
+      </label>`);
+    }
+    if (fields.includes("base_url")) {
+      const val = existing ? (existing.base_url || "") : (defs.base_url || "");
+      parts.push(`<label class="field">
+        <span>${esc(tr("wf.field.base_url_req", "Base URL（必填）"))}</span>
+        <input type="url" id="wf-dyn-base-url" value="${esc(val)}" placeholder="${esc(defs.base_url || "https://")}" required />
+      </label>`);
+    }
+    if (fields.includes("model")) {
+      const val = existing ? (existing.model || "") : (defs.model || "");
+      parts.push(`<label class="field">
+        <span>${esc(tr("wf.field.model_req", "Model（必填）"))}</span>
+        <input type="text" id="wf-dyn-model" value="${esc(val)}" placeholder="${esc(defs.model || "")}" required />
+      </label>`);
+    }
+    if (fields.includes("api_key")) {
+      const isReq = reqSet.has("api_key") && !(isEdit && existing.has_api_key);
+      const lbl = isEdit && existing.has_api_key
+        ? tr("wf.field.api_key_edit_hint", "API Key（留空保持原密钥不变）")
+        : (reqSet.has("api_key")
+            ? tr("wf.field.api_key_req", "API Key（必填）")
+            : tr("wf.field.api_key_opt", "API Key（选填，支持无 Key 使用）"));
+      const ph = isEdit && existing.has_api_key
+        ? tr("wf.field.api_key_keep_ph", "已配置（留空保持不变）")
+        : tr("wf.field.api_key_ph", "输入 API Key");
+      parts.push(`<label class="field">
+        <span>${esc(lbl)}</span>
+        <input type="password" id="wf-dyn-api-key" value="" placeholder="${esc(ph)}" autocomplete="off" ${isReq ? "required" : ""} />
+      </label>`);
+    }
+    box.innerHTML = parts.join("");
+  }
+
+  function resetWfAccountForm() {
+    wfEditingId = null;
+    const typeSel = document.getElementById("wf-acc-type");
+    const nameInp = document.getElementById("wf-acc-name");
+    const enChk = document.getElementById("wf-acc-enabled");
+    const titleEl = document.getElementById("wf-form-title");
+    const subBtn = document.getElementById("btn-wf-acc-submit");
+    const cancelBtn = document.getElementById("btn-wf-acc-cancel");
+    const lockHint = document.getElementById("wf-type-locked-hint");
+    if (typeSel) {
+      typeSel.disabled = false;
+      if (!typeSel.value) typeSel.value = "jina";
+    }
+    if (nameInp) nameInp.value = "";
+    if (enChk) enChk.checked = true;
+    if (titleEl) titleEl.textContent = tr("wf.acc.add_title", "添加 Fetch 账户");
+    if (subBtn) subBtn.textContent = tr("wf.acc.add_btn", "添加账户");
+    if (cancelBtn) cancelBtn.classList.add("hidden");
+    if (lockHint) lockHint.classList.add("hidden");
+    renderWfDynamicFields(typeSel ? typeSel.value : "jina", null);
+  }
+
+  function enterWfEditMode(acc) {
+    wfEditingId = acc.id;
+    const typeSel = document.getElementById("wf-acc-type");
+    const nameInp = document.getElementById("wf-acc-name");
+    const enChk = document.getElementById("wf-acc-enabled");
+    const titleEl = document.getElementById("wf-form-title");
+    const subBtn = document.getElementById("btn-wf-acc-submit");
+    const cancelBtn = document.getElementById("btn-wf-acc-cancel");
+    const lockHint = document.getElementById("wf-type-locked-hint");
+    if (typeSel) {
+      typeSel.value = acc.type;
+      typeSel.disabled = true;
+    }
+    if (nameInp) nameInp.value = acc.name || "";
+    if (enChk) enChk.checked = !!acc.enabled;
+    if (titleEl) titleEl.textContent = tr("wf.acc.edit_title", "编辑 Fetch 账户");
+    if (subBtn) subBtn.textContent = tr("wf.acc.save_btn", "保存修改");
+    if (cancelBtn) cancelBtn.classList.remove("hidden");
+    if (lockHint) lockHint.classList.remove("hidden");
+    renderWfDynamicFields(acc.type, acc);
+    document.getElementById("form-wf-account")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function buildWfAccountSummary(acc) {
+    const bits = [];
+    if (acc.endpoint) bits.push(acc.endpoint);
+    if (acc.base_url) bits.push(acc.base_url);
+    if (acc.model) bits.push(acc.model);
+    if (acc.type === "scrapling") {
+      bits.push(tr("wf.summary.local", "本地抓取/清洗"));
+    } else if (acc.has_api_key) {
+      bits.push(`${tr("wf.summary.key_set", "密钥已配置")} (${acc.api_key_masked})`);
+    } else if (acc.type === "jina") {
+      bits.push(tr("wf.summary.no_key", "无 Key 模式"));
+    }
+    return bits.join(" · ") || "-";
+  }
+
+  function renderWfAccountsTable(items) {
+    const tbody = document.getElementById("wf-accounts-tbody");
+    const cntEl = document.getElementById("wf-accounts-count");
+    if (cntEl) {
+      const enabledCount = items.filter((a) => a.enabled).length;
+      cntEl.textContent = tr("wf.list.count_tpl", "共 {total} 个 · 已启用 {enabled} 个")
+        .replace("{total}", String(items.length))
+        .replace("{enabled}", String(enabledCount));
+    }
+    if (!tbody) return;
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">${esc(tr("wf.list.empty", "暂无 Fetch 账户，请先在上方添加"))}</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items
+      .map((acc, idx) => {
+        const isFirst = idx === 0;
+        const isLast = idx === items.length - 1;
+        const stLabel = acc.enabled ? tr("status.enabled", "已启用") : tr("status.disabled", "已停用");
+        const stCls = acc.enabled ? "btn-secondary" : "btn-primary";
+        return `<tr class="wf-account-row" draggable="true" data-wf-id="${esc(acc.id)}">
+          <td>
+            <div class="wf-priority-cell">
+              <span class="wf-drag-handle" title="${esc(tr("wf.drag_title", "拖拽调整优先级"))}" aria-hidden="true">⋮⋮</span>
+              <span class="wf-order-badge">#${idx + 1}</span>
+              <span class="wf-order-btns">
+                <button type="button" class="btn btn-sm btn-secondary" data-wf-act="up" data-id="${esc(acc.id)}" title="${esc(tr("wf.btn.move_up", "上移"))}" aria-label="${esc(tr("wf.btn.move_up", "上移"))}" ${isFirst ? "disabled" : ""}>↑</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-wf-act="down" data-id="${esc(acc.id)}" title="${esc(tr("wf.btn.move_down", "下移"))}" aria-label="${esc(tr("wf.btn.move_down", "下移"))}" ${isLast ? "disabled" : ""}>↓</button>
+              </span>
+            </div>
+          </td>
+          <td><strong>${esc(acc.name)}</strong></td>
+          <td><span class="wf-type-badge">${esc(wfTypeLabel(acc.type))}</span></td>
+          <td><button type="button" class="btn btn-sm ${stCls}" data-wf-act="toggle" data-id="${esc(acc.id)}" data-enabled="${acc.enabled ? "1" : "0"}">${esc(stLabel)}</button></td>
+          <td class="muted small wf-summary-cell">${esc(buildWfAccountSummary(acc))}</td>
+          <td>
+            <div class="actions-cell">
+              <button type="button" class="btn btn-sm btn-secondary" data-wf-act="edit" data-id="${esc(acc.id)}">${esc(tr("wf.btn.edit", "编辑"))}</button>
+              <button type="button" class="btn btn-sm btn-danger" data-wf-act="delete" data-id="${esc(acc.id)}" data-name="${esc(acc.name)}">${esc(tr("accounts.btn.delete", "删除"))}</button>
+            </div>
+          </td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  async function loadWfAccounts() {
+    const d = await api("/api/web-fetch/accounts");
+    wfAccountsCache = d.items || [];
+    renderWfAccountsTable(wfAccountsCache);
+    if (!wfEditingId) {
+      renderWfDynamicFields(document.getElementById("wf-acc-type")?.value || "jina", null);
+    }
+  }
+
+  async function commitWfReorder(newOrderItems) {
+    const prev = wfAccountsCache.slice();
+    wfAccountsCache = newOrderItems;
+    renderWfAccountsTable(wfAccountsCache);
     try {
-      const res = await api("/api/web-fetch/config", {
+      const res = await api("/api/web-fetch/accounts/reorder", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          priority: prio,
-          min_chars: Number(gv("wf-cfg-min-chars") || 120),
-          timeout_seconds: Number(gv("wf-cfg-timeout") || 25),
-          jina_api_key: gv("wf-cfg-jina-key"),
-          firecrawl_endpoint: gv("wf-cfg-firecrawl-ep"),
-          firecrawl_api_key: gv("wf-cfg-firecrawl-key"),
-          crawl4ai_endpoint: gv("wf-cfg-crawl4ai-ep"),
-          ai_openai_base_url: gv("wf-cfg-openai-base"),
-          ai_openai_model: gv("wf-cfg-openai-model"),
-          ai_openai_api_key: gv("wf-cfg-openai-key"),
-          ai_anthropic_base_url: gv("wf-cfg-anthropic-base"),
-          ai_anthropic_model: gv("wf-cfg-anthropic-model"),
-          ai_anthropic_api_key: gv("wf-cfg-anthropic-key"),
-          ai_gemini_base_url: gv("wf-cfg-gemini-base"),
-          ai_gemini_model: gv("wf-cfg-gemini-model"),
-          ai_gemini_api_key: gv("wf-cfg-gemini-key"),
-        }),
+        body: JSON.stringify({ ids: newOrderItems.map((a) => a.id) }),
+      });
+      wfAccountsCache = res.items || newOrderItems;
+      renderWfAccountsTable(wfAccountsCache);
+      showToast(formatBackendMsg(res.message_code, res.message_params, "Order saved"));
+    } catch (err) {
+      wfAccountsCache = prev;
+      renderWfAccountsTable(wfAccountsCache);
+      showToast(err.message, "err");
+    }
+  }
+
+  async function loadWfSyncPage() {
+    const d = await api("/api/web-fetch/sync-settings");
+    const s = d.settings || {};
+    const minEl = document.getElementById("wf-cfg-min-chars");
+    const toEl = document.getElementById("wf-cfg-timeout");
+    if (minEl) minEl.value = s.min_chars ?? 120;
+    if (toEl) toEl.value = s.timeout_seconds ?? 25;
+
+    const chain = d.enabled_order || [];
+    const chainEl = document.getElementById("wf-priority-chain");
+    const alertEl = document.getElementById("wf-no-enabled-alert");
+    const runBtn = document.getElementById("btn-wf-run");
+    const hasEnabled = chain.length > 0;
+    if (alertEl) alertEl.classList.toggle("hidden", hasEnabled);
+    if (runBtn) runBtn.disabled = !hasEnabled;
+    if (chainEl) {
+      if (!hasEnabled) {
+        chainEl.innerHTML = `<span class="muted small">${esc(tr("wf.sync.no_enabled", "当前没有已启用的 Fetch 账户"))}</span>`;
+      } else {
+        chainEl.innerHTML = chain
+          .map(
+            (item, idx) =>
+              `<span class="wf-chain-chip"><span class="wf-order-badge">#${idx + 1}</span> <strong>${esc(item.name)}</strong> <span class="muted small">(${esc(wfTypeLabel(item.type))})</span></span>`
+          )
+          .join('<span class="wf-chain-arrow" aria-hidden="true">→</span>');
+      }
+    }
+  }
+
+  document.getElementById("wf-acc-type")?.addEventListener("change", (e) => {
+    if (wfEditingId) return;
+    renderWfDynamicFields(e.target.value, null);
+  });
+
+  document.getElementById("btn-wf-acc-cancel")?.addEventListener("click", () => {
+    resetWfAccountForm();
+  });
+
+  document.getElementById("btn-wf-goto-accounts")?.addEventListener("click", () => {
+    switchPage("accounts");
+  });
+
+  document.getElementById("form-wf-account")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const type = document.getElementById("wf-acc-type")?.value || "jina";
+    const name = (document.getElementById("wf-acc-name")?.value || "").trim();
+    const enabled = !!document.getElementById("wf-acc-enabled")?.checked;
+    const spec = WF_TYPE_DEFAULTS[type] || { fields: [] };
+    const payload = { name, enabled };
+    if (!wfEditingId) payload.type = type;
+    // 只提交当前类型声明的字段，绝不提交隐藏/残留字段
+    if (spec.fields.includes("endpoint")) {
+      payload.endpoint = (document.getElementById("wf-dyn-endpoint")?.value || "").trim();
+    }
+    if (spec.fields.includes("base_url")) {
+      payload.base_url = (document.getElementById("wf-dyn-base-url")?.value || "").trim();
+    }
+    if (spec.fields.includes("model")) {
+      payload.model = (document.getElementById("wf-dyn-model")?.value || "").trim();
+    }
+    if (spec.fields.includes("api_key")) {
+      const k = (document.getElementById("wf-dyn-api-key")?.value || "").trim();
+      if (k || !wfEditingId) payload.api_key = k;
+    }
+    try {
+      const res = wfEditingId
+        ? await api(`/api/web-fetch/accounts/${encodeURIComponent(wfEditingId)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          })
+        : await api("/api/web-fetch/accounts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+      showToast(formatBackendMsg(res.message_code, res.message_params, "Saved"));
+      resetWfAccountForm();
+      await loadWfAccounts();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  const wfTbody = document.getElementById("wf-accounts-tbody");
+  wfTbody?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("button[data-wf-act]");
+    if (!btn) return;
+    const act = btn.dataset.wfAct;
+    const id = btn.dataset.id;
+    const idx = wfAccountsCache.findIndex((a) => a.id === id);
+    if (idx < 0) return;
+
+    if (act === "edit") {
+      enterWfEditMode(wfAccountsCache[idx]);
+    } else if (act === "toggle") {
+      const nextEn = btn.dataset.enabled !== "1";
+      try {
+        const res = await api(`/api/web-fetch/accounts/${encodeURIComponent(id)}/toggle`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: nextEn }),
+        });
+        showToast(formatBackendMsg(res.message_code, res.message_params, "Updated"));
+        await loadWfAccounts();
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    } else if (act === "delete") {
+      const name = btn.dataset.name || "";
+      if (!confirm(tr("wf.confirm_delete", "确认删除 Fetch 账户「{name}」？").replace("{name}", name))) return;
+      try {
+        const res = await api(`/api/web-fetch/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+        showToast(formatBackendMsg(res.message_code, res.message_params, "Deleted"));
+        if (wfEditingId === id) resetWfAccountForm();
+        await loadWfAccounts();
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    } else if (act === "up" && idx > 0) {
+      const next = wfAccountsCache.slice();
+      [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+      await commitWfReorder(next);
+    } else if (act === "down" && idx < wfAccountsCache.length - 1) {
+      const next = wfAccountsCache.slice();
+      [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+      await commitWfReorder(next);
+    }
+  });
+
+  wfTbody?.addEventListener("dragstart", (e) => {
+    const trEl = e.target.closest("tr[data-wf-id]");
+    if (!trEl) return;
+    wfDragSrcId = trEl.dataset.wfId;
+    trEl.classList.add("wf-row-dragging");
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", wfDragSrcId);
+    }
+  });
+  wfTbody?.addEventListener("dragover", (e) => {
+    const trEl = e.target.closest("tr[data-wf-id]");
+    if (!trEl || !wfDragSrcId) return;
+    e.preventDefault();
+    wfTbody.querySelectorAll(".wf-row-dragover").forEach((r) => r.classList.remove("wf-row-dragover"));
+    if (trEl.dataset.wfId !== wfDragSrcId) trEl.classList.add("wf-row-dragover");
+  });
+  wfTbody?.addEventListener("drop", async (e) => {
+    const trEl = e.target.closest("tr[data-wf-id]");
+    wfTbody.querySelectorAll(".wf-row-dragover,.wf-row-dragging").forEach((r) => r.classList.remove("wf-row-dragover", "wf-row-dragging"));
+    if (!trEl || !wfDragSrcId) return;
+    e.preventDefault();
+    const dstId = trEl.dataset.wfId;
+    const srcIdx = wfAccountsCache.findIndex((a) => a.id === wfDragSrcId);
+    const dstIdx = wfAccountsCache.findIndex((a) => a.id === dstId);
+    wfDragSrcId = null;
+    if (srcIdx < 0 || dstIdx < 0 || srcIdx === dstIdx) return;
+    const next = wfAccountsCache.slice();
+    const [moved] = next.splice(srcIdx, 1);
+    next.splice(dstIdx, 0, moved);
+    await commitWfReorder(next);
+  });
+  wfTbody?.addEventListener("dragend", () => {
+    wfDragSrcId = null;
+    wfTbody.querySelectorAll(".wf-row-dragover,.wf-row-dragging").forEach((r) => r.classList.remove("wf-row-dragover", "wf-row-dragging"));
+  });
+
+  document.getElementById("form-wf-sync-settings")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const minChars = Number(document.getElementById("wf-cfg-min-chars")?.value || 120);
+    const timeoutSeconds = Number(document.getElementById("wf-cfg-timeout")?.value || 25);
+    try {
+      const res = await api("/api/web-fetch/sync-settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ min_chars: minChars, timeout_seconds: timeoutSeconds }),
       });
       showToast(formatBackendMsg(res.message_code, res.message_params, "Saved"));
-      await loadWebFetchConfig();
+      await loadWfSyncPage();
     } catch (err) {
       showToast(err.message, "err");
     }
@@ -3168,27 +3523,44 @@
       if (tbody) {
         tbody.innerHTML = (res.items || [])
           .map((it) => {
-            const trace = (it.attempts || []).map((a) => `${a.provider}:${a.status}`).join(" → ");
+            const trace = (it.attempts || [])
+              .map((a) => `${a.account_name || a.provider} (${wfTypeLabel(a.provider)}): ${a.status}${a.reason && a.reason !== "ok" ? ` [${a.reason}]` : ""}`)
+              .join(" → ");
+            const hitCell = it.ok
+              ? `<strong>${esc(it.account_name || it.provider || "-")}</strong> <span class="wf-type-badge">${esc(wfTypeLabel(it.provider || ""))}</span>`
+              : "-";
             const stBadge = it.ok
               ? `<span class="badge badge-ok">${esc(tr("status.success", "成功"))}</span>`
               : `<span class="badge badge-err">${esc(tr("status.failed", "失败"))}</span>`;
             return `<tr>
               <td class="small" style="word-break:break-all;">${esc(it.url)}</td>
-              <td><code class="small">${esc(it.provider || "-")}</code></td>
+              <td class="small">${hitCell}</td>
               <td>${stBadge}</td>
               <td>${esc(String(it.chars || 0))}</td>
-              <td class="muted small">${esc(trace || it.error || "-")}</td>
+              <td class="muted small" style="overflow-wrap:anywhere;">${esc(trace || it.error || "-")}</td>
             </tr>`;
           })
           .join("");
       }
       await loadOverview().catch(() => {});
-      await loadAccounts().catch(() => {});
     } catch (err) {
       showToast(err.message, "err");
     } finally {
       btn.disabled = false;
       btn.textContent = origTxt;
+      loadWfSyncPage().catch(() => {});
+    }
+  });
+
+  window.addEventListener("gsd:locale-change", () => {
+    if (currentPlatform === "web_fetch") {
+      if (currentPage === "accounts") {
+        const cur = wfEditingId ? wfAccountsCache.find((a) => a.id === wfEditingId) : null;
+        renderWfDynamicFields(cur ? cur.type : (document.getElementById("wf-acc-type")?.value || "jina"), cur);
+        renderWfAccountsTable(wfAccountsCache);
+      } else if (currentPage === "sync") {
+        loadWfSyncPage().catch(() => {});
+      }
     }
   });
 

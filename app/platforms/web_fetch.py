@@ -1,13 +1,13 @@
-"""Aggregated Web Fetch source with peer-priority fallback providers and quality gate.
+"""Aggregated Web Fetch source with multi-account ordered fallback and quality gate.
 
-Supported peer providers (user-configurable order):
-- jina         : Jina Reader (https://r.jina.ai/<url>)
-- firecrawl    : Firecrawl REST API (/v1/scrape)
-- ai_openai    : OpenAI-compatible protocol cleaning/extraction (/v1/chat/completions)
-- ai_anthropic : Anthropic Messages protocol cleaning/extraction (/v1/messages)
-- ai_gemini    : Gemini generateContent protocol cleaning/extraction
-- crawl4ai     : Crawl4AI HTTP endpoint (/crawl)
-- scrapling    : Direct HTTP fetch + HTML-to-Markdown cleaning (uses scrapling if installed, else built-in cleaner)
+Data model (stored in SQLite settings table, preserving existing conversations):
+- web_fetch_accounts      : JSON list of provider account instances in priority order
+                            (index 0 = highest priority). Supports multiple instances
+                            of the same provider type.
+- web_fetch_sync_settings : JSON object {min_chars, timeout_seconds}.
+- web_fetch_migrated_v2   : "1" once one-time migration/seeding has completed (idempotent).
+
+Legacy key `web_fetch_config` is kept read-only after migration for safety/rollback.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import hashlib
 import html
 import json
 import re
+import uuid
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
@@ -28,36 +29,92 @@ from app.config import DEFAULT_STORAGE_ROOT
 from app.db import get_all_settings, get_conn, set_settings
 from app.logging_util import log_event
 
-ALL_PROVIDERS: list[str] = [
+PROVIDER_TYPES: list[str] = [
     "jina",
     "firecrawl",
-    "crawl4ai",
-    "scrapling",
     "ai_openai",
     "ai_anthropic",
     "ai_gemini",
+    "crawl4ai",
+    "scrapling",
 ]
 
-DEFAULT_CONFIG: dict[str, Any] = {
-    "priority": ["jina", "scrapling", "firecrawl", "crawl4ai", "ai_openai", "ai_anthropic", "ai_gemini"],
-    "min_chars": 120,
-    "timeout_seconds": 25,
-    "jina_api_key": "",
-    "firecrawl_endpoint": "https://api.firecrawl.dev/v1/scrape",
-    "firecrawl_api_key": "",
-    "crawl4ai_endpoint": "http://127.0.0.1:11235/crawl",
-    "ai_openai_base_url": "https://api.openai.com/v1",
-    "ai_openai_api_key": "",
-    "ai_openai_model": "gpt-4o-mini",
-    "ai_anthropic_base_url": "https://api.anthropic.com",
-    "ai_anthropic_api_key": "",
-    "ai_anthropic_model": "claude-3-5-haiku-latest",
-    "ai_gemini_base_url": "https://generativelanguage.googleapis.com",
-    "ai_gemini_api_key": "",
-    "ai_gemini_model": "gemini-2.0-flash",
+# Backward-compatible alias
+ALL_PROVIDERS = PROVIDER_TYPES
+
+PROVIDER_META: dict[str, dict[str, Any]] = {
+    "jina": {
+        "type": "jina",
+        "fields": ["api_key"],
+        "required": [],
+        "defaults": {},
+    },
+    "firecrawl": {
+        "type": "firecrawl",
+        "fields": ["endpoint", "api_key"],
+        "required": ["endpoint", "api_key"],
+        "defaults": {"endpoint": "https://api.firecrawl.dev/v1/scrape"},
+    },
+    "ai_openai": {
+        "type": "ai_openai",
+        "fields": ["base_url", "model", "api_key"],
+        "required": ["base_url", "model", "api_key"],
+        "defaults": {
+            "base_url": "https://api.openai.com/v1",
+            "model": "gpt-4o-mini",
+        },
+    },
+    "ai_anthropic": {
+        "type": "ai_anthropic",
+        "fields": ["base_url", "model", "api_key"],
+        "required": ["base_url", "model", "api_key"],
+        "defaults": {
+            "base_url": "https://api.anthropic.com",
+            "model": "claude-3-5-haiku-latest",
+        },
+    },
+    "ai_gemini": {
+        "type": "ai_gemini",
+        "fields": ["base_url", "model", "api_key"],
+        "required": ["base_url", "model", "api_key"],
+        "defaults": {
+            "base_url": "https://generativelanguage.googleapis.com",
+            "model": "gemini-2.0-flash",
+        },
+    },
+    "crawl4ai": {
+        "type": "crawl4ai",
+        "fields": ["endpoint"],
+        "required": ["endpoint"],
+        "defaults": {"endpoint": "http://127.0.0.1:11235/crawl"},
+    },
+    "scrapling": {
+        "type": "scrapling",
+        "fields": [],
+        "required": [],
+        "defaults": {},
+    },
 }
 
-_SETTINGS_KEY = "web_fetch_config"
+DEFAULT_SYNC_SETTINGS: dict[str, int] = {
+    "min_chars": 120,
+    "timeout_seconds": 25,
+}
+
+_LEGACY_CONFIG_KEY = "web_fetch_config"
+_ACCOUNTS_KEY = "web_fetch_accounts"
+_SYNC_SETTINGS_KEY = "web_fetch_sync_settings"
+_MIGRATED_KEY = "web_fetch_migrated_v2"
+
+_DEFAULT_SEED_NAMES: dict[str, str] = {
+    "jina": "Jina Default",
+    "firecrawl": "Firecrawl Default",
+    "crawl4ai": "Crawl4AI Local",
+    "scrapling": "Scrapling Local",
+    "ai_openai": "OpenAI Cleaner",
+    "ai_anthropic": "Anthropic Cleaner",
+    "ai_gemini": "Gemini Cleaner",
+}
 
 _BLOCK_PATTERNS = [
     re.compile(r"just a moment\.\.\.", re.I),
@@ -106,61 +163,404 @@ def _is_valid_http_url(url: str) -> bool:
         return False
 
 
-def load_config(masked: bool = False) -> dict[str, Any]:
-    raw = get_all_settings().get(_SETTINGS_KEY, "")
-    cfg = dict(DEFAULT_CONFIG)
-    if raw:
+def _new_account_id() -> str:
+    return f"wf_acc_{uuid.uuid4().hex[:10]}"
+
+
+def _clamp_sync_settings(raw: dict[str, Any] | None) -> dict[str, int]:
+    d = raw or {}
+    try:
+        min_chars = int(d.get("min_chars") if d.get("min_chars") is not None else DEFAULT_SYNC_SETTINGS["min_chars"])
+    except (TypeError, ValueError):
+        min_chars = DEFAULT_SYNC_SETTINGS["min_chars"]
+    try:
+        timeout = int(d.get("timeout_seconds") if d.get("timeout_seconds") is not None else DEFAULT_SYNC_SETTINGS["timeout_seconds"])
+    except (TypeError, ValueError):
+        timeout = DEFAULT_SYNC_SETTINGS["timeout_seconds"]
+    return {
+        "min_chars": max(20, min(min_chars, 5000)),
+        "timeout_seconds": max(5, min(timeout, 120)),
+    }
+
+
+def _build_legacy_account(ptype: str, legacy: dict[str, Any], now_ts: str) -> dict[str, Any]:
+    meta = PROVIDER_META[ptype]
+    acc: dict[str, Any] = {
+        "id": _new_account_id(),
+        "name": _DEFAULT_SEED_NAMES.get(ptype, ptype),
+        "type": ptype,
+        "enabled": False,
+        "api_key": "",
+        "endpoint": "",
+        "base_url": "",
+        "model": "",
+        "created_at": now_ts,
+        "updated_at": now_ts,
+    }
+    if ptype == "jina":
+        acc["api_key"] = str(legacy.get("jina_api_key") or "").strip()
+        acc["enabled"] = True
+    elif ptype == "scrapling":
+        acc["enabled"] = True
+    elif ptype == "firecrawl":
+        acc["endpoint"] = str(legacy.get("firecrawl_endpoint") or meta["defaults"]["endpoint"]).strip()
+        acc["api_key"] = str(legacy.get("firecrawl_api_key") or "").strip()
+        acc["enabled"] = bool(acc["api_key"])
+    elif ptype == "crawl4ai":
+        raw_ep = str(legacy.get("crawl4ai_endpoint") or "").strip()
+        acc["endpoint"] = raw_ep or meta["defaults"]["endpoint"]
+        acc["enabled"] = bool(raw_ep and raw_ep != meta["defaults"]["endpoint"])
+    elif ptype == "ai_openai":
+        acc["base_url"] = str(legacy.get("ai_openai_base_url") or meta["defaults"]["base_url"]).strip()
+        acc["model"] = str(legacy.get("ai_openai_model") or meta["defaults"]["model"]).strip()
+        acc["api_key"] = str(legacy.get("ai_openai_api_key") or "").strip()
+        acc["enabled"] = bool(acc["api_key"])
+    elif ptype == "ai_anthropic":
+        acc["base_url"] = str(legacy.get("ai_anthropic_base_url") or meta["defaults"]["base_url"]).strip()
+        acc["model"] = str(legacy.get("ai_anthropic_model") or meta["defaults"]["model"]).strip()
+        acc["api_key"] = str(legacy.get("ai_anthropic_api_key") or "").strip()
+        acc["enabled"] = bool(acc["api_key"])
+    elif ptype == "ai_gemini":
+        acc["base_url"] = str(legacy.get("ai_gemini_base_url") or meta["defaults"]["base_url"]).strip()
+        acc["model"] = str(legacy.get("ai_gemini_model") or meta["defaults"]["model"]).strip()
+        acc["api_key"] = str(legacy.get("ai_gemini_api_key") or "").strip()
+        acc["enabled"] = bool(acc["api_key"])
+    return acc
+
+
+def ensure_migrated() -> None:
+    """Idempotently migrate legacy flat `web_fetch_config` into ordered account instances."""
+    settings = get_all_settings()
+    if settings.get(_MIGRATED_KEY) == "1":
+        return
+
+    now_ts = _utc_now()
+    raw_legacy = settings.get(_LEGACY_CONFIG_KEY, "")
+    accounts: list[dict[str, Any]] = []
+    sync_cfg = dict(DEFAULT_SYNC_SETTINGS)
+    mode = "seed"
+
+    if raw_legacy:
         try:
-            loaded = json.loads(raw)
-            if isinstance(loaded, dict):
-                cfg.update(loaded)
+            legacy = json.loads(raw_legacy)
         except Exception:
-            pass
-    prio = [p for p in (cfg.get("priority") or []) if p in ALL_PROVIDERS]
-    for p in ALL_PROVIDERS:
-        if p not in prio:
-            prio.append(p)
-    cfg["priority"] = prio
-    cfg["min_chars"] = max(20, min(int(cfg.get("min_chars") or 120), 5000))
-    cfg["timeout_seconds"] = max(5, min(int(cfg.get("timeout_seconds") or 25), 120))
+            legacy = {}
+        if isinstance(legacy, dict) and legacy:
+            mode = "legacy"
+            sync_cfg = _clamp_sync_settings(legacy)
+            raw_prio = legacy.get("priority") if isinstance(legacy.get("priority"), list) else []
+            ordered = [str(p).strip() for p in raw_prio if str(p).strip() in PROVIDER_TYPES]
+            for p in PROVIDER_TYPES:
+                if p not in ordered:
+                    ordered.append(p)
+            for ptype in ordered:
+                accounts.append(_build_legacy_account(ptype, legacy, now_ts))
+
+    if not accounts:
+        # Fresh install without legacy config: seed the two zero-key fallback accounts
+        # matching previous default effective behavior (Jina -> Scrapling).
+        accounts = [
+            {
+                "id": _new_account_id(),
+                "name": _DEFAULT_SEED_NAMES["jina"],
+                "type": "jina",
+                "enabled": True,
+                "api_key": "",
+                "endpoint": "",
+                "base_url": "",
+                "model": "",
+                "created_at": now_ts,
+                "updated_at": now_ts,
+            },
+            {
+                "id": _new_account_id(),
+                "name": _DEFAULT_SEED_NAMES["scrapling"],
+                "type": "scrapling",
+                "enabled": True,
+                "api_key": "",
+                "endpoint": "",
+                "base_url": "",
+                "model": "",
+                "created_at": now_ts,
+                "updated_at": now_ts,
+            },
+        ]
+
+    set_settings(
+        {
+            _ACCOUNTS_KEY: json.dumps(accounts, ensure_ascii=False),
+            _SYNC_SETTINGS_KEY: json.dumps(sync_cfg, ensure_ascii=False),
+            _MIGRATED_KEY: "1",
+        }
+    )
+    log_event(
+        "INFO",
+        "web_fetch",
+        f"Web Fetch migrated ({mode}): accounts={len(accounts)}, min_chars={sync_cfg['min_chars']}, timeout={sync_cfg['timeout_seconds']}",
+        event_code="wf_migrated",
+        event_params={
+            "mode": mode,
+            "count": len(accounts),
+            "min_chars": sync_cfg["min_chars"],
+            "timeout": sync_cfg["timeout_seconds"],
+        },
+    )
+
+
+def _read_accounts_raw() -> list[dict[str, Any]]:
+    ensure_migrated()
+    raw = get_all_settings().get(_ACCOUNTS_KEY, "")
+    if not raw:
+        return []
+    try:
+        items = json.loads(raw)
+        return [x for x in items if isinstance(x, dict) and x.get("type") in PROVIDER_TYPES]
+    except Exception:
+        return []
+
+
+def _write_accounts_raw(accounts: list[dict[str, Any]]) -> None:
+    set_settings({_ACCOUNTS_KEY: json.dumps(accounts, ensure_ascii=False)})
+
+
+def public_account(acc: dict[str, Any], order: int) -> dict[str, Any]:
+    """Return non-sensitive view of a Web Fetch account (never exposes full API key)."""
+    ptype = str(acc.get("type") or "")
+    fields = PROVIDER_META.get(ptype, {}).get("fields", [])
+    raw_key = str(acc.get("api_key") or "")
+    out: dict[str, Any] = {
+        "id": str(acc.get("id") or ""),
+        "order": order,
+        "name": str(acc.get("name") or ""),
+        "type": ptype,
+        "enabled": bool(acc.get("enabled", True)),
+        "endpoint": str(acc.get("endpoint") or "") if "endpoint" in fields else "",
+        "base_url": str(acc.get("base_url") or "") if "base_url" in fields else "",
+        "model": str(acc.get("model") or "") if "model" in fields else "",
+        "has_api_key": ("api_key" in fields) and bool(raw_key),
+        "api_key_configured": ("api_key" in fields) and bool(raw_key),
+        "api_key_masked": _mask_secret(raw_key) if "api_key" in fields else "",
+        "created_at": str(acc.get("created_at") or ""),
+        "updated_at": str(acc.get("updated_at") or ""),
+    }
+    return out
+
+
+def list_accounts(masked: bool = True) -> list[dict[str, Any]]:
+    items = _read_accounts_raw()
     if masked:
-        out = dict(cfg)
-        for k in ("jina_api_key", "firecrawl_api_key", "ai_openai_api_key", "ai_anthropic_api_key", "ai_gemini_api_key"):
-            out[f"{k}_configured"] = bool(out.get(k))
-            out[k] = _mask_secret(str(out.get(k) or ""))
-        return out
-    return cfg
+        return [public_account(acc, idx + 1) for idx, acc in enumerate(items)]
+    return items
 
 
-def save_config(updates: dict[str, Any]) -> dict[str, Any]:
-    cur = load_config(masked=False)
-    for k in DEFAULT_CONFIG:
-        if k not in updates:
-            continue
-        val = updates[k]
-        # 密钥留空或为掩码时保持原值不变
-        if k.endswith("_api_key"):
-            s = str(val or "").strip()
-            if not s or "****" in s:
-                continue
-            cur[k] = s
-        elif k == "priority" and isinstance(val, list):
-            clean = [str(p).strip() for p in val if str(p).strip() in ALL_PROVIDERS]
-            for p in ALL_PROVIDERS:
-                if p not in clean:
-                    clean.append(p)
-            cur["priority"] = clean
-        elif k == "min_chars":
-            cur["min_chars"] = max(20, min(int(val or 120), 5000))
-        elif k == "timeout_seconds":
-            cur["timeout_seconds"] = max(5, min(int(val or 25), 120))
+def _sanitize_account_fields(
+    ptype: str,
+    payload: dict[str, Any],
+    *,
+    existing: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if ptype not in PROVIDER_TYPES:
+        raise ValueError("wf_invalid_type")
+    meta = PROVIDER_META[ptype]
+    allowed = set(meta["fields"])
+    required = set(meta["required"])
+    defaults = meta["defaults"]
+
+    name = str(payload.get("name") if "name" in payload else (existing.get("name") if existing else "")).strip()
+    if not name:
+        raise ValueError("wf_name_required")
+    if len(name) > 80:
+        name = name[:80]
+
+    enabled = bool(payload["enabled"]) if "enabled" in payload else (bool(existing.get("enabled", True)) if existing else True)
+
+    clean: dict[str, Any] = {
+        "name": name,
+        "type": ptype,
+        "enabled": enabled,
+        "api_key": "",
+        "endpoint": "",
+        "base_url": "",
+        "model": "",
+    }
+
+    if "endpoint" in allowed:
+        val = str(payload.get("endpoint") if "endpoint" in payload else (existing.get("endpoint") if existing else defaults.get("endpoint", ""))).strip()
+        if "endpoint" in required and not val:
+            raise ValueError("wf_endpoint_required")
+        if val and not _is_valid_http_url(val):
+            raise ValueError("wf_invalid_url")
+        clean["endpoint"] = val
+
+    if "base_url" in allowed:
+        val = str(payload.get("base_url") if "base_url" in payload else (existing.get("base_url") if existing else defaults.get("base_url", ""))).strip()
+        if "base_url" in required and not val:
+            raise ValueError("wf_base_url_required")
+        if val and not _is_valid_http_url(val):
+            raise ValueError("wf_invalid_url")
+        clean["base_url"] = val.rstrip("/")
+
+    if "model" in allowed:
+        val = str(payload.get("model") if "model" in payload else (existing.get("model") if existing else defaults.get("model", ""))).strip()
+        if "model" in required and not val:
+            raise ValueError("wf_model_required")
+        clean["model"] = val
+
+    if "api_key" in allowed:
+        incoming = str(payload.get("api_key") or "").strip() if "api_key" in payload else ""
+        if existing is not None:
+            # Blank or masked string preserves existing secret
+            if not incoming or "****" in incoming:
+                clean["api_key"] = str(existing.get("api_key") or "")
+            else:
+                clean["api_key"] = incoming
         else:
-            cur[k] = str(val or "").strip()
-    set_settings({_SETTINGS_KEY: json.dumps(cur, ensure_ascii=False)})
-    return load_config(masked=True)
+            clean["api_key"] = incoming
+        if "api_key" in required and not clean["api_key"]:
+            raise ValueError("wf_api_key_required")
+
+    return clean
+
+
+def create_account(payload: dict[str, Any]) -> dict[str, Any]:
+    accounts = _read_accounts_raw()
+    ptype = str(payload.get("type") or "").strip()
+    clean = _sanitize_account_fields(ptype, payload, existing=None)
+    now_ts = _utc_now()
+    rec = {
+        "id": _new_account_id(),
+        **clean,
+        "created_at": now_ts,
+        "updated_at": now_ts,
+    }
+    accounts.append(rec)
+    _write_accounts_raw(accounts)
+    log_event(
+        "INFO",
+        "web_fetch",
+        f"Web Fetch account created: name={rec['name']}, type={ptype}, enabled={rec['enabled']}",
+        event_code="wf_account_created",
+        event_params={"name": rec["name"], "type": ptype, "enabled": rec["enabled"]},
+    )
+    return public_account(rec, len(accounts))
+
+
+def update_account(account_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    accounts = _read_accounts_raw()
+    for idx, acc in enumerate(accounts):
+        if str(acc.get("id")) != str(account_id):
+            continue
+        # Type is locked after creation
+        if payload.get("type") and str(payload["type"]).strip() != str(acc.get("type")):
+            raise ValueError("wf_type_locked")
+        clean = _sanitize_account_fields(str(acc["type"]), payload, existing=acc)
+        now_ts = _utc_now()
+        updated = {
+            **acc,
+            **clean,
+            "updated_at": now_ts,
+        }
+        accounts[idx] = updated
+        _write_accounts_raw(accounts)
+        log_event(
+            "INFO",
+            "web_fetch",
+            f"Web Fetch account updated: name={updated['name']}, type={updated['type']}, enabled={updated['enabled']}",
+            event_code="wf_account_updated",
+            event_params={"name": updated["name"], "type": updated["type"], "enabled": updated["enabled"]},
+        )
+        return public_account(updated, idx + 1)
+    raise LookupError("wf_account_not_found")
+
+
+def toggle_account(account_id: str, enabled: bool) -> dict[str, Any]:
+    accounts = _read_accounts_raw()
+    for idx, acc in enumerate(accounts):
+        if str(acc.get("id")) != str(account_id):
+            continue
+        acc["enabled"] = bool(enabled)
+        acc["updated_at"] = _utc_now()
+        _write_accounts_raw(accounts)
+        log_event(
+            "INFO",
+            "web_fetch",
+            f"Web Fetch account toggled: name={acc['name']}, enabled={acc['enabled']}",
+            event_code="wf_account_toggled",
+            event_params={"name": acc["name"], "enabled": acc["enabled"]},
+        )
+        return public_account(acc, idx + 1)
+    raise LookupError("wf_account_not_found")
+
+
+def delete_account(account_id: str) -> dict[str, Any]:
+    accounts = _read_accounts_raw()
+    for idx, acc in enumerate(accounts):
+        if str(acc.get("id")) != str(account_id):
+            continue
+        removed = accounts.pop(idx)
+        _write_accounts_raw(accounts)
+        log_event(
+            "INFO",
+            "web_fetch",
+            f"Web Fetch account deleted: name={removed['name']}, type={removed['type']}",
+            event_code="wf_account_deleted",
+            event_params={"name": removed["name"], "type": removed["type"]},
+        )
+        return {"id": removed["id"], "name": removed["name"], "type": removed["type"]}
+    raise LookupError("wf_account_not_found")
+
+
+def reorder_accounts(ordered_ids: list[str]) -> list[dict[str, Any]]:
+    accounts = _read_accounts_raw()
+    by_id = {str(a["id"]): a for a in accounts}
+    clean_ids = [str(i).strip() for i in (ordered_ids or []) if str(i).strip()]
+    if len(clean_ids) != len(accounts) or set(clean_ids) != set(by_id.keys()):
+        raise ValueError("wf_reorder_invalid")
+    now_ts = _utc_now()
+    reordered = []
+    for aid in clean_ids:
+        item = dict(by_id[aid])
+        item["updated_at"] = now_ts
+        reordered.append(item)
+    _write_accounts_raw(reordered)
+    log_event(
+        "INFO",
+        "web_fetch",
+        f"Web Fetch accounts reordered: count={len(reordered)}",
+        event_code="wf_accounts_reordered",
+        event_params={"count": len(reordered)},
+    )
+    return [public_account(acc, idx + 1) for idx, acc in enumerate(reordered)]
+
+
+def load_sync_settings() -> dict[str, int]:
+    ensure_migrated()
+    raw = get_all_settings().get(_SYNC_SETTINGS_KEY, "")
+    if not raw:
+        return dict(DEFAULT_SYNC_SETTINGS)
+    try:
+        return _clamp_sync_settings(json.loads(raw))
+    except Exception:
+        return dict(DEFAULT_SYNC_SETTINGS)
+
+
+def save_sync_settings(updates: dict[str, Any]) -> dict[str, int]:
+    cur = load_sync_settings()
+    merged = {**cur, **{k: v for k, v in updates.items() if k in ("min_chars", "timeout_seconds") and v is not None}}
+    clean = _clamp_sync_settings(merged)
+    set_settings({_SYNC_SETTINGS_KEY: json.dumps(clean, ensure_ascii=False)})
+    log_event(
+        "INFO",
+        "web_fetch",
+        f"Web Fetch sync settings updated: min_chars={clean['min_chars']}, timeout={clean['timeout_seconds']}",
+        event_code="wf_config_updated",
+        event_params={"min_chars": clean["min_chars"], "timeout": clean["timeout_seconds"]},
+    )
+    return clean
 
 
 def ensure_default_webfetch_account() -> dict[str, Any]:
+    """Ensure the internal host row in `accounts` exists so conversations FK stays valid."""
     with get_conn() as conn:
         row = conn.execute(
             "SELECT * FROM accounts WHERE platform = 'web_fetch' ORDER BY id ASC LIMIT 1"
@@ -292,11 +692,12 @@ def _extract_title_from_md(md: str, url: str) -> str:
     return f"{p.netloc} {path_tail}".strip()[:120] or url[:120]
 
 
-async def _fetch_jina(url: str, cfg: dict[str, Any]) -> tuple[str, str]:
-    headers = {"Accept": "text/markdown", "User-Agent": "ai-sync-hub/0.3.0"}
-    if cfg.get("jina_api_key"):
-        headers["Authorization"] = f"Bearer {cfg['jina_api_key']}"
-    async with httpx.AsyncClient(timeout=cfg["timeout_seconds"], follow_redirects=True) as hc:
+async def _fetch_jina(url: str, acc: dict[str, Any], timeout: int) -> tuple[str, str]:
+    headers = {"Accept": "text/markdown", "User-Agent": "ai-sync-hub/0.4.0"}
+    api_key = str(acc.get("api_key") or "").strip()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as hc:
         r = await hc.get(f"https://r.jina.ai/{url}", headers=headers)
     if r.status_code != 200:
         raise RuntimeError(f"Jina HTTP {r.status_code}")
@@ -304,13 +705,13 @@ async def _fetch_jina(url: str, cfg: dict[str, Any]) -> tuple[str, str]:
     return _extract_title_from_md(md, url), md
 
 
-async def _fetch_firecrawl(url: str, cfg: dict[str, Any]) -> tuple[str, str]:
-    key = (cfg.get("firecrawl_api_key") or "").strip()
+async def _fetch_firecrawl(url: str, acc: dict[str, Any], timeout: int) -> tuple[str, str]:
+    key = str(acc.get("api_key") or "").strip()
     if not key:
         raise RuntimeError("firecrawl_api_key_missing")
-    ep = (cfg.get("firecrawl_endpoint") or DEFAULT_CONFIG["firecrawl_endpoint"]).strip()
+    ep = str(acc.get("endpoint") or PROVIDER_META["firecrawl"]["defaults"]["endpoint"]).strip()
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-    async with httpx.AsyncClient(timeout=cfg["timeout_seconds"]) as hc:
+    async with httpx.AsyncClient(timeout=timeout) as hc:
         r = await hc.post(ep, headers=headers, json={"url": url, "formats": ["markdown"]})
     if r.status_code != 200:
         raise RuntimeError(f"Firecrawl HTTP {r.status_code}")
@@ -321,11 +722,11 @@ async def _fetch_firecrawl(url: str, cfg: dict[str, Any]) -> tuple[str, str]:
     return title, md
 
 
-async def _fetch_crawl4ai(url: str, cfg: dict[str, Any]) -> tuple[str, str]:
-    ep = (cfg.get("crawl4ai_endpoint") or DEFAULT_CONFIG["crawl4ai_endpoint"]).strip()
+async def _fetch_crawl4ai(url: str, acc: dict[str, Any], timeout: int) -> tuple[str, str]:
+    ep = str(acc.get("endpoint") or PROVIDER_META["crawl4ai"]["defaults"]["endpoint"]).strip()
     if not ep:
         raise RuntimeError("crawl4ai_endpoint_missing")
-    async with httpx.AsyncClient(timeout=cfg["timeout_seconds"]) as hc:
+    async with httpx.AsyncClient(timeout=timeout) as hc:
         r = await hc.post(ep, json={"urls": [url], "priority": 1})
     if r.status_code != 200:
         raise RuntimeError(f"Crawl4AI HTTP {r.status_code}")
@@ -361,8 +762,8 @@ async def _fetch_scrapling_raw_html(url: str, timeout: int) -> str:
         return r.text
 
 
-async def _fetch_scrapling(url: str, cfg: dict[str, Any]) -> tuple[str, str]:
-    raw_html = await _fetch_scrapling_raw_html(url, cfg["timeout_seconds"])
+async def _fetch_scrapling(url: str, acc: dict[str, Any], timeout: int) -> tuple[str, str]:
+    raw_html = await _fetch_scrapling_raw_html(url, timeout)
     title, md = clean_html_to_markdown(raw_html)
     return title or _extract_title_from_md(md, url), md
 
@@ -376,14 +777,14 @@ def _clean_prompt(url: str, raw_text: str) -> str:
     )
 
 
-async def _fetch_ai_openai(url: str, cfg: dict[str, Any]) -> tuple[str, str]:
-    key = (cfg.get("ai_openai_api_key") or "").strip()
+async def _fetch_ai_openai(url: str, acc: dict[str, Any], timeout: int) -> tuple[str, str]:
+    key = str(acc.get("api_key") or "").strip()
     if not key:
         raise RuntimeError("ai_openai_api_key_missing")
-    base = (cfg.get("ai_openai_base_url") or DEFAULT_CONFIG["ai_openai_base_url"]).rstrip("/")
-    model = (cfg.get("ai_openai_model") or "gpt-4o-mini").strip()
-    _, cleaned = await _fetch_scrapling(url, cfg)
-    async with httpx.AsyncClient(timeout=cfg["timeout_seconds"] + 15) as hc:
+    base = str(acc.get("base_url") or PROVIDER_META["ai_openai"]["defaults"]["base_url"]).rstrip("/")
+    model = str(acc.get("model") or PROVIDER_META["ai_openai"]["defaults"]["model"]).strip()
+    _, cleaned = await _fetch_scrapling(url, acc, timeout)
+    async with httpx.AsyncClient(timeout=timeout + 15) as hc:
         r = await hc.post(
             f"{base}/chat/completions",
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
@@ -395,14 +796,14 @@ async def _fetch_ai_openai(url: str, cfg: dict[str, Any]) -> tuple[str, str]:
     return _extract_title_from_md(md, url), md
 
 
-async def _fetch_ai_anthropic(url: str, cfg: dict[str, Any]) -> tuple[str, str]:
-    key = (cfg.get("ai_anthropic_api_key") or "").strip()
+async def _fetch_ai_anthropic(url: str, acc: dict[str, Any], timeout: int) -> tuple[str, str]:
+    key = str(acc.get("api_key") or "").strip()
     if not key:
         raise RuntimeError("ai_anthropic_api_key_missing")
-    base = (cfg.get("ai_anthropic_base_url") or DEFAULT_CONFIG["ai_anthropic_base_url"]).rstrip("/")
-    model = (cfg.get("ai_anthropic_model") or "claude-3-5-haiku-latest").strip()
-    _, cleaned = await _fetch_scrapling(url, cfg)
-    async with httpx.AsyncClient(timeout=cfg["timeout_seconds"] + 15) as hc:
+    base = str(acc.get("base_url") or PROVIDER_META["ai_anthropic"]["defaults"]["base_url"]).rstrip("/")
+    model = str(acc.get("model") or PROVIDER_META["ai_anthropic"]["defaults"]["model"]).strip()
+    _, cleaned = await _fetch_scrapling(url, acc, timeout)
+    async with httpx.AsyncClient(timeout=timeout + 15) as hc:
         r = await hc.post(
             f"{base}/v1/messages",
             headers={
@@ -419,14 +820,14 @@ async def _fetch_ai_anthropic(url: str, cfg: dict[str, Any]) -> tuple[str, str]:
     return _extract_title_from_md(md, url), md
 
 
-async def _fetch_ai_gemini(url: str, cfg: dict[str, Any]) -> tuple[str, str]:
-    key = (cfg.get("ai_gemini_api_key") or "").strip()
+async def _fetch_ai_gemini(url: str, acc: dict[str, Any], timeout: int) -> tuple[str, str]:
+    key = str(acc.get("api_key") or "").strip()
     if not key:
         raise RuntimeError("ai_gemini_api_key_missing")
-    base = (cfg.get("ai_gemini_base_url") or DEFAULT_CONFIG["ai_gemini_base_url"]).rstrip("/")
-    model = (cfg.get("ai_gemini_model") or "gemini-2.0-flash").strip()
-    _, cleaned = await _fetch_scrapling(url, cfg)
-    async with httpx.AsyncClient(timeout=cfg["timeout_seconds"] + 15) as hc:
+    base = str(acc.get("base_url") or PROVIDER_META["ai_gemini"]["defaults"]["base_url"]).rstrip("/")
+    model = str(acc.get("model") or PROVIDER_META["ai_gemini"]["defaults"]["model"]).strip()
+    _, cleaned = await _fetch_scrapling(url, acc, timeout)
+    async with httpx.AsyncClient(timeout=timeout + 15) as hc:
         r = await hc.post(
             f"{base}/v1beta/models/{model}:generateContent",
             params={"key": key},
@@ -451,47 +852,93 @@ _PROVIDER_FN = {
 }
 
 
-async def fetch_url_with_fallback(url: str, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Fetch a single URL using configured peer-priority fallback and quality gate."""
-    config = cfg or load_config(masked=False)
+async def fetch_url_with_fallback(
+    url: str,
+    *,
+    accounts: list[dict[str, Any]] | None = None,
+    sync_settings: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """Fetch a single URL strictly following enabled account list order and quality gate."""
     if not _is_valid_http_url(url):
         return {"ok": False, "url": url, "error": "invalid_url", "attempts": []}
 
+    enabled_accounts = [
+        a for a in (accounts if accounts is not None else _read_accounts_raw()) if bool(a.get("enabled", True))
+    ]
+    if not enabled_accounts:
+        return {"ok": False, "url": url, "error": "wf_no_enabled_accounts", "attempts": []}
+
+    cfg = sync_settings or load_sync_settings()
+    min_chars = int(cfg["min_chars"])
+    timeout = int(cfg["timeout_seconds"])
+
     attempts: list[dict[str, Any]] = []
-    for provider in config["priority"]:
-        fn = _PROVIDER_FN.get(provider)
+    for acc in enabled_accounts:
+        ptype = str(acc.get("type") or "")
+        acc_id = str(acc.get("id") or "")
+        acc_name = str(acc.get("name") or ptype)
+        fn = _PROVIDER_FN.get(ptype)
         if not fn:
             continue
         try:
-            title, md = await fn(url, config)
-            ok, reason = evaluate_quality_gate(md, min_chars=config["min_chars"])
+            title, md = await fn(url, acc, timeout)
+            ok, reason = evaluate_quality_gate(md, min_chars=min_chars)
             if ok:
-                attempts.append({"provider": provider, "status": "ok", "chars": len(md), "reason": "ok"})
+                attempts.append(
+                    {
+                        "account_id": acc_id,
+                        "account_name": acc_name,
+                        "provider": ptype,
+                        "status": "ok",
+                        "chars": len(md),
+                        "reason": "ok",
+                    }
+                )
                 return {
                     "ok": True,
                     "url": url,
-                    "provider": provider,
+                    "account_id": acc_id,
+                    "account_name": acc_name,
+                    "provider": ptype,
                     "title": title,
                     "markdown": md,
                     "chars": len(md),
                     "attempts": attempts,
                 }
-            attempts.append({"provider": provider, "status": "gate_rejected", "chars": len(md), "reason": reason})
+            attempts.append(
+                {
+                    "account_id": acc_id,
+                    "account_name": acc_name,
+                    "provider": ptype,
+                    "status": "gate_rejected",
+                    "chars": len(md),
+                    "reason": reason,
+                }
+            )
         except Exception as exc:
-            attempts.append({"provider": provider, "status": "error", "reason": str(exc)[:120]})
+            attempts.append(
+                {
+                    "account_id": acc_id,
+                    "account_name": acc_name,
+                    "provider": ptype,
+                    "status": "error",
+                    "reason": str(exc)[:120],
+                }
+            )
 
     return {"ok": False, "url": url, "error": "all_providers_failed", "attempts": attempts}
 
 
-def _persist_fetched_page(account_id: int, account_name: str, result: dict[str, Any]) -> str:
+def _persist_fetched_page(host_account_id: int, host_account_name: str, result: dict[str, Any]) -> str:
     settings = get_all_settings()
     storage_root = Path(settings.get("storage_root") or str(DEFAULT_STORAGE_ROOT))
-    out_dir = storage_root / "web_fetch" / _safe_slug(account_name)
+    out_dir = storage_root / "web_fetch" / _safe_slug(host_account_name)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     url = result["url"]
     title = result.get("title") or url
     provider = result.get("provider") or "unknown"
+    acc_name = result.get("account_name") or provider
     body_md = result.get("markdown") or ""
     now_ts = _utc_now()
     conv_date = now_ts[:10]
@@ -502,6 +949,7 @@ def _persist_fetched_page(account_id: int, account_name: str, result: dict[str, 
             "---",
             "platform: web_fetch",
             f"url: {url}",
+            f"account_name: {acc_name}",
             f"provider: {provider}",
             f"title: {title}",
             f"chars: {len(body_md)}",
@@ -511,7 +959,7 @@ def _persist_fetched_page(account_id: int, account_name: str, result: dict[str, 
             f"# {title}",
             "",
             f"- **Source URL**: [{url}]({url})",
-            f"- **Fetched Via**: `{provider}`",
+            f"- **Fetched Via**: `{acc_name}` ({provider})",
             f"- **Fetched At**: {now_ts}",
             "",
             body_md,
@@ -524,6 +972,8 @@ def _persist_fetched_page(account_id: int, account_name: str, result: dict[str, 
 
     meta = {
         "url": url,
+        "account_id": result.get("account_id") or "",
+        "account_name": acc_name,
         "provider": provider,
         "chars": len(body_md),
         "attempts": result.get("attempts") or [],
@@ -534,7 +984,7 @@ def _persist_fetched_page(account_id: int, account_name: str, result: dict[str, 
     with get_conn() as conn:
         existing = conn.execute(
             "SELECT id FROM conversations WHERE account_id = ? AND platform = 'web_fetch' AND cid = ?",
-            (account_id, cid),
+            (host_account_id, cid),
         ).fetchone()
         if existing:
             conn.execute(
@@ -550,13 +1000,18 @@ def _persist_fetched_page(account_id: int, account_name: str, result: dict[str, 
                    (platform, account_id, cid, title, is_pinned, remote_timestamp, conv_date,
                     file_path, turn_count, change_status, extra_meta, first_synced_at, last_synced_at, deleted_at)
                    VALUES ('web_fetch', ?, ?, ?, 0, ?, ?, ?, 1, 'new', ?, ?, ?, '')""",
-                (account_id, cid, title, remote_ts, conv_date, str(fpath), json.dumps(meta, ensure_ascii=False), now_ts, now_ts),
+                (host_account_id, cid, title, remote_ts, conv_date, str(fpath), json.dumps(meta, ensure_ascii=False), now_ts, now_ts),
             )
     return str(fpath)
 
 
-async def batch_fetch_urls(urls: list[str], *, override_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
-    cfg = override_cfg or load_config(masked=False)
+async def batch_fetch_urls(urls: list[str]) -> dict[str, Any]:
+    all_accounts = _read_accounts_raw()
+    enabled_accounts = [a for a in all_accounts if bool(a.get("enabled", True))]
+    if not enabled_accounts:
+        raise ValueError("wf_no_enabled_accounts")
+
+    sync_cfg = load_sync_settings()
     clean_urls: list[str] = []
     seen: set[str] = set()
     for raw in urls:
@@ -566,9 +1021,9 @@ async def batch_fetch_urls(urls: list[str], *, override_cfg: dict[str, Any] | No
         seen.add(u)
         clean_urls.append(u)
 
-    acc = ensure_default_webfetch_account()
-    account_id = int(acc["id"])
-    account_name = str(acc["name"])
+    host_acc = ensure_default_webfetch_account()
+    account_id = int(host_acc["id"])
+    account_name = str(host_acc["name"])
     started_at = _utc_now()
 
     with get_conn() as conn:
@@ -582,7 +1037,7 @@ async def batch_fetch_urls(urls: list[str], *, override_cfg: dict[str, Any] | No
     succeeded = 0
     failed = 0
     for url in clean_urls:
-        res = await fetch_url_with_fallback(url, cfg=cfg)
+        res = await fetch_url_with_fallback(url, accounts=enabled_accounts, sync_settings=sync_cfg)
         if res.get("ok"):
             fpath = _persist_fetched_page(account_id, account_name, res)
             succeeded += 1
@@ -590,6 +1045,8 @@ async def batch_fetch_urls(urls: list[str], *, override_cfg: dict[str, Any] | No
                 {
                     "url": url,
                     "ok": True,
+                    "account_id": res["account_id"],
+                    "account_name": res["account_name"],
                     "provider": res["provider"],
                     "title": res["title"],
                     "chars": res["chars"],
