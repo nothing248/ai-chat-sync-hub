@@ -23,6 +23,7 @@ from app.api import (
     notify_api,
     overview,
     platforms,
+    retrieval_api,
     search,
     storage,
     sync,
@@ -128,6 +129,7 @@ app.include_router(web_fetch_api.router)
 app.include_router(files_api.router)
 app.include_router(cli_sync.router)
 app.include_router(search.router)
+app.include_router(retrieval_api.router)
 app.include_router(accounts.router)
 app.include_router(sync.router)
 app.include_router(conversations.router)
