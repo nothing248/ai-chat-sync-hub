@@ -125,7 +125,7 @@ def canonicalize_url(url: str) -> str:
 
     Rules:
     - Lowercase scheme and hostname; strip default ports (:80 / :443).
-    - Drop URL fragment (#...).
+    - Keep SPA hash-route fragments starting with '#/' intact; drop plain anchor fragments (e.g. '#section').
     - Drop only common tracking query params (utm_*, fbclid, gclid, spm, etc.).
     - Sort remaining query params stably.
     - Strip trailing slash on non-root paths; keep '/' for root path.
@@ -151,8 +151,11 @@ def canonicalize_url(url: str) -> str:
     if port is not None:
         netloc = f"{netloc}:{port}"
 
+    # Preserve SPA hash routes (#/...) to avoid collapsing distinct pages
+    fragment = parts.fragment if parts.fragment.startswith("/") else ""
+
     path = parts.path or "/"
-    if len(path) > 1 and path.endswith("/"):
+    if not fragment and len(path) > 1 and path.endswith("/"):
         path = path.rstrip("/") or "/"
 
     # Filter tracking query parameters conservatively
@@ -167,7 +170,7 @@ def canonicalize_url(url: str) -> str:
     kept_params.sort(key=lambda kv: (kv[0], kv[1]))
     query = urlencode(kept_params, doseq=True)
 
-    return urlunsplit((scheme, netloc, path, query, ""))
+    return urlunsplit((scheme, netloc, path, query, fragment))
 
 
 def _is_meaningful_redirect(orig_url: str, final_url: str) -> bool:

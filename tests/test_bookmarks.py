@@ -145,6 +145,31 @@ class BookmarkImportTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bm.canonicalize_url("https://example.com"), "https://example.com/")
         self.assertEqual(bm.canonicalize_url("https://example.com/"), "https://example.com/")
 
+    def test_canonicalize_url_hash_routes_vs_anchors(self) -> None:
+        # SPA hash routes (#/...) must be preserved so distinct pages never collapse
+        u1 = bm.canonicalize_url("https://lanhuapp.com/web/#/item?tid=111&teamId=aaa")
+        u2 = bm.canonicalize_url("https://lanhuapp.com/web/#/item?tid=222&teamId=bbb")
+        u3 = bm.canonicalize_url("https://lanhuapp.com/web/#/item")
+        self.assertEqual(u1, "https://lanhuapp.com/web/#/item?tid=111&teamId=aaa")
+        self.assertNotEqual(u1, u2)
+        self.assertNotEqual(u1, u3)
+
+        # Plain anchor fragments (#section) still collapse together
+        self.assertEqual(
+            bm.canonicalize_url("https://example.com/guide#intro"),
+            bm.canonicalize_url("https://example.com/guide#summary"),
+        )
+        # Tracking params still collapse together
+        self.assertEqual(
+            bm.canonicalize_url("https://example.com/post?id=7&utm_source=a&utm_campaign=b"),
+            bm.canonicalize_url("https://example.com/post?id=7"),
+        )
+        # Tracking params dropped even when a hash route is present
+        self.assertEqual(
+            bm.canonicalize_url("https://tagmanager.google.com/?utm_source=x#/container/accounts/1/containers/2"),
+            "https://tagmanager.google.com/#/container/accounts/1/containers/2",
+        )
+
     def test_parse_netscape_bookmarks_and_skip_non_http(self) -> None:
         sample_html = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <DL><p>
