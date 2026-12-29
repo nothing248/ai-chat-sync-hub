@@ -5098,7 +5098,7 @@
     const keyVal = (apiKeyInput?.value || "").trim();
     if (keyVal) payload.api_key = keyVal;
     try {
-      await api("/api/retrieval/config", { method: "PUT", body: JSON.stringify(payload) });
+      await api("/api/retrieval/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       if (apiKeyInput) apiKeyInput.value = "";
       if (fb) fb.textContent = tr("retrieval.cfg.saved", "嵌入配置已保存");
       showToast(tr("retrieval.cfg.saved", "嵌入配置已保存"), "ok");
