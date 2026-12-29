@@ -16,7 +16,7 @@ DEFAULT_PROVIDER = "gemini"
 DEFAULT_MODEL = "gemini-embedding-001"
 DEFAULT_OUTPUT_DIM = 768
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_BATCH_SIZE = 16
+DEFAULT_BATCH_SIZE = 100
 
 SETTINGS_KEY_PROVIDER = "retrieval_provider"
 SETTINGS_KEY_MODEL = "retrieval_model"
