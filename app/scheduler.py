@@ -68,9 +68,9 @@ async def scheduler_loop(stop_event: asyncio.Event) -> None:
                     )
                     asyncio.create_task(run_sync_job(account_id=target_id, trigger_type="scheduled"))
 
-            # 轻量 Cookie 保活心跳（持久化 last_keepalive_ts，避免服务重启后高频轰炸 RotateCookies）
+            # 轻量 Cookie 保活心跳（默认 10 分钟，下限 9 分钟匹配 Google 1PSIDTS 续期窗口；持久化 last_keepalive_ts 防重启连打）
             ka_enabled = settings.get("keepalive_enabled", "true") == "true"
-            ka_interval = max(15, int(settings.get("keepalive_interval_minutes") or 30)) * 60
+            ka_interval = max(9, int(settings.get("keepalive_interval_minutes") or 10)) * 60
             try:
                 last_ka_ts = float(settings.get("last_keepalive_ts") or 0.0)
             except (TypeError, ValueError):

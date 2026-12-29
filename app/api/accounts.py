@@ -286,6 +286,10 @@ async def upload_cookie(account_id: int, file: UploadFile = File(...)):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    from app.keepalive import reset_keepalive_state
+
+    reset_keepalive_state(cookie_path)
+
     ts = now_str()
     with get_conn() as conn:
         conn.execute(

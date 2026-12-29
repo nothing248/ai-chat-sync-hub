@@ -115,6 +115,17 @@ def _set_last_ts(cookie_path: str, ts: float) -> None:
     set_settings({_last_ts_key(cookie_path): str(ts)})
 
 
+def reset_keepalive_state(cookie_path: str) -> None:
+    """上传新 Cookie 后立即清零该路径的失败计数与冷却时间戳。"""
+    if not cookie_path:
+        return
+    _consecutive_failures.pop(cookie_path, None)
+    set_settings({
+        _fail_key(cookie_path): "0",
+        _last_ts_key(cookie_path): "0",
+    })
+
+
 def _extract_set_cookie_headers(headers: Any) -> list[str]:
     """兼容 httpx.Headers 与 curl_cffi Headers 的 Set-Cookie 多值提取。"""
     if hasattr(headers, "get_list"):
@@ -183,19 +194,23 @@ def persist_set_cookies(
 
     changed_names: list[str] = []
     index = {
-        (c.get("name"), c.get("domain"), c.get("path", "/")): i
+        (c.get("name"), str(c.get("domain") or "").lower(), c.get("path", "/") or "/"): i
         for i, c in enumerate(existing)
         if isinstance(c, dict)
     }
     for u in updates:
-        key = (u["name"], u["domain"], u["path"])
+        dom_norm = str(u["domain"] or "").lower()
+        path_norm = u["path"] or "/"
+        key = (u["name"], dom_norm, path_norm)
         if key in index:
             if existing[index[key]].get("value") != u["value"]:
                 existing[index[key]]["value"] = u["value"]
                 existing[index[key]]["secure"] = u["secure"]
+                existing[index[key]]["domain"] = dom_norm
+                existing[index[key]]["path"] = path_norm
                 changed_names.append(u["name"])
         else:
-            existing.append(u)
+            existing.append({**u, "domain": dom_norm, "path": path_norm})
             changed_names.append(u["name"])
 
     if not changed_names:
@@ -231,8 +246,11 @@ async def rotate_google_cookies(cookie_path: str) -> dict[str, Any]:
             rc_headers = {
                 **KEEPALIVE_HEADERS,
                 "Content-Type": "application/json",
-                "Origin": "https://gemini.google.com",
-                "Referer": "https://gemini.google.com/",
+                "Origin": "https://accounts.google.com",
+                "Referer": "https://accounts.google.com/",
+                "Sec-Fetch-Site": "same-origin",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Dest": "empty",
             }
             rc = await client.post(
                 "https://accounts.google.com/RotateCookies",
