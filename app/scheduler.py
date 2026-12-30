@@ -81,6 +81,36 @@ async def scheduler_loop(stop_event: asyncio.Event) -> None:
                 from app.keepalive import run_keepalive_once
 
                 asyncio.create_task(run_keepalive_once(min_interval_seconds=max(60, ka_interval - 30)))
+
+            # 定时远程备份（按配置间隔小时数自动触发，复用 scheduler）
+            if not sync_state["running"]:
+                from app.remote_backup import (
+                    KEY_LAST_TS,
+                    load_remote_backup_config,
+                    run_remote_backup_async,
+                )
+
+                rb_cfg = load_remote_backup_config()
+                if rb_cfg.enabled and rb_cfg.is_complete:
+                    rb_interval = max(3600, rb_cfg.interval_hours * 3600)
+                    try:
+                        last_rb_ts = float(settings.get(KEY_LAST_TS) or 0.0)
+                    except (TypeError, ValueError):
+                        last_rb_ts = 0.0
+                    if (now_epoch - last_rb_ts) >= rb_interval:
+                        set_settings({KEY_LAST_TS: str(now_epoch)})
+                        from app.api.backup import build_full_backup_zip
+
+                        async def _run_scheduled_rb() -> None:
+                            try:
+                                await run_remote_backup_async(
+                                    build_zip_fn=build_full_backup_zip,
+                                    trigger_type="scheduled",
+                                )
+                            except Exception:
+                                pass
+
+                        asyncio.create_task(_run_scheduled_rb())
         except Exception as exc:
             log_event(
                 "ERROR",

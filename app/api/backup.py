@@ -10,14 +10,28 @@ import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 from app import __version__
 from app.config import COOKIES_DIR, DATA_DIR, DB_PATH, DEFAULT_STORAGE_ROOT, ensure_dirs
 from app.db import get_all_settings
 from app.logging_util import log_event
+from app.remote_backup import (
+    RemoteBackupError,
+    build_candidate_config,
+    decrypt_backup_bytes,
+    get_public_remote_backup_config,
+    get_s3_client,
+    is_encrypted_backup,
+    list_remote_backups,
+    load_remote_backup_config,
+    run_remote_backup_async,
+    save_remote_backup_config,
+)
 
 router = APIRouter(prefix="/api/backup", tags=["backup"])
 
@@ -44,8 +58,8 @@ def _snapshot_sqlite(src: Path, dst: Path) -> None:
         src_conn.close()
 
 
-@router.get("/export")
-def export_full_backup():
+def build_full_backup_zip() -> tuple[bytes, str, int, int]:
+    """Build full backup zip archive in memory. Returns (zip_bytes, filename, cookie_count, export_count)."""
     ensure_dirs()
     storage_root = _get_storage_root()
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
@@ -88,20 +102,24 @@ def export_full_backup():
         }
         zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
 
-    buf.seek(0)
     filename = f"gemini-dashboard-backup-{ts}.zip"
+    return buf.getvalue(), filename, cookie_count, export_count
+
+
+@router.get("/export")
+def export_full_backup():
+    raw_zip, filename, cookie_count, export_count = build_full_backup_zip()
     log_event("INFO", "backup", f"导出全部数据备份包 {filename}（cookie={cookie_count}, exports={export_count}）", event_code="backup_exported", event_params={"file": filename, "cookies": cookie_count, "exports": export_count})
     return StreamingResponse(
-        buf,
+        io.BytesIO(raw_zip),
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
-@router.post("/restore")
-async def restore_full_backup(file: UploadFile = File(...)):
+def restore_from_zip_bytes(raw: bytes) -> dict[str, Any]:
+    """Validate and restore full backup from zip bytes, creating a rollback snapshot first."""
     ensure_dirs()
-    raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="上传的备份包为空")
     if len(raw) > 512 * 1024 * 1024:
@@ -207,3 +225,179 @@ async def restore_full_backup(file: UploadFile = File(...)):
             "snapshot": snapshot_dir.name,
         },
     }
+
+
+@router.post("/restore")
+async def restore_full_backup(file: UploadFile = File(...)):
+    raw = await file.read()
+    return restore_from_zip_bytes(raw)
+
+
+# --- Remote R2/S3 Backup API ---
+
+
+class RemoteBackupConfigUpdate(BaseModel):
+    enabled: bool | None = None
+    endpoint: str | None = None
+    region: str | None = None
+    bucket: str | None = None
+    access_key_id: str | None = None
+    secret_access_key: str | None = None
+    prefix: str | None = None
+    retain_count: int | None = None
+    interval_hours: int | None = None
+    passphrase: str | None = None
+    clear_credentials: bool = False
+    clear_passphrase: bool = False
+    test_connection: bool = True
+
+
+class RemoteBackupRestoreRequest(BaseModel):
+    key: str
+    passphrase: str | None = None
+
+
+def _remote_err(exc: RemoteBackupError) -> HTTPException:
+    return HTTPException(
+        status_code=400,
+        detail={"code": exc.code, "message": exc.message, "params": exc.params},
+    )
+
+
+@router.get("/remote/config")
+def get_remote_backup_config_api():
+    return get_public_remote_backup_config()
+
+
+@router.put("/remote/config")
+def update_remote_backup_config_api(payload: RemoteBackupConfigUpdate):
+    try:
+        candidate = build_candidate_config(payload.model_dump(exclude_unset=True))
+    except RemoteBackupError as exc:
+        raise _remote_err(exc) from exc
+
+    tested = False
+    if payload.test_connection and candidate.is_complete:
+        try:
+            get_s3_client(candidate).head_bucket()
+            tested = True
+        except RemoteBackupError as exc:
+            log_event(
+                "WARNING",
+                "remote_backup",
+                f"Remote backup connectivity test failed during save ({exc.code})",
+                event_code="remote_backup_test_failed",
+                event_params={"error": exc.code},
+            )
+            raise _remote_err(exc) from exc
+
+    save_remote_backup_config(candidate)
+    pub = get_public_remote_backup_config()
+    log_event(
+        "INFO",
+        "remote_backup",
+        f"Remote backup config updated (enabled={candidate.enabled}, bucket={candidate.bucket}, tested={tested})",
+        event_code="remote_backup_config_updated",
+        event_params={
+            "enabled": candidate.enabled,
+            "bucket": candidate.bucket,
+            "retain": candidate.retain_count,
+            "interval_hours": candidate.interval_hours,
+            "has_passphrase": pub["has_passphrase"],
+        },
+    )
+    return {"ok": True, "tested": tested, **pub}
+
+
+@router.post("/remote/test")
+def test_remote_backup_api():
+    cfg = load_remote_backup_config()
+    if not cfg.is_complete:
+        raise _remote_err(RemoteBackupError("remote_backup_not_configured", "Remote backup is not configured"))
+    try:
+        get_s3_client(cfg).head_bucket()
+    except RemoteBackupError as exc:
+        log_event(
+            "WARNING",
+            "remote_backup",
+            f"Remote backup connectivity test failed ({exc.code})",
+            event_code="remote_backup_test_failed",
+            event_params={"error": exc.code},
+        )
+        raise _remote_err(exc) from exc
+    log_event(
+        "INFO",
+        "remote_backup",
+        f"Remote backup connectivity test succeeded (bucket={cfg.bucket})",
+        event_code="remote_backup_test_ok",
+        event_params={"bucket": cfg.bucket},
+    )
+    return {"ok": True, "bucket": cfg.bucket, "message_code": "remote_backup_test_ok"}
+
+
+@router.post("/remote/run")
+async def run_remote_backup_api():
+    try:
+        res = await run_remote_backup_async(build_zip_fn=build_full_backup_zip, trigger_type="manual")
+    except RemoteBackupError as exc:
+        raise _remote_err(exc) from exc
+    return {
+        **res,
+        "last_backup": get_public_remote_backup_config()["last_backup"],
+        "message_code": "remote_backup_ok",
+        "message_params": {"filename": res["filename"], "size": res["size"]},
+    }
+
+
+@router.get("/remote/list")
+def list_remote_backups_api():
+    try:
+        items = list_remote_backups()
+    except RemoteBackupError as exc:
+        raise _remote_err(exc) from exc
+    return {"ok": True, "items": items}
+
+
+@router.post("/remote/restore")
+def restore_remote_backup_api(payload: RemoteBackupRestoreRequest):
+    cfg = load_remote_backup_config()
+    if not cfg.is_complete:
+        raise _remote_err(RemoteBackupError("remote_backup_not_configured", "Remote backup is not configured"))
+
+    key = (payload.key or "").strip()
+    if not key or ".." in PurePosixPath(key.replace("\\", "/")).parts:
+        raise _remote_err(RemoteBackupError("remote_backup_invalid_key", "Invalid remote backup key"))
+
+    try:
+        raw = get_s3_client(cfg).get_object(key)
+        if is_encrypted_backup(raw) or key.endswith(".enc"):
+            passphrase = payload.passphrase if payload.passphrase else cfg.passphrase
+            raw = decrypt_backup_bytes(raw, passphrase)
+        res = restore_from_zip_bytes(raw)
+    except RemoteBackupError as exc:
+        log_event(
+            "ERROR",
+            "remote_backup",
+            f"Remote backup restore failed ({exc.code})",
+            event_code="remote_backup_restore_failed",
+            event_params={"error": exc.code},
+        )
+        raise _remote_err(exc) from exc
+    except HTTPException as exc:
+        log_event(
+            "ERROR",
+            "remote_backup",
+            f"Remote backup restore failed (HTTP {exc.status_code})",
+            event_code="remote_backup_restore_failed",
+            event_params={"error": f"http_{exc.status_code}"},
+        )
+        raise
+
+    log_event(
+        "INFO",
+        "remote_backup",
+        f"Remote backup restored from {key} (rollback={res['rollback_snapshot_name']})",
+        event_code="remote_backup_restored",
+        event_params={"key": key, "rollback": res["rollback_snapshot_name"]},
+    )
+    return {**res, "restored_from_key": key}
