@@ -601,6 +601,7 @@
       else if (currentPage === "cli") await loadCliCenter();
       else if (currentPage === "storage") {
         await loadStorage();
+        await loadRemoteBackup().catch(() => {});
         await loadPurgeAccounts();
         await loadSyncStatus().catch(() => {});
       } else if (currentPage === "trash") await loadTrashPage();
@@ -2232,6 +2233,225 @@
       showToast(err.message, "err");
     }
   });
+
+  // 远程备份（R2 / S3 兼容存储）
+  function fmtRemoteErrCode(code) {
+    if (!code) return "";
+    return tr(`backup.remote.err.${code}`, code);
+  }
+
+  function renderRemoteBackupState(cfg) {
+    const badge = document.getElementById("rb-status-badge");
+    const bar = document.getElementById("rb-status-bar");
+    if (!badge || !bar) return;
+
+    document.getElementById("rb-endpoint").value = cfg.endpoint || "";
+    document.getElementById("rb-region").value = cfg.region || "auto";
+    document.getElementById("rb-bucket").value = cfg.bucket || "";
+    document.getElementById("rb-prefix").value = cfg.prefix || "";
+    document.getElementById("rb-retain").value = cfg.retain_count ?? 7;
+    document.getElementById("rb-interval").value = cfg.interval_hours ?? 24;
+    document.getElementById("rb-enabled").checked = !!cfg.enabled;
+    document.getElementById("rb-access-key").value = "";
+    document.getElementById("rb-secret-key").value = "";
+    document.getElementById("rb-passphrase").value = "";
+
+    document.getElementById("rb-access-key-hint").textContent = cfg.has_access_key_id
+      ? tr("backup.remote.configured_hint", "已设置：{m}（留空保持不变）").replace("{m}", cfg.access_key_id_masked)
+      : tr("backup.remote.not_set_hint", "未设置");
+    document.getElementById("rb-secret-key-hint").textContent = cfg.has_secret_access_key
+      ? tr("backup.remote.configured_hint", "已设置：{m}（留空保持不变）").replace("{m}", cfg.secret_access_key_masked)
+      : tr("backup.remote.not_set_hint", "未设置");
+    document.getElementById("rb-passphrase-hint").textContent = cfg.has_passphrase
+      ? tr("backup.remote.pass_set_hint", "已设置口令（上传将使用 AES-256-GCM 加密，留空保持不变）")
+      : tr("backup.remote.pass_unset_hint", "未设置口令（上传为明文 ZIP，建议设置口令）");
+    document.getElementById("btn-rb-clear-pass").classList.toggle("hidden", !cfg.has_passphrase);
+
+    const last = cfg.last_backup || {};
+    bar.classList.remove("is-error");
+    badge.className = "badge";
+    if (last.status === "ok") {
+      badge.classList.add("badge-ok");
+      badge.textContent = tr("backup.remote.status_ok", "备份成功");
+      const encLabel = last.last_encrypted
+        ? tr("backup.remote.enc_yes", "已加密")
+        : tr("backup.remote.enc_no", "未加密");
+      bar.textContent = tr("backup.remote.status_bar_ok", "上次备份：{time} · 大小：{size} · {enc} · 清理旧份：{pruned}")
+        .replace("{time}", last.last_at || "-")
+        .replace("{size}", fmtBytes(last.last_size || 0))
+        .replace("{enc}", encLabel)
+        .replace("{pruned}", String(last.last_pruned || 0));
+    } else if (last.status === "failed") {
+      badge.classList.add("badge-err");
+      badge.textContent = tr("backup.remote.status_failed", "备份失败");
+      bar.classList.add("is-error");
+      bar.textContent = tr("backup.remote.status_bar_failed", "上次备份失败（{time}）：{err}")
+        .replace("{time}", last.last_at || "-")
+        .replace("{err}", fmtRemoteErrCode(last.error_code));
+    } else {
+      badge.classList.add("badge-muted");
+      badge.textContent = tr("backup.remote.status_none", "未备份");
+      bar.textContent = tr("backup.remote.status_bar_never", "尚未执行过远程备份");
+    }
+  }
+
+  async function loadRemoteBackupList(isConfigured) {
+    const listEl = document.getElementById("rb-list");
+    if (!listEl) return;
+    if (isConfigured === false) {
+      listEl.innerHTML = `<div class="muted small">${esc(tr("backup.remote.list_not_configured", "请先配置并保存远程存储参数"))}</div>`;
+      return;
+    }
+    try {
+      const data = await api("/api/backup/remote/list");
+      const items = data.items || [];
+      if (!items.length) {
+        listEl.innerHTML = `<div class="muted small">${esc(tr("backup.remote.list_empty", "暂无远程备份"))}</div>`;
+        return;
+      }
+      listEl.innerHTML = items.map((item) => {
+        const encBadge = item.encrypted
+          ? `<span class="badge badge-info">${esc(tr("backup.remote.enc_yes", "已加密"))}</span>`
+          : `<span class="badge badge-muted">${esc(tr("backup.remote.enc_no", "未加密"))}</span>`;
+        const meta = `${fmtBytes(item.size || 0)} · ${item.last_modified || "-"}`;
+        return `
+          <div class="rb-item">
+            <div class="rb-item-main">
+              <div class="rb-item-name">
+                <span>${esc(item.filename)}</span>
+                ${encBadge}
+              </div>
+              <div class="rb-item-meta muted small">${esc(meta)}</div>
+            </div>
+            <div class="rb-item-actions">
+              <button type="button" class="btn btn-secondary btn-sm btn-rb-restore" data-key="${esc(item.key)}" data-name="${esc(item.filename)}">${esc(tr("backup.remote.restore_btn", "恢复此备份"))}</button>
+            </div>
+          </div>`;
+      }).join("");
+      listEl.querySelectorAll(".btn-rb-restore").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const key = btn.getAttribute("data-key");
+          const name = btn.getAttribute("data-name") || key;
+          const promptMsg = tr("backup.remote.confirm_restore", "危险操作：确认从远程备份「{name}」恢复全部数据？").replace("{name}", name);
+          if (!confirm(promptMsg)) return;
+          btn.disabled = true;
+          try {
+            const res = await api("/api/backup/remote/restore", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ key }),
+            });
+            showToast(formatBackendMsg(res.message_code, res.message_params, tr("toast.backup_restored").replace("{c}", res.restored_cookies).replace("{e}", res.restored_exports)));
+            await loadStorage();
+            await checkAuthAndBoot().catch(() => {});
+          } catch (err) {
+            showToast(err.message, "err");
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+    } catch (err) {
+      listEl.innerHTML = `<div class="rb-status-bar is-error small">${esc(err.message)}</div>`;
+    }
+  }
+
+  async function loadRemoteBackup() {
+    if (!document.getElementById("remote-backup-card")) return;
+    const cfg = await api("/api/backup/remote/config");
+    renderRemoteBackupState(cfg);
+    await loadRemoteBackupList(cfg.is_configured);
+  }
+
+  const formRemoteBackup = document.getElementById("form-remote-backup");
+  if (formRemoteBackup) {
+    formRemoteBackup.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const saveBtn = document.getElementById("btn-rb-save");
+      saveBtn.disabled = true;
+      const body = {
+        enabled: document.getElementById("rb-enabled").checked,
+        endpoint: document.getElementById("rb-endpoint").value.trim(),
+        region: document.getElementById("rb-region").value.trim() || "auto",
+        bucket: document.getElementById("rb-bucket").value.trim(),
+        prefix: document.getElementById("rb-prefix").value.trim(),
+        retain_count: parseInt(document.getElementById("rb-retain").value, 10) || 7,
+        interval_hours: parseInt(document.getElementById("rb-interval").value, 10) || 24,
+        test_connection: true,
+      };
+      const ak = document.getElementById("rb-access-key").value.trim();
+      const sk = document.getElementById("rb-secret-key").value.trim();
+      const pp = document.getElementById("rb-passphrase").value;
+      if (ak) body.access_key_id = ak;
+      if (sk) body.secret_access_key = sk;
+      if (pp) body.passphrase = pp;
+      try {
+        const res = await api("/api/backup/remote/config", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        renderRemoteBackupState(res);
+        showToast(res.tested
+          ? tr("backup.remote.saved_toast", "远程备份配置已保存并通过连通性测试")
+          : tr("backup.remote.saved_untested_toast", "远程备份配置已保存"));
+        await loadRemoteBackupList(res.is_configured);
+      } catch (err) {
+        showToast(err.message, "err");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    document.getElementById("btn-rb-test").addEventListener("click", async () => {
+      const btn = document.getElementById("btn-rb-test");
+      btn.disabled = true;
+      try {
+        const res = await api("/api/backup/remote/test", { method: "POST" });
+        showToast(tr("backup.remote.test_ok_toast", "连接测试成功：{bucket}").replace("{bucket}", res.bucket || ""));
+      } catch (err) {
+        showToast(err.message, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("btn-rb-run").addEventListener("click", async () => {
+      const btn = document.getElementById("btn-rb-run");
+      btn.disabled = true;
+      try {
+        const res = await api("/api/backup/remote/run", { method: "POST" });
+        showToast(tr("backup.remote.run_ok_toast", "远程备份完成：{filename}（{size}）")
+          .replace("{filename}", res.filename)
+          .replace("{size}", fmtBytes(res.size || 0)));
+        await loadRemoteBackup();
+      } catch (err) {
+        showToast(err.message, "err");
+        await loadRemoteBackup().catch(() => {});
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("btn-rb-refresh").addEventListener("click", async () => {
+      await loadRemoteBackupList(true);
+    });
+
+    document.getElementById("btn-rb-clear-pass").addEventListener("click", async () => {
+      if (!confirm(tr("backup.remote.confirm_clear_pass", "确认清除已保存的加密口令？"))) return;
+      try {
+        const res = await api("/api/backup/remote/config", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clear_passphrase: true, test_connection: false }),
+        });
+        renderRemoteBackupState(res);
+        showToast(tr("backup.remote.pass_cleared_toast", "已清除加密口令"));
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    });
+  }
 
   // 推送设置
   document.getElementById("form-notify").addEventListener("submit", async (e) => {

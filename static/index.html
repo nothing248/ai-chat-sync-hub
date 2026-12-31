@@ -1244,6 +1244,87 @@
           <p class="muted small" style="margin:10px 0 0;" data-i18n-html="backup.restore_note">恢复前会自动在本地 <code>data/backup_before_restore_*</code> 生成回滚快照，Cookie 文件自动恢复 <code>600</code> 权限。</p>
         </div>
 
+        <div class="card" id="remote-backup-card">
+          <div class="card-header">
+            <h2 data-i18n="backup.remote.title">远程备份（R2 / S3 兼容存储）</h2>
+            <span class="badge badge-muted" id="rb-status-badge" data-i18n="backup.remote.status_none">未备份</span>
+          </div>
+
+          <div class="rb-warning-banner" role="note" data-i18n="backup.remote.security_warn">
+            安全提示：备份包包含登录凭证（Cookie），请务必使用私有 Bucket，并强烈建议设置加密口令（AES-256-GCM + scrypt）。
+          </div>
+
+          <div class="rb-status-bar muted small" id="rb-status-bar"></div>
+
+          <form id="form-remote-backup" class="rb-form" autocomplete="off">
+            <div class="rb-grid">
+              <label class="field">
+                <span data-i18n="backup.remote.endpoint">Endpoint URL</span>
+                <input type="url" id="rb-endpoint" placeholder="https://&lt;account&gt;.r2.cloudflarestorage.com" />
+              </label>
+              <label class="field">
+                <span data-i18n="backup.remote.region">Region</span>
+                <input type="text" id="rb-region" placeholder="auto" />
+              </label>
+              <label class="field">
+                <span data-i18n="backup.remote.bucket">Bucket（须为私有）</span>
+                <input type="text" id="rb-bucket" placeholder="my-private-backups" />
+              </label>
+              <label class="field">
+                <span data-i18n="backup.remote.prefix">对象前缀 (Prefix)</span>
+                <input type="text" id="rb-prefix" placeholder="gemini-sync-dashboard/" />
+              </label>
+              <label class="field">
+                <span data-i18n="backup.remote.access_key">Access Key ID</span>
+                <input type="text" id="rb-access-key" autocomplete="off" />
+                <span class="muted small" id="rb-access-key-hint"></span>
+              </label>
+              <label class="field">
+                <span data-i18n="backup.remote.secret_key">Secret Access Key</span>
+                <input type="password" id="rb-secret-key" autocomplete="new-password" />
+                <span class="muted small" id="rb-secret-key-hint"></span>
+              </label>
+              <label class="field">
+                <span data-i18n="backup.remote.retain">保留份数</span>
+                <input type="number" id="rb-retain" min="1" max="365" value="7" />
+              </label>
+              <label class="field">
+                <span data-i18n="backup.remote.interval">自动备份间隔（小时）</span>
+                <input type="number" id="rb-interval" min="1" max="720" value="24" />
+              </label>
+              <label class="field rb-col-full">
+                <span data-i18n="backup.remote.passphrase">备份加密口令（可选，留空保留现有值）</span>
+                <div class="rb-pass-row">
+                  <input type="password" id="rb-passphrase" autocomplete="new-password" />
+                  <button type="button" id="btn-rb-clear-pass" class="btn btn-secondary btn-sm hidden" data-i18n="backup.remote.clear_pass">清除口令</button>
+                </div>
+                <span class="muted small" id="rb-passphrase-hint"></span>
+              </label>
+            </div>
+
+            <label class="switch-row" style="margin-top:8px;">
+              <input type="checkbox" id="rb-enabled" />
+              <span data-i18n="backup.remote.enable_schedule">启用定时自动远程备份</span>
+            </label>
+
+            <div class="rb-actions">
+              <button type="submit" class="btn btn-primary" id="btn-rb-save" data-i18n="backup.remote.save_btn">保存并测试连接</button>
+              <button type="button" class="btn btn-secondary" id="btn-rb-test" data-i18n="backup.remote.test_btn">测试连接</button>
+              <button type="button" class="btn btn-secondary" id="btn-rb-run" data-i18n="backup.remote.run_btn">立即备份</button>
+            </div>
+          </form>
+
+          <div class="rb-list-section">
+            <div class="rb-list-header">
+              <h3 data-i18n="backup.remote.list_title">远程备份列表</h3>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-rb-refresh" data-i18n="backup.remote.refresh_btn">刷新列表</button>
+            </div>
+            <div id="rb-list" class="rb-list">
+              <div class="muted small" data-i18n="backup.remote.list_empty">暂无远程备份</div>
+            </div>
+          </div>
+        </div>
+
         <div class="card danger-zone-card">
           <div class="card-header">
             <h2 style="color:var(--danger);" data-i18n="danger.title">危险操作区：按平台 / 账号全量删除</h2>

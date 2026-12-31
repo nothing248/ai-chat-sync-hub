@@ -39,6 +39,13 @@ DEFAULT_SETTINGS = {
     "retrieval_base_url": "https://generativelanguage.googleapis.com/v1beta",
     "retrieval_batch_size": "20",
     "retrieval_min_batch_interval_seconds": "20.0",
+    "remote_backup_enabled": "false",
+    "remote_backup_endpoint": "",
+    "remote_backup_region": "auto",
+    "remote_backup_bucket": "",
+    "remote_backup_prefix": "gemini-sync-dashboard/",
+    "remote_backup_retain_count": "7",
+    "remote_backup_interval_hours": "24",
 }
 
 
